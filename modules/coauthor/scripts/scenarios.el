@@ -11,35 +11,35 @@
     (show-test "width, body, margin" width (window-body-width)
                (window-body-width (get-buffer-window (coauthor-margin-buffer)))))
   (delete-other-windows))
-(coauthor-test-with-doc "Первое предложение.\nВторое предложение.\n\nТретье."
+(coauthor-test-with-doc "First sentence.\nSecond sentence.\n\nThird."
   (goto-char 2)
   (show-test "place" (coauthor--place) (coauthor--paragraph 2) (window-body-width) (window-body-width (get-buffer-window (coauthor-margin-buffer))))
   (coauthor-say)
   (set-buffer (window-buffer (selected-window)))
-  (insert "черновик")
+  (insert "draft")
   (show-test "field" (coauthor-margin-field) (key-binding "a"))
   (coauthor-back)
   (set-buffer (coauthor-notes-doc))
   (coauthor-say)
   (set-buffer (window-buffer (selected-window)))
   (show-test "reopen" (coauthor-margin-field)) (select-window (get-buffer-window coauthor-notes-doc)))
-(coauthor-test-with-doc "Это ошибка.\n\nЭто ошибка."
+(coauthor-test-with-doc "One errror.\n\nOne errror."
   (coauthor-proofread)
-  (coauthor-test-answer "{\"candidates\":[{\"original\":\"ошибка\",\"fixed\":\"описка\"},{\"original\":\"ошибка\",\"fixed\":\"описка\"}]}")
+  (coauthor-test-answer "{\"candidates\":[{\"original\":\"errror\",\"fixed\":\"error\"},{\"original\":\"errror\",\"fixed\":\"error\"}]}")
   (show-test "ranges" (mapcar #'coauthor-notes-range (coauthor-notes-open)))
   (coauthor-accept-fixes)
   (show-test "apply" (buffer-string)))
-(coauthor-test-with-doc "Текст."
+(coauthor-test-with-doc "Draft."
   (coauthor-proofread)
   (coauthor-test-answer "malformed")
   (show-test "json" emacs-harness-report)
-  (let ((n (coauthor-notes-add 1 6 "Coauthor" "fix" :edit "Тост")))
+  (let ((n (coauthor-notes-add 1 6 "Coauthor" "fix" :edit "Text")))
     (coauthor--show 'note 'top n)
-    (goto-char 3) (insert "ВАЖНО")
+    (goto-char 3) (insert "CHECK")
     (show-test "stale" (condition-case err (coauthor-accept)
                          (user-error (error-message-string err)))
                (buffer-string))))
-(coauthor-test-with-doc "Первый.\n\nВторой."
+(coauthor-test-with-doc "First!.\n\nSecond."
   (goto-char 16)
   (let ((n (coauthor-notes-add 1 7 "You" "PERSONAL")))
     (coauthor-agent-discuss n "ask")
@@ -48,7 +48,7 @@
     (coauthor-next) (show-test "point" (point))
     (coauthor-done)
     (show-test "last" (coauthor-notes-at 2) (condition-case err (coauthor-margin--here) (error err)))))
-(coauthor-test-with-doc "Первый.\n\nВторой."
+(coauthor-test-with-doc "First!.\n\nSecond."
   (write-region "x" nil "n.md")
   (coauthor-agent-check 1 7)
   (let ((old emacs-harness-session))
@@ -56,11 +56,11 @@
     (emacs-harness-acp--fire old :on-text "Late")
     (emacs-harness-acp--fire old :on-done "end_turn"))
   (show-test "late" (length (coauthor-notes-open))))
-(coauthor-test-with-doc "Проект.\n\nТекст."
+(coauthor-test-with-doc "Design.\n\nDraft."
   (goto-char 2)
   (coauthor)
   (set-buffer (window-buffer (selected-window)))
-  (insert "незавершённое")
+  (insert "unfinished")
   (princ (format "before=%S " (coauthor-margin-field)))
   (coauthor)
   (set-buffer (window-buffer (selected-window)))
@@ -68,7 +68,7 @@
   (set-buffer (window-buffer (selected-window)))
   (princ (format "after=%S\n" (coauthor-margin-field)))
   (select-window (get-buffer-window coauthor-notes-doc)))
-(coauthor-test-with-doc "Раз.\n\nДва."
+(coauthor-test-with-doc "One.\n\nTwo."
   (let* ((d (current-buffer)) (m (coauthor-margin-buffer)) (n (buffer-name d)))
     (set-buffer-modified-p nil)
     (kill-buffer d)

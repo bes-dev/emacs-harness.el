@@ -186,6 +186,16 @@
     (should-not emacs-harness--clock)
     (should-not emacs-harness-session)))
 
+(ert-deftest coauthor-test-document-can-deny-materials ()
+  (coauthor-test-with-doc "Draft."
+    (setq-local coauthor-agent-allow-materials nil)
+    (write-region "Private" nil "private.md")
+    (coauthor-agent-discuss (coauthor-notes-add 1 6 "You" "Ask") "Ask")
+    (should (string-search "Draft." (coauthor-test-tool "read_draft")))
+    (should-error (coauthor-test-tool "materials"))
+    (should-error (coauthor-test-tool "materials" :source "1/private.md"))
+    (coauthor-test-answer "Done")))
+
 (ert-deftest coauthor-test-materials-once ()
   (coauthor-test-with-doc "First line.\nSecond line.\n\nNext."
     (write-region "A source." nil "n.md")
@@ -298,7 +308,7 @@
         (should (equal (coauthor-margin-field) "Pending"))))))
 
 (ert-deftest coauthor-test-keyboard-return-and-draft ()
-  (coauthor-test-with-doc "Начало.\n\nПродолжение.\n\nКонец."
+  (coauthor-test-with-doc "Start!.\n\nContinue on.\n\nClose."
     (let ((doc (current-buffer))
           (origin (selected-window)))
       (coauthor-notes-add 1 7 "You" "A")
@@ -308,12 +318,12 @@
         (coauthor t)
         (set-buffer (window-buffer (selected-window)))
         (execute-kbd-macro (kbd "n RET r"))
-        (execute-kbd-macro "npqax?123 Ж")
-        (should (equal "npqax?123 Ж" (coauthor-margin-field)))
+        (execute-kbd-macro "npqax?123 \u0416")
+        (should (equal "npqax?123 \u0416" (coauthor-margin-field)))
         (execute-kbd-macro (kbd "C-c C-k"))
         (should-not (buffer-local-value 'coauthor-margin-view doc))
         (execute-kbd-macro "b")
-        (should (equal "npqax?123 Ж" (coauthor-margin-field)))
+        (should (equal "npqax?123 \u0416" (coauthor-margin-field)))
         (execute-kbd-macro (kbd "C-c C-j q q"))
         (should (eq (selected-window) origin))
         (should (eq (current-buffer) doc))
@@ -341,18 +351,18 @@
       (set-buffer (window-buffer (selected-window)))
       (execute-kbd-macro "Question")
       (execute-kbd-macro (kbd "C-c C-c r"))
-      (execute-kbd-macro "А")
+      (execute-kbd-macro "\u0410")
       (undo-boundary)
-      (with-current-buffer doc (coauthor-test-answer "Ответ"))
-      (execute-kbd-macro "Б")
+      (with-current-buffer doc (coauthor-test-answer "Reply"))
+      (execute-kbd-macro "\u0411")
       (undo-boundary)
-      (should (equal "АБ" (coauthor-margin-field)))
+      (should (equal "\u0410\u0411" (coauthor-margin-field)))
       (undo-only 2)
       (should (string-empty-p (coauthor-margin-field)))
-      (should (string-match-p "Ответ" (buffer-string)))
+      (should (string-match-p "Reply" (buffer-string)))
       (undo-boundary)
       (undo-redo 1)
-      (should (equal "АБ" (coauthor-margin-field))))))
+      (should (equal "\u0410\u0411" (coauthor-margin-field))))))
 
 (provide 'coauthor-tests)
 ;;; coauthor-tests.el ends here

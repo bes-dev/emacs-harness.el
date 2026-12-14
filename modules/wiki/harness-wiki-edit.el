@@ -1,0 +1,245 @@
+;;; harness-wiki-edit.el --- Wiki editing and capture -*- lexical-binding: t; -*-
+;; SPDX-License-Identifier: MIT
+
+;;; Commentary:
+;; Keep the document's major mode and normal save and undo commands.
+;;; Code:
+
+(require 'harness-wiki)
+(require 'map)
+(defvar coauthor-agent-allow-materials)
+
+(defun harness-wiki-visit-link (link)
+  "Follow LINK, disambiguating any conflicting page names."
+  (let* ((parts (split-string link "#"))
+         (ids (harness-wiki-targets (car parts)))
+         (id (cond ((null ids) (user-error "Unknown page %s" link))
+                   ((cdr ids) (completing-read "Which page? " ids nil t))
+                   (t (car ids)))))
+    (harness-wiki-goto id)
+    (when (cadr parts)
+      (goto-char (point-min))
+      (unless (re-search-forward (concat "^#+ +" (regexp-quote (cadr parts)) "[ \t]*$") nil t)
+        (user-error "Heading no longer present"))
+      (beginning-of-line))))
+
+(defun harness-wiki-follow ()
+  "Follow the wiki link at point."
+  (interactive)
+  (let ((pos (point)) link)
+    (save-excursion
+      (beginning-of-line)
+      (while (and (not link) (re-search-forward harness-wiki-index-link-re (line-end-position) t))
+        (when (<= (match-beginning 0) pos (point))
+          (setq link (string-join (delq nil (list (match-string-no-properties 1)
+                                                  (match-string-no-properties 2))) "#")))))
+    (unless link (user-error "Move to a wiki link"))
+    (harness-wiki-visit-link link)))
+
+(defun harness-wiki--short (id)
+  "Return the shortest unambiguous spelling of ID."
+  (let ((base (file-name-nondirectory id)))
+    (if (equal (harness-wiki-targets base) (list id)) base id)))
+
+(defun harness-wiki-insert-link ()
+  "Insert a link, keeping selected text as its label."
+  (interactive)
+  (let ((id (harness-wiki--short (harness-wiki-choose-page))))
+    (atomic-change-group
+      (let ((label (when (use-region-p)
+                     (delete-and-extract-region (region-beginning) (region-end)))))
+        (insert "[[" id (if label (concat "|" label) "") "]]")))))
+
+(defun harness-wiki-complete ()
+  "Offer page IDs after a double opening bracket."
+  (when (and (harness-wiki-current t)
+             (looking-back "\\[\\[\\([^]|#\n]*\\)" (line-beginning-position)))
+    (list (match-beginning 1) (point)
+          (completion-table-dynamic
+           (lambda (_)
+             (mapcar #'harness-wiki--short
+                     (map-keys (harness-wiki-graph-pages (harness-wiki-current))))))
+          :exclusive 'no)))
+
+(defun harness-wiki-toggle-task ()
+  "Toggle the Markdown task at point."
+  (interactive)
+  (save-excursion
+    (beginning-of-line)
+    (unless (looking-at "[ \t]*[-*] +\\[\\([ xX]\\)\\]") (user-error "No task here"))
+    (replace-match (if (equal (match-string 1) " ") "x" " ") t t nil 1)))
+
+(defun harness-wiki-heading ()
+  "Jump to a heading, including unsaved edits."
+  (interactive)
+  (let (entries)
+    (save-excursion
+      (goto-char (point-min))
+      (while (re-search-forward "^#+ +\\(.+\\)$" nil t)
+        (push (cons (format "%s  · %d" (match-string-no-properties 1) (line-number-at-pos))
+                    (line-beginning-position)) entries)))
+    (unless entries (user-error "No headings"))
+    (setq entries (nreverse entries))
+    (let ((where (completing-read "Heading: " entries nil t)))
+      (xref-push-marker-stack)
+      (goto-char (cdr (assoc where entries))))))
+
+(defun harness-wiki--saved ()
+  "Request a fresh graph for the saved file."
+  (harness-wiki-index (harness-wiki-root)))
+
+(defun harness-wiki--date ()
+  "Refresh an existing updated date inside front matter."
+  (when (buffer-modified-p)
+    (save-excursion
+      (save-restriction
+        (widen)
+        (let ((end (progn (harness-wiki-index--front) (point))))
+          (goto-char (point-min))
+          (when (re-search-forward "^updated: +[0-9-]+$" end t)
+            (replace-match (format-time-string "updated: %F") t t)))))))
+
+(defvar-keymap harness-wiki-page-mode-map
+  "C-c C-o" #'harness-wiki-follow "M-." #'harness-wiki-follow
+  "C-c C-l" #'harness-wiki-insert-link "C-c C-b" #'harness-wiki-related
+  "C-c C-t" #'harness-wiki-toggle-task "C-c C-j" #'harness-wiki-heading)
+
+(defvar-local harness-wiki--prior-access nil "Saved material lookup policy.")
+
+(define-minor-mode harness-wiki-page-mode
+  "Navigate a Markdown wiki article."
+  :lighter " Wiki"
+  (if harness-wiki-page-mode
+      (progn
+        (unless (local-variable-p 'harness-wiki--prior-access)
+          (setq-local harness-wiki--prior-access
+                      (cons (local-variable-p 'coauthor-agent-allow-materials)
+                            (bound-and-true-p coauthor-agent-allow-materials))))
+        (setq-local coauthor-agent-allow-materials nil)
+        (when (string-prefix-p "raw/" (harness-wiki-id)) (read-only-mode 1))
+        (add-hook 'completion-at-point-functions #'harness-wiki-complete nil t)
+        (add-hook 'after-save-hook #'harness-wiki--saved nil t)
+        (add-hook 'before-save-hook #'harness-wiki--date nil t)
+        (unless (or (harness-wiki-current t)
+                    (gethash (harness-wiki-root) harness-wiki--requests))
+          (harness-wiki--saved)))
+    (when harness-wiki--prior-access
+      (if (car harness-wiki--prior-access)
+          (setq-local coauthor-agent-allow-materials (cdr harness-wiki--prior-access))
+        (kill-local-variable 'coauthor-agent-allow-materials))
+      (kill-local-variable 'harness-wiki--prior-access))
+    (remove-hook 'completion-at-point-functions #'harness-wiki-complete t)
+    (remove-hook 'after-save-hook #'harness-wiki--saved t)
+    (remove-hook 'before-save-hook #'harness-wiki--date t)))
+
+(defun harness-wiki--maybe ()
+  "Enable navigation for files in the configured wiki."
+  (when (and harness-wiki-directory buffer-file-name
+             (string-suffix-p ".md" buffer-file-name)
+             (not (file-remote-p buffer-file-name))
+             (not (file-remote-p harness-wiki-directory))
+             (string-prefix-p (file-name-as-directory (expand-file-name harness-wiki-directory))
+                              buffer-file-name)
+             (ignore-errors
+               (harness-wiki-index-safe harness-wiki-directory (harness-wiki-id))))
+    (setq-local harness-wiki-root (harness-wiki-root))
+    (harness-wiki-page-mode 1)))
+
+(define-minor-mode harness-wiki-global-mode
+  "Enable navigation when opening files under the configured root."
+  :global t :group 'harness-wiki
+  (if harness-wiki-global-mode
+      (add-hook 'find-file-hook #'harness-wiki--maybe)
+    (remove-hook 'find-file-hook #'harness-wiki--maybe)))
+
+(defun harness-wiki--project-name ()
+  "Choose an existing project or start a new one."
+  (or (harness-wiki--project (or (ignore-errors (harness-wiki-id)) ""))
+      (let ((project (completing-read "Project or resource: "
+                                     (map-keys (harness-wiki-graph-projects
+                                                (harness-wiki-current))))))
+        (if (string-match-p "/" project) project (concat "projects/" project)))))
+
+(defun harness-wiki--create (project category title &optional body)
+  "Start an unsaved page with TITLE and BODY under PROJECT and CATEGORY."
+  (unless (and (string-match-p "\\`\\(?:projects\\|resources\\)/[[:alnum:]_-]+\\'" project)
+               (string-match-p "\\`[[:alnum:]_-]+\\'" category))
+    (user-error "Use a simple project slug and category"))
+  (let* ((root (harness-wiki-root))
+         (slug (string-trim (replace-regexp-in-string "[^[:alnum:]]+" "-" (downcase title)) "-" "-"))
+         (id (concat project "/" category "/" slug))
+         (path (harness-wiki-index-safe root id))
+         (today (format-time-string "%F")))
+    (when (or (string-empty-p slug) (file-exists-p path) (find-buffer-visiting path))
+      (user-error "Choose a new, nonempty page name"))
+    (make-directory (file-name-directory path) t)
+    (find-file path)
+    (setq-local harness-wiki-root root)
+    (harness-wiki-page-mode 1)
+    (insert "---\ntitle: " (json-serialize title) "\ndescription: \ncategory: " category
+            "\ntags: []\nsources: []\ncreated: " today "\nupdated: " today "\n---\n\n# " title "\n\n")
+    (when body (insert body "\n\n"))
+    (when (equal category "notes")
+      (save-excursion (insert "## What happened\n\n\n## Root cause\n\n\n## Fix\n\n\n## Evidence\n")))))
+
+(defun harness-wiki-capture ()
+  "Capture the selected passage as an unsaved evidence note."
+  (interactive)
+  (let ((text (when (use-region-p)
+                (buffer-substring-no-properties (region-beginning) (region-end)))))
+    (harness-wiki--create (harness-wiki--project-name) "notes" (read-string "Note: ") text)))
+
+(defun harness-wiki-article ()
+  "Start a new wiki article."
+  (interactive)
+  (harness-wiki--create (harness-wiki--project-name) (read-string "Category: ")
+                        (read-string "Title: ")))
+
+(defun harness-wiki-toc ()
+  "Update only the marked contents of a project's index, leaving it unsaved."
+  (interactive)
+  (let* ((project (harness-wiki--project-name))
+         (ids (gethash project (harness-wiki-graph-projects (harness-wiki-current))))
+         (index (concat project "/index")))
+    (harness-wiki-goto index)
+    (save-excursion
+      (goto-char (point-min))
+      (unless (re-search-forward "^<!-- toc:start -->$" nil t) (user-error "Missing TOC start"))
+      (let ((start (point)))
+        (unless (re-search-forward "^<!-- toc:end -->$" nil t) (user-error "Missing TOC end"))
+        (atomic-change-group
+          (delete-region start (line-beginning-position))
+          (goto-char start)
+          (insert "\n")
+          (dolist (id (sort (remove index (copy-sequence ids)) #'string<))
+            (insert "- [[" id "|" (harness-wiki--title id) "]]\n")))))))
+
+(defun harness-wiki--git (action args)
+  "Display asynchronous Git ACTION with ARGS for this page."
+  (let* ((id (harness-wiki-id)) (root (harness-wiki-root))
+         (buffer (generate-new-buffer (format "*Wiki %s · %s*" action id))))
+    (pop-to-buffer buffer)
+    (setq default-directory root)
+    (special-mode)
+    (emacs-harness-process
+     (append '("git" "--no-pager") args (list "--" (concat id ".md")))
+     (lambda (status text)
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (let ((inhibit-read-only t))
+             (insert (if (string-empty-p text) "No recorded changes" text))
+             (goto-char (point-min))
+             (when (and (zerop status) (equal action "diff")) (diff-mode)))))))))
+
+(defun harness-wiki-diff ()
+  "Compare this page with HEAD."
+  (interactive)
+  (harness-wiki--git "diff" '("diff" "--no-ext-diff" "HEAD")))
+
+(defun harness-wiki-history ()
+  "Show recent commits affecting this page."
+  (interactive)
+  (harness-wiki--git "history" '("log" "-50" "--oneline" "--follow")))
+
+(provide 'harness-wiki-edit)
+;;; harness-wiki-edit.el ends here

@@ -260,7 +260,7 @@ In any chat:
   again. What followed it is kept as a line of its own, and `C-c C-b`
   returns to it.
 - **Skills.** Whatever skills the agent has are commands here: `/pdf
-  report.pdf`, `/kb что у меня про X`. `TAB` completes the name, `C-c C-/`
+  report.pdf`, `/kb what do I know about X`. `TAB` completes the name, `C-c C-/`
   picks one from a list. A skill is a `SKILL.md` — add a capability by
   dropping a file under `~/.agents/skills/`, no Emacs package needed.
 - **Past conversations.** `C-c C-s` (or `M-x genie-sessions`) lists the

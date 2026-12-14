@@ -110,4 +110,4 @@ HTTP fixture in a temporary HOME. The keyboard demo uses four local ACP
 fixtures. Omit `--check` to explore it manually. Use `HARNESS_DIR` to
 override the path to the core checkout.
 
-[Сравнение с Herdr и Orca](docs/agent-workspaces.ru.md) · [MIT](LICENSE)
+[Herdr and Orca comparison](docs/agent-workspaces.md) · [MIT](LICENSE)

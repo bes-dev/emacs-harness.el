@@ -138,6 +138,9 @@ access to the draft as it was at send."
           (insert-file-contents file nil 0 400000)
           (buffer-string))))))
 
+(defvar-local coauthor-agent-allow-materials t
+  "Whether this document permits material lookup outside the draft.")
+
 (defun coauthor-agent--tools (doc)
   "Return the tools the co-author has on the document DOC."
   (let ((tool (lambda (name description properties required call)
@@ -145,9 +148,11 @@ access to the draft as it was at send."
                  name description properties required call
                  :buffer doc :limit nil :async (equal name "materials")
                  :allowed (lambda (id)
-                            (or (emacs-harness-context :note)
-                                (and (equal id "materials")
-                                     (emacs-harness-context :sources)))))))
+                            (if (equal id "materials")
+                                (and coauthor-agent-allow-materials
+                                     (or (emacs-harness-context :note)
+                                         (emacs-harness-context :sources)))
+                              (emacs-harness-context :note))))))
         (text (lambda (description) (list :type "string" :description description))))
     (list
      (funcall tool "read_draft"

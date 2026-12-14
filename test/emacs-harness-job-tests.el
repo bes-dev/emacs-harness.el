@@ -26,7 +26,7 @@
 (ert-deftest harness-jobs-store-latest-wins ()
   (let* ((tmp (make-temp-file "harness-store" t))
          (file (expand-file-name "state" tmp))
-         (data (list "Журнал\n42" (make-string 70000 ?я))) delivered)
+         (data (list "Résumé\n42" (make-string 70000 ?ñ))) delivered)
     (unwind-protect
         (progn
           (dotimes (index 15) (emacs-harness-store-write file (list index)))

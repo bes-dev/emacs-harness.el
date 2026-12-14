@@ -18,13 +18,15 @@ sidebar, Markdown renderer, live editor tools or application.
 | [ADE](modules/ade/README.md) | Keyboard workspace, attention queue, persistent groups, confirmed fan-out, worktrees and session recovery |
 | [Genie](modules/genie/README.md) | Reversible configuration changes, live commands, validation and Git review |
 | [Coauthor](modules/coauthor/README.md) | On-demand prose review, anchored discussions, local sources and tracked edits |
-| [UI cookbook, in Russian](docs/ui-cookbook.ru.md) | Layout, native input, graphics, streaming and practical measurements |
+| [Wiki](modules/wiki/README.md) | Local Markdown knowledge base, backlinks, agenda, citation chat and optional Coauthor review |
+| [Agent development skill](.agents/skills/emacs-harness/SKILL.md) | Discover the complete local documentation and test extension points |
+| [UI cookbook](docs/ui-cookbook.md) | Layout, native input, graphics, streaming and practical measurements |
 
 **Try the workspace without credentials.** From a source checkout run
 `python3 modules/ade/scripts/workspace-demo.py` in a terminal, or add
 `--gui`. Four local fixtures simulate two projects, an agent question, a
 running test suite and a failed build. Exit the disposable Emacs with
-`C-x C-c`. [Keyboard walkthrough and performance notes](modules/ade/docs/agent-workspaces.ru.md).
+`C-x C-c`. [Keyboard walkthrough and performance notes](modules/ade/docs/agent-workspaces.md).
 
 ## Install
 
@@ -59,6 +61,9 @@ Choose only the modules you want. Each of these forms works independently.
 
 (emacs-harness-use 'coauthor)    ; requires Emacs 30.1+
 (global-set-key (kbd "C-c d") #'coauthor)
+
+(emacs-harness-use 'wiki)        ; requires Emacs 30.1+
+(global-set-key (kbd "C-c k") harness-wiki-map) ; M-x harness-wiki-open
 ```
 
 If you previously installed standalone packages, remove the old copies
@@ -100,7 +105,7 @@ the agent, require their own recovery mechanism.
 
 ## UI cookbook and offline lab
 
-[Поваренная книга интерфейсов Emacs](docs/ui-cookbook.ru.md) covers
+[Emacs UI cookbook](docs/ui-cookbook.md) covers
 window policy, keyboard interaction, text and overlays, SVG, live output,
 undo, accessibility and reproducible measurements on macOS and TTY.
 
@@ -271,13 +276,13 @@ a network listener or implement every possible MCP method.
 | Command | Scope |
 |---|---|
 | `make all` | Runtime and UI compilation, checkdoc and tests without application dependencies |
-| `make modules smoke` | All three applications and independent loading in fresh processes (Emacs 30.1+) |
+| `make modules smoke` | All four applications and independent loading in fresh processes (Emacs 30.1+) |
 | `make MODULES="ade genie" modules smoke` | Compatible modules on Emacs 28 and 29 |
 | `make workspace` | All tests plus real elmee with a local provider, including a two-process restart |
 | `make lint` | Genie package checks, fetching package-lint in a temporary directory |
 
 ## License
 
-The runtime, UI framework, examples and ADE use the [MIT license](LICENSE).
+The runtime, UI framework, examples, Wiki and ADE use the [MIT license](LICENSE).
 [Genie](modules/genie/LICENSE) and [Coauthor](modules/coauthor/LICENSE)
 retain Apache-2.0. Each module has its own version and license.

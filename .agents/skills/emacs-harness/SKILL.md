@@ -1,0 +1,19 @@
+---
+name: emacs-harness
+description: Build, debug or review Emacs Lisp modules on Emacs Harness, including ACP sessions, scoped MCP tools, keyboard workflows, streaming chat, ADE, Genie, Wiki and Coauthor. Use for extension design, integration questions, tests and performance regressions.
+---
+
+# Develop an Emacs Harness module
+
+Resolve this skill through symlinks. The checkout is three directories above this file. From the skill directory run `python3 scripts/docs.py list` for current guides, `python3 scripts/docs.py search "emacs-harness-tool"` for matching documentation and source lines, or `python3 scripts/docs.py read docs/ui-cookbook.md` for a complete guide. From another working directory use the absolute path to the script. Install by linking this whole directory into an agent's skills directory so its checkout stays available.
+
+1. Start with [the API overview](../../../README.md) and [minimal command](../../../examples/harness-example.el). Verify signatures against this checkout and its ERT tests. Identify the owner, buffer, lifetime, command, authorized context and cancellation behavior.
+2. Choose a single turn for isolated requests, a bound module for an ordered document queue or the shared chat for conversations. Load only required features. Keep domain state and bindings in the consumer. Reuse shared primitives when their contracts match.
+3. For editor actions trace the session in emacs-harness-acp.el, tool declaration in emacs-harness-tools.el and location in emacs-harness-live.el. Expose a narrow tool list, validate the target again on delivery and reject stale edits. Keep user documents out of fixtures and logs.
+4. For interactive changes read the [cookbook](../../../docs/ui-cookbook.md). Preserve focus, mark, draft and undo across simulated arrivals. Bound filter work, batch presentation and send expensive operations to emacs-harness-jobs.el. Check cleanup on kill, cancellation and retry.
+5. Follow the closest complete consumer.
+   - [ADE](../../../modules/ade/README.md) and [workshop](../../../modules/ade/docs/agent-workspaces.md) for multi-agent attention, worktrees, recovery and PTY measurements.
+   - [Genie](../../../modules/genie/README.md) for validation, reversible actions and Git review.
+   - [Coauthor](../../../modules/coauthor/README.md) for anchored proposals, draft input and explicit review.
+   - [Wiki](../../../modules/wiki/README.md) for asynchronous indexing, local navigation, read-only chat tools and optional module composition.
+6. Run targeted ERT cases and the consumer Makefile. From the checkout root run `make modules smoke` on Emacs 30.1+, or `make MODULES="ade genie" modules smoke` on 28–29. With elmee and Python available run `make workspace` against disposable providers. Report tested versions, failures and any untested GUI or live-provider assumptions.

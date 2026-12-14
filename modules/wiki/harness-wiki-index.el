@@ -1,0 +1,228 @@
+;;; harness-wiki-index.el --- Local Markdown graph and search worker -*- lexical-binding: t; -*-
+;; Copyright 2026 Sergei Belousov
+;; SPDX-License-Identifier: MIT
+
+;;; Commentary:
+;; Standalone, read-only indexer.  Only plain data crosses the worker
+;; boundary.  Project decks, evidence and immutable sources share path IDs.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'subr-x)
+(require 'seq)
+
+(defconst harness-wiki-index-link-re
+  "\\[\\[\\([^]|#\n]+\\)\\(?:#\\([^]|\n]+\\)\\)?\\(?:|[^]\n]*\\)?\\]\\]"
+  "A vault-root path or unique basename, optional fragment and label.")
+
+(defun harness-wiki-index-safe (root id &optional archive)
+  "Return the local Markdown file for ID under ROOT, allowing ARCHIVE if set.
+Reject traversal, dotfiles, transcripts and symlink components."
+  (unless (and (stringp id) (not (string-empty-p id))
+               (not (file-remote-p root))
+               (not (string-match-p "[\\\\:\n\r\0]" id))
+               (or (member id '("index" "log"))
+                   (member (car (split-string id "/"))
+                           (append '("projects" "resources" "raw")
+                                   (when archive '("archive"))))))
+    (error "Outside the wiki scope"))
+  (let ((dir (file-name-as-directory root)))
+    (dolist (part (split-string (concat id ".md") "/"))
+      (when (or (string-empty-p part) (memq (aref part 0) '(?. ?~ ?#)))
+        (error "Invalid wiki path"))
+      (setq dir (expand-file-name part dir))
+      (when (file-symlink-p dir) (error "Linked paths are outside the wiki scope")))
+    (unless (file-in-directory-p dir root) (error "Outside the vault"))
+    dir))
+
+(defun harness-wiki-index--paths (root archive)
+  "Enumerate Markdown IDs under ROOT, optionally including ARCHIVE."
+  (let ((default-directory root) ids)
+    (cl-labels
+        ((walk (dir)
+           (dolist (file (directory-files dir t "\\`[^.#~]" t))
+             (unless (file-symlink-p file)
+               (cond ((file-directory-p file) (walk file))
+                     ((and (string-suffix-p ".md" file) (file-regular-p file)
+                           (not (string-match-p "[\\\\:\n\r]" file)))
+                      (push (file-name-sans-extension (file-relative-name file root)) ids)))))))
+      (dolist (part (append '("projects" "resources" "raw") (when archive '("archive"))))
+        (let ((dir (expand-file-name part root)))
+          (when (and (not (file-symlink-p dir)) (file-directory-p dir)) (walk dir))))
+      (dolist (name '("index" "log"))
+        (when (file-regular-p (harness-wiki-index-safe root name)) (push name ids))))
+    (sort ids #'string<)))
+
+(defun harness-wiki-index--value (value)
+  "Trim VALUE and remove simple quotes."
+  (string-trim (string-trim value) "['\"]" "['\"]"))
+
+(defun harness-wiki-index--front ()
+  "Read supported front matter in this buffer, leaving point at the body."
+  (goto-char (point-min))
+  (let (fields key)
+    (when (and (looking-at "---[ \t]*$")
+               (save-excursion (forward-line 1) (re-search-forward "^---[ \t]*$" nil t)))
+      (forward-line 1)
+      (while (not (looking-at "---[ \t]*$"))
+        (cond
+         ((looking-at "\\([a-zA-Z_-]+\\):[ \t]*\\(.*\\)$")
+          (setq key (downcase (match-string 1)))
+          (let ((val (string-trim (match-string 2))))
+            (push (cons key
+                        (if (member key '("tags" "aliases" "sources"))
+                            (mapcar #'harness-wiki-index--value
+                                    (split-string (string-trim val "\\[" "\\]") "," t "[ \t]+"))
+                          (harness-wiki-index--value val)))
+                  fields)))
+         ((and (member key '("tags" "aliases" "sources"))
+               (looking-at "[ \t]*- +\\(.+\\)$"))
+          (setcdr (car fields) (append (cdar fields)
+                                       (list (harness-wiki-index--value (match-string 1)))))))
+        (forward-line 1))
+      (forward-line 1))
+    fields))
+
+(defun harness-wiki-index--page (root id headings)
+  "Return metadata for ID in ROOT with agenda section HEADINGS."
+  (let* ((file (expand-file-name (concat id ".md") root))
+         (chunk (and (string-prefix-p "raw/" id)
+                     (not (string-suffix-p "/_map" id)))))
+    (if chunk (list :id id :title (file-name-nondirectory id) :tier 'source)
+      (with-temp-buffer
+        (insert-file-contents file)
+        (let* ((fields (harness-wiki-index--front))
+               (title (cdr (assoc "title" fields)))
+               (context (string-suffix-p "/context" id))
+               (tier (cond ((string-prefix-p "raw/" id) 'map)
+                           ((string-match-p "/notes/" id) 'evidence)
+                           (context 'context)
+                           ((member (file-name-nondirectory id) '("index" "log")) 'home)
+                           (t 'article)))
+               (line (line-number-at-pos)) links sections agenda kind fence)
+          (while (not (eobp))
+            (cond
+             ((looking-at " *\\(```\\|~~~\\)") (setq fence (not fence)))
+             (fence nil)
+             ((looking-at "\\(#+\\) +\\(.+\\)$")
+              (let ((label (match-string 2)) (level (length (match-string 1))))
+                (when (and (= level 1) (string-empty-p (or title ""))) (setq title label))
+                (push (cons label line) sections)
+                (when (and context (<= level 2))
+                  (setq kind (cl-loop for (re . value) in headings
+                                      when (string-match-p re label) return value)))))
+             ((looking-at "[ \t]*[-*] +\\[ \\] +\\(.+\\)$")
+              (push (list 'task line (match-string 1)) agenda))
+             ((and kind (looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\(.+\\)$"))
+              (push (list kind line (match-string 1)) agenda)))
+            (unless fence
+              (let ((text (replace-regexp-in-string "`[^`]*`" ""
+                                                    (buffer-substring (point) (line-end-position))))
+                    (start 0))
+                (while (string-match harness-wiki-index-link-re text start)
+                  (push (cons (string-trim (match-string 1 text)) line) links)
+                  (setq start (match-end 0)))))
+            (cl-incf line)
+            (forward-line 1))
+          (list :id id :tier tier :title (if (string-empty-p (or title ""))
+                                             (file-name-nondirectory id) title)
+                :description (cdr (assoc "description" fields))
+                :tags (cdr (assoc "tags" fields)) :aliases (cdr (assoc "aliases" fields))
+                :updated (or (cdr (assoc "updated" fields)) (cdr (assoc "created" fields)))
+                :category (cdr (assoc "category" fields))
+                :sources (cdr (assoc "sources" fields))
+                :links (nreverse links) :sections (nreverse sections)
+                :agenda (nreverse agenda)))))))
+
+(defun harness-wiki-index-names (pages)
+  "Build a basename and alias lookup for PAGES."
+  (let ((names (make-hash-table :test #'equal)))
+    (dolist (page pages names)
+      (let ((id (plist-get page :id)))
+        (dolist (label (cons (file-name-nondirectory id) (plist-get page :aliases)))
+          (cl-pushnew id (gethash label names) :test #'equal))))))
+
+(defun harness-wiki-index-targets (name pages names)
+  "Look up NAME in PAGES and NAMES, preserving ambiguous matches."
+  (let ((id (string-remove-suffix ".md" (string-trim name))))
+    (cond ((gethash id pages) (list id))
+          ((and (string-prefix-p "raw/" id) (gethash (concat id "/_map") pages))
+           (list (concat id "/_map")))
+          ((not (string-search "/" id)) (gethash id names)))))
+
+(defun harness-wiki-index--changed (root)
+  "Return the set of locally modified Markdown paths in ROOT."
+  (let ((default-directory root) (inhibit-message t))
+    (with-temp-buffer
+      (when (and (executable-find "git")
+                 (zerop (process-file "git" nil '(t nil) nil "--no-optional-locks"
+                                      "status" "--porcelain" "--no-renames" "-z"
+                                      "--untracked-files=all" "--" "projects" "resources" "index.md" "log.md")))
+        (cl-loop for entry in (split-string (buffer-string) "\0" t)
+                 when (string-suffix-p ".md" entry)
+                 collect (file-name-sans-extension (substring entry 3)))))))
+
+(defun harness-wiki-index--scan (root archive headings)
+  "Scan ROOT and optionally ARCHIVE with configured agenda HEADINGS."
+  (let ((changed (harness-wiki-index--changed root)) pages)
+    (dolist (id (harness-wiki-index--paths root archive))
+      (let ((page (harness-wiki-index--page root id headings)))
+        (when (member id changed) (setq page (plist-put page :changed t)))
+        (push page pages)))
+    (nreverse pages)))
+
+(defun harness-wiki-index--search (root terms archive)
+  "Rank matches for TERMS under ROOT and optionally ARCHIVE."
+  (let ((case-fold-search t) results)
+    (dolist (id (harness-wiki-index--paths root archive))
+      (unless (and (string-prefix-p "raw/" id) (not (string-suffix-p "/_map" id)))
+        (with-temp-buffer
+          (insert-file-contents (expand-file-name (concat id ".md") root))
+          (let* ((meta (harness-wiki-index--front))
+                 (body (point))
+                 (title (format "%s %s %s %s" id (cdr (assoc "title" meta))
+                                (cdr (assoc "tags" meta)) (cdr (assoc "aliases" meta))))
+                 (description (or (cdr (assoc "description" meta)) ""))
+                 (score 0) (matched 0) line snippet)
+            (dolist (term terms)
+              (let ((re (regexp-quote term)))
+                (goto-char body)
+                (let ((in-title (string-match-p re title))
+                      (in-desc (string-match-p re description))
+                      (hit (re-search-forward re nil t)))
+                  (when (or in-title in-desc hit)
+                    (cl-incf matched)
+                    (cl-incf score (+ (if in-title 10 0) (if in-desc 5 0) (if hit 1 0)))
+                    (when (and hit (not line))
+                      (setq line (line-number-at-pos)
+                            snippet (buffer-substring (line-beginning-position)
+                                                      (min (line-end-position)
+                                                           (+ (line-beginning-position) 240)))))))))
+            (when (> score 0)
+              (push (list :id id :line line :snippet (or snippet description)
+                          :score (+ score (* 100 matched))) results))))))
+    (seq-take (sort (nreverse results)
+                    (lambda (a b) (> (plist-get a :score) (plist-get b :score)))) 80)))
+
+(defun harness-wiki-index-job (request)
+  "Execute a local, read-only REQUEST from the UI or a scoped wiki tool."
+  (pcase-let ((`(,action ,root ,arg ,archive) request))
+    (unless (and (stringp root) (not (file-remote-p root)) (file-directory-p root))
+      (error "Choose a local wiki directory"))
+    (pcase action
+      ('index (harness-wiki-index--scan root archive arg))
+      ('search (harness-wiki-index--search root (split-string arg nil t) archive))
+      ('read
+       (pcase-let ((`(,id ,start) arg))
+         (let ((file (harness-wiki-index-safe root id archive)))
+           (unless (file-regular-p file) (error "Missing wiki page"))
+           (with-temp-buffer
+             (insert-file-contents file)
+             (goto-char (point-min))
+             (forward-line (max 0 (1- (or start 1))))
+             (buffer-substring (point) (min (point-max) (+ (point) 12000)))))))
+      (_ (error "Unknown wiki request")))))
+
+(provide 'harness-wiki-index)
+;;; harness-wiki-index.el ends here

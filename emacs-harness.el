@@ -33,16 +33,20 @@
 ;;;###autoload
 (defun emacs-harness-use (module)
   "Load one bundled MODULE on demand without enabling its global modes.
-Choose genie, coauthor or ade.  Third-party packages can simply require
+Choose genie, coauthor, wiki or ade.  Third-party packages can simply require
 the core and do not need to register here."
   (interactive
-   (list (intern (completing-read "Module: " '("ade" "coauthor" "genie") nil t))))
+   (list (intern (completing-read "Module: " '("ade" "coauthor" "genie" "wiki") nil t))))
   (let* ((feature (pcase module
                     ('ade 'emacs-ade)
                     ('coauthor
                      (when (version< emacs-version "30.1")
                        (user-error "Coauthor needs Emacs 30.1 or later"))
                      'coauthor)
+                    ('wiki
+                     (when (version< emacs-version "30.1")
+                       (user-error "Wiki needs Emacs 30.1 or later"))
+                     'harness-wiki)
                     ('genie 'genie)
                     (_ (user-error "Unknown module: %s" module))))
          (dir (expand-file-name (concat "modules/" (symbol-name module))

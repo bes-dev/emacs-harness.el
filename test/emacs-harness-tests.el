@@ -62,14 +62,14 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
                             :params (:sessionId "s"
                                      :update (:sessionUpdate "agent_message_chunk"
                                               :content (:type "text"
-                                                        :text "привет")))))
+                                                        :text "héllo!")))))
                          "\n")))
       (push (cons "s" session) (emacs-harness-acp-agent-sessions agent))
       (emacs-harness-acp--filter agent (substring line 0 40))
       (emacs-harness-acp--filter agent (substring line 40 55))
       (emacs-harness-acp--filter agent (substring line 55))
       (emacs-harness-acp--filter agent line)
-      (should (equal texts '("привет" "привет"))))))
+      (should (equal texts '("héllo!" "héllo!"))))))
 
 
 (ert-deftest emacs-harness-acp-handshake-and-turn ()

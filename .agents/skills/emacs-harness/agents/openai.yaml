@@ -1,0 +1,4 @@
+interface:
+  display_name: "Emacs Harness Development"
+  short_description: "Build and test native Emacs Harness modules"
+  default_prompt: "Use $emacs-harness to implement and test a new keyboard-first Emacs module."

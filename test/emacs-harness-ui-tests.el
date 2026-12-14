@@ -9,7 +9,7 @@
   (should (equal (emacs-harness-ui-line 13 "x stop" "too much text" "2/5")
                  "x stop · 2/5"))
   (dolist (width '(0 1 4 25 80))
-    (should (<= (string-width (emacs-harness-ui-line width "Ждать 字" "queued"))
+    (should (<= (string-width (emacs-harness-ui-line width "Await 字" "queued"))
                 width)))
   (should (equal "75%% · %%b" (emacs-harness-ui-format "75% · %b"))))
 

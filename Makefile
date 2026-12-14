@@ -18,7 +18,7 @@ test:
 clean:
 	rm -f *.elc test/*.elc
 
-MODULES = ade genie coauthor
+MODULES = ade genie coauthor wiki
 .PHONY: modules workspace integration lint smoke
 modules: all
 	@set -e; for module in $(MODULES); do \
@@ -26,14 +26,14 @@ modules: all
 	done
 
 smoke:
-	$(EMACS) -Q --batch -L . -l examples/harness-example.el --eval '(dolist (f (quote (emacs-harness-chat emacs-harness-tools emacs-harness-ui emacs-ade coauthor genie))) (when (featurep f) (error "Eager dependency %s" f)))'
+	$(EMACS) -Q --batch -L . -l examples/harness-example.el --eval '(dolist (f (quote (emacs-harness-chat emacs-harness-tools emacs-harness-ui emacs-ade coauthor genie harness-wiki))) (when (featurep f) (error "Eager dependency %s" f)))'
 	@set -e; for module in $(MODULES); do \
 	  $(EMACS) -Q --batch -L . -l emacs-harness --eval "(emacs-harness-use '$$module)"; \
 	done
 
 integration:
-	cd modules/coauthor && python3 scripts/acp.py --with-genie
-	cd modules/coauthor && python3 scripts/acp.py --with-genie --worker
+	cd modules/coauthor && python3 scripts/acp.py --with-genie --wiki
+	cd modules/coauthor && python3 scripts/acp.py --with-genie --wiki --worker
 	python3 modules/ade/scripts/restart.py
 
 workspace: modules

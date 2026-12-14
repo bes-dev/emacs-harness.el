@@ -9,7 +9,7 @@
   (while emacs-harness-job (accept-process-output nil .05))
   (princ (format "%s\n" emacs-harness-report))
   (when emacs-harness--clock (error "Progress timer leaked")))
-(insert "Проверка")
+(insert "Test run")
 (write-region "Source excerpt" nil "source.md")
 (let (first)
   (dotimes (i 2)
@@ -48,3 +48,19 @@
                 (error "Genie context failed %S" (emacs-harness-chat-reply chat))))
           (kill-buffer chat)))))
   (princ "Genie context received through a separate agent.\n"))
+(when-let* ((path (getenv "WIKI_PATH")))
+  (add-to-list 'load-path path)
+  (require 'harness-wiki-chat)
+  (setq harness-wiki-directory default-directory
+        harness-wiki-command (append harness-wiki-command '("-m" "ollama/stub")))
+  (make-directory "projects/demo" t)
+  (write-region "---\ntitle: Sample\n---\nSynthetic evidence" nil "projects/demo/item.md")
+  (let ((chat (harness-wiki-chat-buffer)))
+    (unwind-protect
+        (progn
+          (emacs-harness-chat-submit chat "Find sample")
+          (while (emacs-harness-chat-busy-p chat) (accept-process-output nil .05))
+          (unless (equal (emacs-harness-chat-reply chat) "See [[projects/demo/item]]")
+            (error "Wiki tools failed %S" (emacs-harness-chat-reply chat)))
+          (princ "Wiki search and read returned a citation.\n"))
+      (kill-buffer chat))))

@@ -33,23 +33,23 @@
 
 (ert-deftest harness-keys-stream-undo-redo ()
   (harness-keys-with-chats
-    (execute-kbd-macro "А")
+    (execute-kbd-macro "\u0410")
     (undo-boundary)
-    (emacs-harness-chat--on-text "Ответ **на русском**\n")
+    (emacs-harness-chat--on-text "Reply **with accents**\n")
     (emacs-harness-chat--on-tool '(:toolCallId "x" :title "Tests"))
     (emacs-harness-chat--on-tool-update
      '(:toolCallId "x" :status "failed"
        :content [(:type "content" :content (:type "text" :text "Check line 4"))]))
-    (execute-kbd-macro "Б")
+    (execute-kbd-macro "\u0411")
     (undo-boundary)
     (let ((out (buffer-substring-no-properties (point-min) emacs-harness-chat--input)))
-      (should (equal (harness-keys-draft) "АБ"))
+      (should (equal (harness-keys-draft) "\u0410\u0411"))
       (undo-only 2)
       (should (equal (harness-keys-draft) ""))
       (should (equal out (buffer-substring-no-properties (point-min) emacs-harness-chat--input)))
       (undo-boundary)
       (undo-redo 1)
-      (should (equal (harness-keys-draft) "АБ")))))
+      (should (equal (harness-keys-draft) "\u0410\u0411")))))
 
 (ert-deftest harness-keys-read-link-return-draft ()
   (harness-keys-with-chats

@@ -31,7 +31,18 @@ class Provider(BaseHTTPRequestHandler):
         message = {"role": "assistant", "content": "OK"}
         expected = {"mcp__coauthor__" + name for name in
                     ("read_draft", "note", "suggest", "materials")}
-        if "mcp__emacs__context" in names:
+        if set(names) == {"mcp__emacs__wiki_search", "mcp__emacs__wiki_read"}:
+            if "Synthetic evidence" in str(messages[-1]) and "projects/demo/item" not in str(messages[-1]):
+                message["content"] = "See [[projects/demo/item]]"
+            else:
+                reading = "projects/demo/item" in str(messages[-1])
+                name = "wiki_read" if reading else "wiki_search"
+                args = {"id": "projects/demo/item"} if reading else {"query": "sample"}
+                call = {"name": "mcp__emacs__" + name, "arguments": json.dumps(args)}
+                message.update(content="", tool_calls=[
+                    {"id": f"wiki-{len(messages)}", "type": "function", "function": call}
+                ])
+        elif "mcp__emacs__context" in names:
             if expected.intersection(names):
                 message["content"] = "Tools leaked"
             elif messages[-1]["role"] == "user":
@@ -55,7 +66,7 @@ class Provider(BaseHTTPRequestHandler):
             ])
         elif "Source excerpt" in str(messages[-1]):
             message["content"] = "source.md"
-        elif "Проверка" not in str(messages[-1]):
+        elif "Test run" not in str(messages[-1]):
             message["content"] = "Missing draft"
         self.reply({"choices": [{"message": message}],
                     "usage": {"prompt_tokens": 7, "completion_tokens": 2}})
@@ -68,6 +79,8 @@ if __name__ == "__main__":
             env = dict(PATH=os.environ["PATH"], HOME=home, AUDIT_CASE="local",
                        ELMEE_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
                        ELMEE_API_KEY="stub", LANG="en_US.UTF-8")
+            if "--wiki" in sys.argv:
+                env["WIKI_PATH"] = str(Path("../wiki").resolve())
             if "--worker" in sys.argv:
                 env["LAB_WORKER"] = "1"
             if "--with-genie" in sys.argv:

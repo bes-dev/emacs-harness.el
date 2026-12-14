@@ -1,0 +1,90 @@
+# Harness Wiki
+
+A local Markdown project wiki for Emacs 30.1+. Browse, search, capture and edit with ordinary files. An optional ACP conversation can search and cite pages. Coauthor can review a passage on request. The wiki works without an account, model, database server or sync program.
+
+## Open a directory
+
+From a checkout of [Emacs Harness](../../README.md) put the root on the load path.
+
+```elisp
+(require 'emacs-harness)
+(emacs-harness-use 'wiki)
+(setq harness-wiki-directory (expand-file-name "~/example-wiki/"))
+(global-set-key (kbd "C-c k") harness-wiki-map)
+(harness-wiki-global-mode 1)
+```
+
+Open an existing local directory with `M-x harness-wiki-open` or press `C-c k w` for the configured root. The optional global mode enables a minor mode on matching files as you open them. It leaves the Markdown major mode in place. Loading the package starts no agent.
+
+For an empty directory wait for the first index, press `N`, enter `demo`, `guides` and `First trip`, add a task such as `- [ ] Check the timetable`, then save with `C-x C-s`. Press `C-c k a`, visit the task with Return and toggle it with `C-c C-t`. Save, then open the overview again. The project exists without a hand-written index.
+
+## Directory format
+
+```text
+index.md                         optional home
+log.md                           optional activity log
+projects/demo/index.md           optional table of contents
+projects/demo/context.md         open questions and decisions
+projects/demo/guides/first-trip.md
+projects/demo/notes/field-test.md
+resources/transit/context.md
+raw/timetables/_map.md           source map
+raw/timetables/01.md             original source
+```
+
+Use one Markdown file per article. The reader understands simple scalar fields, comma-separated lists in brackets and indented list items for aliases, tags and sources. It does not implement full YAML. The index recognizes ATX headings, unchecked tasks and lists under the configured context headings. Customize `harness-wiki-agenda-headings` for other languages.
+
+```markdown
+---
+title: First trip
+description: Route planning
+aliases: [journey]
+category: guides
+tags: [travel, rail]
+sources: [raw/timetables/]
+created: 2026-01-01
+updated: 2026-01-01
+---
+
+# First trip
+
+See [[projects/demo/notes/field-test|field notes]].
+- [ ] Check the timetable
+```
+
+Use `[[journey]]`, `[[first-trip#First trip]]` or a path without the extension. Several matches prompt for a choice. The link report lists unresolved and ambiguous names, articles with no incoming references and old dates. Age defaults to 90 days. The report checks page names, not heading freshness.
+
+## Keyboard routes
+
+| Location | Keys | Action |
+|---|---|---|
+| Overview | `n p RET TAB` | Move, open, fold the current section |
+| Overview | `l r h g q` | Back, forward, home, refresh, quit |
+| Overview | `j / x t` | Choose by title or path, search, cancel search, browse a tag |
+| Overview | `a ! v` | Agenda, link report, changed pages |
+| Overview | `b d L` | Connections, Git diff against HEAD, recent history |
+| Overview | `i N k D ?` | Evidence note, article, chat, discuss, action palette |
+| Page | `M-.` or `C-c C-o`, then `M-,` | Follow and return with xref |
+| Page | `C-c C-l` or completion after `[[` | Insert a link, optionally labeling a selection |
+| Page | `C-c C-b C-c C-j C-c C-t` | Connections, heading picker, toggle a task |
+| After `C-c k` | `w j / a t h v !` | Home, jump, search, agenda, tags, connections, changes, health |
+| After `C-c k` | `c n l o T` | Capture selection locally, new article, insert, follow, regenerate project contents |
+| After `C-c k` | `k d b i r s` | Chat, discuss, discuss alias, draft evidence in chat, review, optional sync |
+
+Capture creates missing directories and leaves a new page unsaved. On save, an existing plain `updated` date is refreshed. To generate contents, add standalone `<!-- toc:start -->` and `<!-- toc:end -->` lines to the project index. Review the replacement and use standard undo or save. Git views inspect saved files. Untracked files have no HEAD diff. No automated commits or synchronization occur. Bind a deployment-specific interactive command to `harness-wiki-sync-function` if needed.
+
+## Data flow
+
+A batch Emacs reads files and runs searches. The editor assembles an in-memory graph from plain metadata. A save schedules a refresh. Use `g` after external changes. Search ranks title, ID, tags, aliases, description and body and returns up to 80 results. Each root has its own overview, history and conversation.
+
+Root index and log, projects, resources and raw sources are in scope. Top-level chat and archive directories, dotfiles and symlink components are outside the index. Raw chunks contribute IDs only. Open raw files read-only through the wiki. Search covers source maps. This is a local trusted-files workflow, without filesystem sandboxing.
+
+The default chat uses `elmee --acp` with two MCP tools served over ACP. `wiki_search` returns up to twelve matches and `wiki_read` reads up to 12,000 characters from a page or source map. The agent runs in a separate per-root directory. Opening chat prepares a conversation. Sending with Return can share tool results and selected passages with the configured provider. Page discussion references saved contents. Select text explicitly to include unsaved edits. Inspect staged attachments before sending. Use `C-c C-k` to stop. Follow citations in the answer as links.
+
+Review uses [Coauthor](../coauthor/README.md) separately. Its draft tool can read the current document snapshot during discussion. Wiki page mode disables Coauthor's adjacent-material lookup. Review suggested edits in the document before saving. Changing the ACP command or using another assistant changes the trust boundary.
+
+## Verify
+
+Run `make -C modules/wiki all` from the checkout root. Run `make workspace` to exercise real elmee and a loopback provider on synthetic pages with and without the external worker.
+
+[MIT](LICENSE)
