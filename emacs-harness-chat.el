@@ -276,8 +276,15 @@ has it — or nil when the turn is over.")
          ("Next message" . emacs-harness-chat-next-block)
          ("Previous message" . emacs-harness-chat-previous-block)
          ("Next link" . emacs-harness-chat-next-link))
-     '(("Read latest message" . emacs-harness-chat-jump)
-       ("Complete skill" . emacs-harness-chat-skill)))
+     (append '(("Expand draft" . emacs-harness-ui-expand-draft)
+               ("Read latest message" . emacs-harness-chat-jump)
+               ("Insert newline" . newline)
+               ("Complete skill" . emacs-harness-chat-skill)
+               ("Earlier input" . emacs-harness-chat-earlier)
+               ("Later input" . emacs-harness-chat-later))
+             (when (and emacs-harness-chat--input (< emacs-harness-chat--input (point-max)))
+               (list (cons (if emacs-harness-chat--busy "Steer turn" "Send message")
+                           #'emacs-harness-chat-return)))))
    '(("Find conversation" . emacs-harness-find)
      ("Workspace" . emacs-harness-views)
      ("Files" . emacs-harness-chat-files)
@@ -287,11 +294,13 @@ has it — or nil when the turn is over.")
 
 (defun emacs-harness-chat--keys ()
   "Show keyboard hints for the focused surface."
-  (emacs-harness-ui-line
-   (1- (window-body-width))
-   (if (emacs-harness-chat--reading-p) " n/p messages · RET open/input"
-     (if emacs-harness-chat--busy " RET steer · C-c C-k stop" " RET send · C-j newline"))
-   "C-c ? actions" "C-c C-j jump" "C-c C-l chats"))
+  (let ((reading (emacs-harness-chat--reading-p)))
+    (emacs-harness-ui-format
+     (emacs-harness-ui-hints
+      (max 1 (- (window-body-width) 3)) (if reading "?" "C-c ?")
+      (if reading '("RET open/input" "n/p messages" "r quote" "TAB link")
+        (append (if emacs-harness-chat--busy '("C-c C-k stop" "RET steer") '("RET send"))
+                '("C-j newline" "C-c C-e expand" "C-c C-j history" "C-c C-l chats")))))))
 
 ;;;; The buffer
 
@@ -330,6 +339,9 @@ has it — or nil when the turn is over.")
     map)
   "Keymap for `emacs-harness-chat-mode'.")
 
+(define-key emacs-harness-chat-mode-map (kbd "C-a") #'emacs-harness-ui-home)
+(define-key emacs-harness-chat-mode-map (kbd "C-c C-e") #'emacs-harness-ui-expand-draft)
+
 (defun emacs-harness-chat--no-line-numbers ()
   "Switch line numbers off again in this chat."
   (when (bound-and-true-p display-line-numbers-mode)
@@ -349,6 +361,16 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
               line-spacing 0.15)
   (setq-local header-line-format '(:eval (emacs-harness-chat--header))
               mode-line-format '(:eval (emacs-harness-chat--keys))
+              emacs-harness-ui-sections
+              '(("Message" emacs-harness-ui-expand-draft emacs-harness-chat-jump
+                 emacs-harness-chat-input emacs-harness-chat-reply-here
+                 emacs-harness-chat-return newline emacs-harness-chat-skill
+                 emacs-harness-chat-answer emacs-harness-chat-abort)
+                ("Navigate" emacs-harness-chat-next-block emacs-harness-chat-previous-block
+                 emacs-harness-chat-next-link emacs-harness-chat-files emacs-harness-views
+                 emacs-harness-find emacs-harness-chat-earlier emacs-harness-chat-later)
+                ("Conversation" emacs-harness-chat-new emacs-harness-sessions
+                 emacs-harness-chat-model emacs-harness-chat-rewind emacs-harness-chat-branches))
               emacs-harness-ui-actions #'emacs-harness-chat--actions
               emacs-harness-ui-target
               (lambda () (list emacs-harness-chat--session (emacs-harness-chat--reading-p)))
@@ -443,15 +465,12 @@ Pass `:origin' to bind actions to an explicit editor location."
                          (directory-file-name emacs-harness-chat--directory)))
        'emacs-harness-markdown-heading)
       (emacs-harness-chat--insert
-       ;; Spelled out rather than looked up: `C-c C-m' would be shown as
-       ;; `C-c RET', which is the same key and reads like a different one.
-       "RET sends · C-j a new line · TAB completes a /skill · \
-C-c C-r goes back · C-h m the rest\n"
-       'emacs-harness-chat-note))
+       "Write below.  C-c ? opens commands.\n" 'emacs-harness-chat-note))
     (goto-char (point-max))
-    (insert (propertize "\n❯ " 'face 'minibuffer-prompt
+    (insert (propertize (emacs-harness-ui-prompt "Message")
                         'read-only t 'rear-nonsticky t 'front-sticky t))
-    (setq emacs-harness-chat--input (point-marker)))
+    (setq emacs-harness-chat--input (point-marker))
+    (emacs-harness-ui-input emacs-harness-chat--input))
   (emacs-harness-publish 'ready "Ready"))
 
 (defun emacs-harness-chat--replayed (note)
@@ -634,7 +653,7 @@ window keeps following the conversation unless it was scrolled away."
          (goto-char emacs-harness-chat--tail)
          (insert (emacs-harness-chat--written text face prefix))
          (set-marker emacs-harness-chat--tail (point)))))
-    (when (and follow (< (window-point window) emacs-harness-chat--input))
+    (when (and follow emacs-harness-chat--input (< (window-point window) emacs-harness-chat--input))
       (set-window-point window emacs-harness-chat--tail))))
 
 (defun emacs-harness-chat--dress (&optional all)
@@ -1396,6 +1415,30 @@ read.  What is attached goes with the next message."
 (defun emacs-harness-chat-input-text ()
   "Return the unsent text in the current chat."
   (buffer-substring-no-properties emacs-harness-chat--input (point-max)))
+
+(defun emacs-harness-chat-refresh-input ()
+  "Upgrade a live conversation's input field without clearing its draft."
+  (interactive)
+  (when (and (derived-mode-p 'emacs-harness-chat-mode)
+             emacs-harness-chat--tail emacs-harness-chat--input)
+    (save-restriction
+      (widen)
+      (when (equal (buffer-substring-no-properties emacs-harness-chat--tail
+                                                    emacs-harness-chat--input)
+                   "\n❯ ")
+        (emacs-harness-ui-output
+         (lambda ()
+           (save-excursion
+             (goto-char emacs-harness-chat--tail)
+             (insert (propertize (emacs-harness-ui-prompt "Message")
+                                 'read-only t 'rear-nonsticky t 'front-sticky t))
+             (delete-region (point) emacs-harness-chat--input)))))
+      (emacs-harness-ui-input emacs-harness-chat--input))))
+
+(dolist (buffer (buffer-list))
+  (with-current-buffer buffer
+    (when (derived-mode-p 'emacs-harness-chat-mode)
+      (emacs-harness-chat-refresh-input))))
 
 (provide 'emacs-harness-chat)
 ;;; emacs-harness-chat.el ends here

@@ -102,7 +102,7 @@ the agent's to commit and to take back."
     (emacs-harness-chat--on-text "answer")
     (should (equal (buffer-substring-no-properties emacs-harness-chat--input (point-max))
                    "half a thought"))
-    (should (string-match-p "\nfirst\n\nan answer\n❯ half a thought\\'"
+    (should (string-match-p "\nfirst\n\nan answer\n── Message  \n❯ half a thought\\'"
                             (buffer-string)))
     ;; the transcript cannot be typed into; the message can
     (should-error (progn (goto-char (point-min)) (insert "x")))

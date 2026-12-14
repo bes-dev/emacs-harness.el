@@ -109,7 +109,10 @@
    (genie-abort . "Stop request") (genie-spell . "Create spell")
    (genie-cast . "Cast spell") (genie-cast-register . "Cast register")
    (genie-cantrip . "Run one-off command") (genie-manual . "Open manual")
-   (genie-runtime-mode . "Toggle runtime mode") (genie-keep . "Keep runtime changes")))
+   (genie-runtime-mode . "Toggle runtime mode") (genie-keep . "Keep runtime changes"))
+ '(("Ask" genie genie-chat genie-ask genie-task genie-reflect)
+   ("Wishes" genie-lamp genie-diff genie-undo genie-keep genie-runtime-mode genie-abort)
+   ("Spells" genie-cantrip genie-spell genie-cast genie-cast-register)))
 (fset 'genie-command-map genie-command-map)
 
 (defun genie--cleanup ()

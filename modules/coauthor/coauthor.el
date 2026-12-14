@@ -614,6 +614,8 @@ the selection, the paragraph, the empty line or the empty page."
                                          cmd)))))
   (keymap-set map "C-c C-a" #'coauthor-log)
   (keymap-set map "C-c C-q" #'coauthor-discard)
+  (keymap-set map "C-a" #'emacs-harness-ui-home)
+  (keymap-set map "C-c C-e" #'emacs-harness-ui-expand-draft)
   (keymap-set map "C-c C-j" #'coauthor-toggle-field)
   (keymap-set map "C-c ?" #'emacs-harness-ui-choose)
   (keymap-set map "C-c C-l" #'emacs-harness-views)

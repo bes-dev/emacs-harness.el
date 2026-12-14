@@ -74,6 +74,8 @@ good, \\[genie] makes a new one."
                '(("?" "actions" emacs-harness-ui-choose)
                  ("RET" "visit" genie-lamp-visit) ("t" "toggle" genie-lamp-toggle)
                  ("e" "effects" genie-lamp-effects) ("N" "new" genie) ("q" "back" quit-window)))
+              emacs-harness-ui-sections
+              '(("Wishes" genie genie-lamp-visit genie-lamp-toggle genie-lamp-effects genie-lamp-forget))
               emacs-harness-ui-target #'tabulated-list-get-id
               emacs-harness-ui-actions
               (lambda ()

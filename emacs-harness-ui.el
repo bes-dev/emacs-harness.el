@@ -264,6 +264,12 @@ Use a buffer-local hook for optional integrations with a host view.")
         (dolist (entry (funcall fn))
           (when (and (commandp (cdr entry)) (not (assoc (car entry) entries)))
             (push entry entries)))))
+    (when (and buffer-read-only (eq (key-binding "?") #'emacs-harness-ui-choose))
+      (dolist (item '(("n" . "Next item") ("p" . "Previous item") ("TAB" . "Toggle details")))
+        (let ((cmd (key-binding (kbd (car item)))))
+          (when (and (commandp cmd) (not (rassq cmd entries))
+                     (not (memq cmd '(self-insert-command indent-for-tab-command))))
+            (push (cons (cdr item) cmd) entries)))))
     (nreverse entries)))
 
 (defun emacs-harness-ui--read (prompt actions keys)
@@ -283,29 +289,184 @@ Use a buffer-local hook for optional integrations with a host view.")
             (minibuffer-completion-help)))
       (completing-read prompt actions nil t))))
 
+(defcustom emacs-harness-ui-menu-style 'panel
+  "Use a keyboard panel or the current completion frontend for actions."
+  :type '(choice (const panel) (const completion)) :group 'emacs)
+
+(defvar-local emacs-harness-ui-sections nil
+  "Optional list of (HEADING COMMAND...) groups for the action panel.")
+(defvar-local emacs-harness-ui--return nil "Function restoring the origin of a panel.")
+(defvar-local emacs-harness-ui--positions nil "Positions of selectable commands.")
+(defvar-local emacs-harness-ui--cursor nil "Highlight for the selected command.")
+
+(defun emacs-harness-ui--select (pos)
+  "Select the command at POS in the keyboard panel."
+  (goto-char pos)
+  (setq mode-line-format
+        (format " %d/%d   TAB next   RET run   / search   q back"
+                (1+ (cl-position pos emacs-harness-ui--positions))
+                (length emacs-harness-ui--positions)))
+  (move-overlay emacs-harness-ui--cursor pos
+                (next-single-property-change pos 'harness-action nil (point-max))))
+
+(defun emacs-harness-ui--step (step)
+  "Move STEP items inside the command panel."
+  (let* ((items emacs-harness-ui--positions)
+         (index (or (cl-position (overlay-start emacs-harness-ui--cursor) items) 0)))
+    (emacs-harness-ui--select (nth (mod (+ index step) (length items)) items))))
+
+(defun emacs-harness-ui--vertical (direction)
+  "Move in DIRECTION to the nearest command on the next populated row."
+  (let* ((column (current-column))
+         (items emacs-harness-ui--positions)
+         (rows (seq-group-by (lambda (pos) (line-number-at-pos pos)) items))
+         (index (or (cl-position (line-number-at-pos) rows :key #'car) 0))
+         (row (cdr (nth (mod (+ index direction) (length rows)) rows))))
+    (emacs-harness-ui--select
+     (car (sort (copy-sequence row)
+                (lambda (a b)
+                  (< (save-excursion (goto-char a) (abs (- (current-column) column)))
+                     (save-excursion (goto-char b) (abs (- (current-column) column))))))))))
+
+(defun emacs-harness-ui--close ()
+  "Leave the command panel."
+  (interactive)
+  (funcall emacs-harness-ui--return nil))
+
+(defun emacs-harness-ui--accept ()
+  "Invoke the selected action in its original window."
+  (interactive)
+  (funcall emacs-harness-ui--return
+           (get-text-property (overlay-start emacs-harness-ui--cursor) 'harness-action)))
+
+(define-derived-mode emacs-harness-ui-menu-mode special-mode "Actions"
+  "Choose an action with a shortcut, the arrows and Return, or slash."
+  (setq-local truncate-lines t cursor-type nil display-line-numbers nil
+              mode-line-format " / search   TAB next   RET run   C-g cancel")
+  (setq emacs-harness-ui--cursor (make-overlay (point-min) (point-min)))
+  (overlay-put emacs-harness-ui--cursor 'face 'highlight))
+
+(defun emacs-harness-ui--layout (groups keys width)
+  "Render GROUPS and KEYS in as many columns as fit WIDTH."
+  (let* ((longest (cl-loop for (name . key) in keys
+                           maximize (+ 5 (string-width name) (string-width (or key "")))))
+         (cols (max 1 (min 3 (/ width (max 28 (or longest 28))))))
+         (size (/ width cols))
+         (inhibit-read-only t))
+    (dolist (group groups)
+      (insert (propertize (concat " " (car group) "\n") 'face 'font-lock-keyword-face))
+      (let ((i 0))
+        (dolist (name (cdr group))
+          (let* ((key (or (cdr (assoc name keys)) "·"))
+                 (reserved (member key '("TAB" "RET" "C-n" "C-p" "q" "/" "<down>" "<up>")))
+                 (cell (concat "  " (propertize key 'face (if reserved 'shadow 'help-key-binding))
+                               "  " name))
+                 (start (point)))
+            (push start emacs-harness-ui--positions)
+            (insert cell)
+            (put-text-property start (point) 'harness-action name)
+            (if (zerop (mod (cl-incf i) cols)) (insert "\n")
+              (insert (make-string (max 1 (- size (string-width cell))) ?\s)))))
+        (unless (bolp) (insert "\n"))))
+    (when (> (or longest 0) width) (setq truncate-lines nil))
+    (setq emacs-harness-ui--positions (nreverse emacs-harness-ui--positions))
+    (emacs-harness-ui--select (car emacs-harness-ui--positions))
+    (set-buffer-modified-p nil)))
+
+(defun emacs-harness-ui--pick (prompt actions keys bindings run &optional sections)
+  "Offer ACTIONS using PROMPT, KEYS and live BINDINGS, then call RUN.
+Optional SECTIONS groups commands.  The panel does not enter a read loop."
+  (unless actions (user-error "No actions here"))
+  (if (or current-prefix-arg (eq emacs-harness-ui-menu-style 'completion))
+      (funcall run (emacs-harness-ui--read prompt actions keys))
+    (let* ((origin (current-buffer)) (window (selected-window))
+           (start (copy-marker (window-start window)))
+           (panel (generate-new-buffer "*Harness actions*"))
+           (remaining (mapcar #'car actions)) groups
+           (win (display-buffer
+                 panel '((emacs-harness-ui--side display-buffer-pop-up-window)
+                         (side . bottom) (slot . 20) (window-height . 0.4)))))
+      (unless (window-live-p win)
+        (kill-buffer panel)
+        (user-error "No room for actions.  Use a prefix argument for completion"))
+      (dolist (section sections)
+        (let ((names (cl-loop for (name . cmd) in actions
+                              when (and (member name remaining)
+                                        (memq (if (consp cmd) (car cmd) cmd) (cdr section)))
+                              collect name)))
+          (when names
+            (push (cons (car section) names) groups)
+            (setq remaining (seq-difference remaining names #'equal)))))
+      (when remaining (push (cons (if groups "More" "Commands") remaining) groups))
+      (select-window win)
+      (with-current-buffer panel
+        (emacs-harness-ui-menu-mode)
+        (setq header-line-format (emacs-harness-ui-format
+                                  (format " %s%d   ·   / search   ·   q back" prompt (length actions))))
+        (setq emacs-harness-ui--return
+              (lambda (name)
+                (when (and (window-live-p win) (eq panel (window-buffer win)))
+                  (quit-window t win))
+                (when (buffer-live-p panel) (kill-buffer panel))
+                (unless (and (window-live-p window) (eq origin (window-buffer window)))
+                  (user-error "Original view closed"))
+                (select-window window)
+                (when (eq (marker-buffer start) origin)
+                  (set-window-start window start t))
+                (set-marker start nil)
+                (when name
+                  (with-current-buffer origin
+                    (funcall run (if (eq name 'search)
+                                     (emacs-harness-ui--read prompt actions keys) name))))))
+        (let ((map (make-sparse-keymap)))
+          (set-keymap-parent map emacs-harness-ui-menu-mode-map)
+          (dolist (binding bindings)
+            (let ((name (car binding)) (key (cdr binding)))
+              (when (and key (> (length key) 0))
+                (define-key map key (lambda () (interactive)
+                                      (funcall emacs-harness-ui--return name))))))
+          (dolist (key '("C-g" "q" "<escape>"))
+            (define-key map (kbd key) #'emacs-harness-ui--close))
+          (dolist (key '("TAB" "<down>" "<right>" "C-n"))
+            (define-key map (kbd key) (lambda () (interactive) (emacs-harness-ui--step 1))))
+          (dolist (key '("<backtab>" "<up>" "<left>" "C-p"))
+            (define-key map (kbd key) (lambda () (interactive) (emacs-harness-ui--step -1))))
+          (define-key map (kbd "<down>") (lambda () (interactive) (emacs-harness-ui--vertical 1)))
+          (define-key map (kbd "<up>") (lambda () (interactive) (emacs-harness-ui--vertical -1)))
+          (define-key map (kbd "RET") #'emacs-harness-ui--accept)
+          (define-key map "/" (lambda () (interactive) (funcall emacs-harness-ui--return 'search)))
+          (use-local-map map))
+        (emacs-harness-ui--layout (nreverse groups) keys (max 1 (1- (window-body-width win))))
+        (when (eq (window-parameter win 'window-side) 'bottom)
+          (fit-window-to-buffer win (max 5 (floor (* 0.62 (frame-height)))) 5))))))
+
 (defun emacs-harness-ui-choose ()
-  "Choose an action available at point, showing its active binding."
+  "Show context actions.  With a prefix argument use completion directly."
   (interactive)
   (let* ((origin (current-buffer))
          (target (and emacs-harness-ui-target (funcall emacs-harness-ui-target)))
          (actions (emacs-harness-ui-available))
-         (keys (mapcar
-                (lambda (pair)
-                  (let ((key (where-is-internal (cdr pair) nil t)))
-                    (cons (car pair) (and key (key-description key)))))
-                actions))
-         (choice (emacs-harness-ui--read "Action: " actions keys))
-         (command (cdr (assoc choice actions))))
-    (when command
-      (unless (and (eq origin (current-buffer))
-                   (equal target (and emacs-harness-ui-target (funcall emacs-harness-ui-target)))
-                   (eq command (cdr (assoc choice (emacs-harness-ui-available)))))
-        (user-error "Selection changed.  Open actions again"))
-      (setq this-command command)
-      (call-interactively command))))
+         (bindings (mapcar (lambda (item)
+                             (cons (car item) (where-is-internal (cdr item) nil t)))
+                           actions))
+         (keys (mapcar (lambda (item)
+                         (cons (car item) (and (cdr item) (key-description (cdr item)))))
+                       bindings)))
+    (emacs-harness-ui--pick
+     (concat (format-mode-line mode-name) " actions: ") actions keys bindings
+     (lambda (choice)
+       (when-let* ((command (cdr (assoc choice actions))))
+         (unless (and (eq origin (current-buffer))
+                      (equal target (and emacs-harness-ui-target (funcall emacs-harness-ui-target)))
+                      (eq command (cdr (assoc choice (emacs-harness-ui-available)))))
+           (user-error "Selection changed.  Open actions again"))
+         (setq this-command command)
+         (call-interactively command)))
+     emacs-harness-ui-sections)))
 
-(defun emacs-harness-ui-prefix-menu (map title labels)
+(defun emacs-harness-ui-prefix-menu (map title labels &optional sections)
   "Show TITLE and direct commands in prefix MAP, using command LABELS.
+Group entries under SECTIONS when provided.
 Read the map on demand to include new bindings.  Preserve numeric events
 for registers and direct jumps.  Nested keymaps keep their own menus."
   (let ((origin (current-buffer)) groups actions keys)
@@ -325,23 +486,28 @@ for registers and direct jumps.  Nested keymaps keep their own menus."
         (push (list name cmd events) actions)
         (push (cons name shortcuts) keys)))
     (setq actions (sort actions (lambda (a b) (string-lessp (car a) (car b)))))
-    (let* ((choice (emacs-harness-ui--read (concat title ": ") actions keys))
-           (item (assoc choice actions))
-           (events (nth 2 item))
-           (cmd (cadr item)))
-      (when cmd
-        (let ((last-command-event
-               (if (and (cdr events) (cl-every (lambda (e) (and (characterp e) (<= ?0 e ?9))) events))
-                   (read-char-choice (concat choice " [" (cdr (assoc choice keys)) "]: ") events)
-                 (car events))))
-          (unless (and (eq origin (current-buffer))
-                       (eq (lookup-key map (vector last-command-event)) cmd))
-            (user-error "Binding changed.  Reopen the menu"))
-          (setq this-command cmd)
-          (call-interactively cmd))))))
+    (emacs-harness-ui--pick
+     (concat title ": ") actions keys
+     (cl-loop for (name _ events) in actions
+              append (mapcar (lambda (event) (cons name (vector event))) events))
+     (lambda (choice)
+       (let* ((item (assoc choice actions)) (events (nth 2 item)) (cmd (cadr item)))
+         (when cmd
+           (let ((last-command-event
+                  (cond ((memq last-command-event events) last-command-event)
+                        ((and (cdr events) (cl-every (lambda (e) (and (characterp e) (<= ?0 e ?9))) events))
+                         (read-char-choice (concat choice " [" (cdr (assoc choice keys)) "]: ") events))
+                        (t (car events)))))
+             (unless (and (eq origin (current-buffer))
+                          (eq (lookup-key map (vector last-command-event)) cmd))
+               (user-error "Binding changed.  Reopen the menu"))
+             (setq this-command cmd)
+             (call-interactively cmd)))))
+     sections)))
 
-(defun emacs-harness-ui-prefix (map title labels)
+(defun emacs-harness-ui-prefix (map title labels &optional sections)
   "Give MAP a searchable question-mark menu named TITLE with command LABELS.
+Use optional SECTIONS to group related commands.
 Use native named bindings so which-key can display them when enabled.
 LABELS is an alist keyed by command symbols.  No global keys are installed."
   (let (named)
@@ -354,7 +520,7 @@ LABELS is an alist keyed by command symbols.  No global keys are installed."
   (define-key map "?"
               (cons (concat title " actions")
                     (lambda () (interactive)
-                      (emacs-harness-ui-prefix-menu map title labels))))
+                      (emacs-harness-ui-prefix-menu map title labels sections))))
   map)
 
 (declare-function tabulated-list-get-id "tabulated-list" (&optional pos))
@@ -382,6 +548,166 @@ NEXT and PREVIOUS move by logical items.  Never use this on a text field."
   (dolist (key '("?" "C-c ?")) (define-key map (kbd key) #'emacs-harness-ui-choose))
   map)
 
+;;;; Cooperative search over live buffer ranges
+
+(defun emacs-harness-ui-scan (sources query done)
+  "Search SOURCES for literal QUERY without monopolizing the editor.
+Each source is (BUFFER START END), with a fixed snapshot of the bounds.
+Return a cancel function.  Call DONE with up to 200 hits and a limit flag.
+Each hit contains a live marker and a short plain-text preview."
+  (when (or (string-blank-p query) (> (length query) 512))
+    (user-error "Enter between 1 and 512 characters"))
+  (let ((queue (copy-tree sources)) hits timer cancelled (count 0))
+    (cl-labels
+        ((slice ()
+           (unless cancelled
+             (let ((until (+ (float-time) 0.003)))
+               (while (and queue (< count 200) (< (float-time) until))
+                 (pcase-let ((`(,buffer ,beg ,end) (car queue)))
+                   (if (not (buffer-live-p buffer)) (pop queue)
+                     (with-current-buffer buffer
+                       (save-excursion
+                         (save-match-data
+                           (let* ((case-fold-search t)
+                                  (stop (min end (point-max)))
+                                  (limit (min stop (+ beg 32768))))
+                             (goto-char (max (point-min) beg))
+                             (if (and (< (point) limit)
+                                      (search-forward query limit t))
+                                 (let ((start (- (point) (length query))))
+                                   (push (list (copy-marker start)
+                                               (replace-regexp-in-string
+                                                "[\r\n\t]+" " "
+                                                (buffer-substring-no-properties
+                                                 (max (point-min) (- start 36))
+                                                 (min stop (+ (point) 90))))) hits)
+                                   (cl-incf count)
+                                   (setcar (cdar queue) (point)))
+                               (if (>= limit stop) (pop queue)
+                                 (setcar (cdar queue) (- (1+ limit) (length query))))))))))))
+               (if (and queue (< count 200))
+                   (setq timer (run-at-time 0.005 nil #'slice))
+                 (funcall done (nreverse hits) (and queue t)))))))
+      (setq timer (run-at-time 0 nil #'slice))
+      (lambda () (setq cancelled t) (when timer (cancel-timer timer))))))
+
+
+;;;; A single writable suffix below a protected history
+
+(defvar-local emacs-harness-ui--input nil "Boundary of the editable suffix.")
+(defvar-local emacs-harness-ui--editor nil "Expanded draft owned by this view.")
+
+(defun emacs-harness-ui--guard (beg _end)
+  "Protect all text before the composer starting at BEG."
+  (when (and (not inhibit-read-only) emacs-harness-ui--input
+             (marker-buffer emacs-harness-ui--input) (< beg emacs-harness-ui--input))
+    (user-error "Read-only history.  Use C-c C-j for the draft")))
+
+(defun emacs-harness-ui-input (marker)
+  "Limit manual edits to text starting at MARKER, or remove the guard for nil."
+  (unless (eq marker emacs-harness-ui--input)
+    (setq emacs-harness-ui--editor nil))
+  (setq emacs-harness-ui--input marker)
+  (if marker
+      (add-hook 'before-change-functions #'emacs-harness-ui--guard nil t)
+    (remove-hook 'before-change-functions #'emacs-harness-ui--guard t)))
+
+(defun emacs-harness-ui-home ()
+  "Move to the start of this line without crossing the draft boundary."
+  (interactive)
+  (let ((in-input (and emacs-harness-ui--input (>= (point) emacs-harness-ui--input))))
+    (beginning-of-line)
+    (when (and in-input (< (point) emacs-harness-ui--input))
+      (goto-char emacs-harness-ui--input))))
+
+(defun emacs-harness-ui-prompt (label)
+  "Return a protected prompt with a divider identifying LABEL."
+  (concat (propertize (concat "\n── " label " ")
+                      'face 'font-lock-keyword-face)
+          (propertize " " 'display '(space :align-to (- right 1))
+                      'face '(:inherit shadow :strike-through t))
+          (propertize "\n❯ " 'face 'minibuffer-prompt)))
+
+(defvar-local emacs-harness-ui--commit nil "Apply the current expanded draft locally.")
+
+(defun emacs-harness-ui-finish-draft ()
+  "Put the edited text back in its original field without sending it."
+  (interactive)
+  (funcall emacs-harness-ui--commit (buffer-substring-no-properties (point-min) (point-max)))
+  (set-buffer-modified-p nil)
+  (quit-window t))
+
+(defvar emacs-harness-ui-compose-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-c") #'emacs-harness-ui-finish-draft)
+    (define-key map (kbd "C-c C-k") #'quit-window)
+    (define-key map (kbd "C-c ?") #'emacs-harness-ui-choose)
+    map)
+  "Local editing keys for expanded drafts.")
+
+(define-derived-mode emacs-harness-ui-compose-mode text-mode "Draft"
+  "Write longer messages in an independent text buffer."
+  (visual-line-mode 1)
+  (setq-local header-line-format " Draft  ·  Return adds a line"
+              mode-line-format
+              '(:eval (emacs-harness-ui-hints
+                       (max 1 (- (window-body-width) 3)) "C-c ?"
+                       '("C-c C-c return to input" "C-c C-k hide")))
+              emacs-harness-ui-actions
+              (lambda () '(("Return to input" . emacs-harness-ui-finish-draft)
+                           ("Hide draft" . quit-window)))))
+
+(defun emacs-harness-ui-compose-window (buffer)
+  "Select an editor for BUFFER beneath the current view if space permits."
+  (let ((win (display-buffer
+              buffer '((display-buffer-reuse-window display-buffer-below-selected
+                                                    display-buffer-pop-up-window)
+                       (window-height . 8)))))
+    (unless (window-live-p win) (user-error "No room for an editor"))
+    (select-window win)))
+
+(defun emacs-harness-ui-expand-draft ()
+  "Expand the current input into a separate editor without submitting."
+  (interactive)
+  (unless emacs-harness-ui--input (user-error "Open an input field first"))
+  (let* ((origin (current-buffer)) (boundary emacs-harness-ui--input)
+         (base (buffer-substring-no-properties boundary (point-max))))
+    (unless (buffer-live-p emacs-harness-ui--editor)
+      (setq emacs-harness-ui--editor
+            (generate-new-buffer (format "*Draft · %s*" (buffer-name))))
+      (with-current-buffer emacs-harness-ui--editor
+        (emacs-harness-ui-compose-mode)
+        (insert base)
+        (set-buffer-modified-p nil)
+        (setq emacs-harness-ui--commit
+              (lambda (text)
+                (unless (buffer-live-p origin) (user-error "Original conversation closed"))
+                (with-current-buffer origin
+                  (unless (and (eq boundary emacs-harness-ui--input)
+                               (equal base (buffer-substring-no-properties boundary (point-max))))
+                    (user-error "Original input changed.  Your draft remains here"))
+                  (atomic-change-group
+                    (delete-region boundary (point-max))
+                    (goto-char boundary)
+                    (insert text)))))))
+    (emacs-harness-ui-compose-window emacs-harness-ui--editor)))
+
+(defun emacs-harness-ui-hints (width menu labels)
+  "Fit complete LABELS and an explicit MENU hint in WIDTH columns."
+  (let* ((width (max 0 width))
+         (all (concat " " menu " actions · " (string-join labels " · "))))
+    (if (<= (string-width all) width) all
+      (let ((result (concat " " menu " more"))
+            (left (length labels)))
+        (while (and labels
+                    (<= (+ (string-width result) 3 (string-width (car labels))
+                           (string-width (format " +%d" (1- left)))) width))
+          (setq result (concat result " · " (pop labels)) left (1- left)))
+        (let ((full (concat result (format " +%d" left))))
+          (if (<= (string-width full) width) full
+            (truncate-string-to-width (concat menu " +" (number-to-string left)) width)))))))
+
+
 (defun emacs-harness-ui-bar (entries)
   "Build an adaptive mode line from ENTRIES of (KEY LABEL COMMAND).
 Resolve key sequences once.  Drop shadowed hints and fit whole labels to
@@ -398,8 +724,9 @@ the current window.  Return a mode line format suitable for local use."
                          when (eq (key-binding key) cmd) collect label)))
     (when labels
       (emacs-harness-ui-format
-       (apply #'emacs-harness-ui-line (1- (window-body-width))
-              (concat " " (car labels)) (cdr labels))))))
+       (emacs-harness-ui-hints (max 1 (- (window-body-width) 3))
+                               (if (eq (key-binding "?") #'emacs-harness-ui-choose) "?" "C-c ?")
+                               (remove "? actions" labels))))))
 
 (defun emacs-harness-ui-output (function)
   "Run FUNCTION to edit only the prefix before a writable draft.

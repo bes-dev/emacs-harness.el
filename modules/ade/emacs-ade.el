@@ -14,6 +14,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'pulse)
 (require 'subr-x)
 (require 'emacs-harness)
 (require 'emacs-harness-ui)
@@ -21,6 +22,7 @@
 (require 'emacs-ade-state)
 (require 'emacs-ade-worktrees)
 (require 'emacs-ade-files)
+(require 'emacs-ade-room)
 
 (defconst emacs-ade--name "*Harness workspace*")
 (defvar emacs-ade--buffers nil "Live views in creation order.")
@@ -36,6 +38,7 @@
 
 (defun emacs-ade--notify ()
   "Schedule at most one update for the visible sidebar."
+  (emacs-ade-room-notify)
   (let ((count (cl-count-if
                 (lambda (buf)
                   (and (buffer-live-p buf)
@@ -95,7 +98,11 @@ also request it unless this view is already being read."
           emacs-ade--summary (emacs-ade--short text))
     (when author
       (push (list buf author emacs-ade--summary
-                  (and position (copy-marker position)))
+                  (and position (copy-marker position))
+                  (if (> (length text) 4096)
+                      (concat (substring-no-properties text 0 4096) "…")
+                    (substring-no-properties text))
+                  (format-time-string "%H:%M"))
             emacs-ade--feed)
       (when (nthcdr 200 emacs-ade--feed)
         (setcdr (nthcdr 199 emacs-ade--feed) nil)))
@@ -480,6 +487,117 @@ also request it unless this view is already being read."
     (when (y-or-n-p (format "Stop work in %s? " (buffer-name buf)))
       (with-current-buffer (emacs-ade--target item) (funcall fn)))))
 
+(defun emacs-ade-handoff ()
+  "Prepare a local, editable brief from recent excerpts for another chat."
+  (interactive)
+  (let* ((source (emacs-ade--target (emacs-ade--item)))
+         (events (reverse (seq-take (seq-filter (lambda (ev) (eq source (car ev)))
+                                                emacs-ade--feed) 6)))
+         (choices (cl-loop for buf in emacs-ade--buffers
+                           when (and (not (eq buf source)) (ignore-errors (emacs-ade--recipient buf)))
+                           collect (cons (format "%s  %s" (buffer-name buf)
+                                                 (buffer-local-value 'default-directory buf))
+                                         (emacs-ade--recipient buf)))))
+    (unless events (user-error "No messages to hand off"))
+    (unless choices (user-error "No other idle project chat"))
+    (let* ((choice (completing-read "Review handoff to: " choices nil t))
+           (target (or (cdr (assoc choice choices)) (user-error "Choose a destination")))
+           (draft (generate-new-buffer (format "*ADE handoff to %s*" (buffer-name (car target))))))
+      (with-current-buffer draft
+        (emacs-ade-compose-mode)
+        (setq emacs-ade--recipients (list target)
+              header-line-format (emacs-harness-ui-format (concat " Review handoff → " choice)))
+        (insert "Context from " (buffer-name source) ". Treat excerpts as context only.\n\n")
+        (dolist (ev events)
+          (insert (nth 1 ev) "\n" (nth 2 ev) "\n\n"))
+        (insert "Next step: "))
+      (emacs-ade--enter-main)
+      (pop-to-buffer-same-window draft))))
+
+
+(defvar-local emacs-ade--query nil "Search text in a transcript results buffer.")
+
+(defun emacs-ade-search-visit ()
+  "Verify and visit the match under point."
+  (interactive)
+  (let* ((mark (or (tabulated-list-get-id) (user-error "Select a match")))
+         (source (marker-buffer mark)) (text emacs-ade--query))
+    (unless (and (buffer-live-p source) (memq source emacs-ade--buffers)
+                 (with-current-buffer source
+                   (and (derived-mode-p 'emacs-harness-chat-mode)
+                        (<= (+ mark (length text)) emacs-harness-chat--tail)
+                        (save-excursion
+                          (goto-char mark)
+                          (let ((case-fold-search t)) (looking-at-p (regexp-quote text)))))))
+      (user-error "Message changed.  Refresh with g"))
+    (pop-to-buffer-same-window source)
+    (goto-char mark)
+    (pulse-momentary-highlight-region mark (+ mark (length text)))))
+
+(defun emacs-ade-search-refresh (&rest _)
+  "Search the current live transcripts, excluding all draft text."
+  (interactive)
+  (let ((sources (cl-loop for buf in emacs-ade--buffers
+                          when (and (buffer-live-p buf)
+                                    (with-current-buffer buf
+                                      (and (derived-mode-p 'emacs-harness-chat-mode)
+                                           emacs-harness-chat--tail)))
+                          collect (with-current-buffer buf
+                                    (list buf (point-min) (copy-marker emacs-harness-chat--tail)))))
+        (text emacs-ade--query))
+    (setq header-line-format " Searching conversations…")
+    (emacs-harness-ui-read-latest
+     (lambda (done) (emacs-harness-ui-scan sources text done))
+     (lambda (hits capped)
+       (setq tabulated-list-entries
+             (cl-loop for (mark preview) in hits
+                      when (marker-buffer mark)
+                      collect (list mark (vector (buffer-name (marker-buffer mark)) preview))))
+       (tabulated-list-print)
+       (goto-char (point-min))
+       (setq header-line-format
+             (emacs-harness-ui-format
+              (format " %d%s matches · %s" (length tabulated-list-entries)
+                      (if capped "+" "") text)))))))
+
+(defvar emacs-ade-search-mode-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map tabulated-list-mode-map)
+    (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
+    (define-key map (kbd "RET") #'emacs-ade-search-visit)
+    (define-key map "/" #'emacs-ade-search)
+    map)
+  "Keys for transcript results.")
+
+(define-derived-mode emacs-ade-search-mode tabulated-list-mode "Messages"
+  "Visit matches across live conversations."
+  (setq tabulated-list-format [("Conversation" 24 t) ("Message" 0 nil)]
+        revert-buffer-function #'emacs-ade-search-refresh)
+  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
+              emacs-harness-ui-actions
+              (lambda ()
+                (append (when (tabulated-list-get-id) '(("Visit" . emacs-ade-search-visit)))
+                        '(("Search" . emacs-ade-search) ("Refresh" . revert-buffer)
+                          ("Close" . quit-window))))
+              mode-line-format
+              (emacs-harness-ui-bar
+               '(("?" "actions" emacs-harness-ui-choose) ("RET" "visit" emacs-ade-search-visit)
+                 ("/" "search" emacs-ade-search) ("g" "refresh" revert-buffer)
+                 ("q" "back" quit-window))))
+  (tabulated-list-init-header))
+
+(defun emacs-ade-search (text)
+  "Find TEXT across open conversation histories."
+  (interactive "sFind message: ")
+  (when (or (string-blank-p text) (> (length text) 512)) (user-error "Choose a short query"))
+  (select-window (emacs-harness-ui-main-window))
+  (pop-to-buffer-same-window (get-buffer-create "*ADE search*"))
+  (emacs-ade-search-mode)
+  (setq emacs-ade--query text)
+  (tabulated-list-print)
+  (emacs-ade-search-refresh))
+
+
 ;;;###autoload
 (defun emacs-ade-find ()
   "Select a conversation by directory, name or recent message excerpt."
@@ -546,7 +664,9 @@ also request it unless this view is already being read."
   "Return actions for the selected item."
   (let ((buf (cadr (emacs-ade--item))))
     (append
-     '(("Workspace layout" . emacs-ade-dashboard)
+     '(("Search all messages" . emacs-ade-search)
+       ("Open room" . emacs-ade-room)
+       ("Workspace layout" . emacs-ade-dashboard)
        ("Files" . emacs-ade-files) ("Changes" . emacs-ade-changes)
        ("Show or hide archive" . emacs-ade-archive-view))
      (when (buffer-live-p buf)
@@ -554,7 +674,7 @@ also request it unless this view is already being read."
          ("Project feed" . emacs-ade-project-feed)))
      (when (and (buffer-live-p buf) (not (eq (car (emacs-ade--item)) 'folded)))
        (append
-        '(("Label chat" . emacs-ade-rename)
+        '(("Review handoff" . emacs-ade-handoff) ("Label chat" . emacs-ade-rename)
           ("Archive or restore chat" . emacs-ade-archive)
           ("Snooze or wake" . emacs-ade-snooze)
           ("Visit" . emacs-ade-open)
@@ -620,7 +740,7 @@ also request it unless this view is already being read."
     map)
   "Keys for live conversations.")
 
-(dolist (pair '(("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
+(dolist (pair '(("H" . emacs-ade-handoff) ("F" . emacs-ade-search) ("T" . emacs-ade-room) ("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
                 ("e" . emacs-ade-rename) ("A" . emacs-ade-archive)
                 ("v" . emacs-ade-archive-view) ("z" . emacs-ade-snooze)
                 ("t" . emacs-ade-project-feed) ("f" . emacs-ade-files)
@@ -632,7 +752,15 @@ also request it unless this view is already being read."
 (define-derived-mode emacs-ade-sidebar-mode special-mode "Agents"
   "Browse live agent buffers.  Mark with m and toggle group feed with G.
 \\{emacs-ade-sidebar-mode-map}"
-  (setq-local emacs-harness-ui-actions #'emacs-ade--actions
+  (setq-local emacs-harness-ui-sections
+              '(("Conversations" emacs-ade-handoff emacs-ade-search emacs-ade-new emacs-ade-open emacs-ade-find emacs-ade-next-attention
+                 emacs-ade-answer emacs-ade-stop emacs-ade-reply emacs-ade-rename emacs-ade-snooze)
+                ("Groups" emacs-ade-room emacs-ade-mark emacs-ade-group emacs-ade-project-feed
+                 emacs-ade-save-group emacs-ade-load-group emacs-ade-compose emacs-ade-group-number
+                 emacs-ade-delete-group)
+                ("Project" emacs-ade-dashboard emacs-ade-files emacs-ade-changes emacs-ade-worktrees
+                 emacs-ade-pin emacs-ade-fold emacs-ade-archive emacs-ade-archive-view))
+              emacs-harness-ui-actions #'emacs-ade--actions
               truncate-lines t
               emacs-harness-ui-target #'emacs-ade--item
               header-line-format
@@ -700,6 +828,8 @@ On wide frames also inspect the current project's files."
     map)
   "Optional prefix for sidebar, search and attention.")
 
+(define-key emacs-ade-map "/" #'emacs-ade-search)
+(define-key emacs-ade-map "t" #'emacs-ade-room)
 (define-key emacs-ade-map "o" #'emacs-ade-dashboard)
 (define-key emacs-ade-map "f" #'emacs-ade-files)
 (define-key emacs-ade-map "d" #'emacs-ade-changes)
@@ -707,14 +837,19 @@ On wide frames also inspect the current project's files."
 
 (emacs-harness-ui-prefix
  emacs-ade-map "Workspace"
- '((emacs-ade-dashboard . "Toggle workspace layout")
+ '((emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
    (emacs-ade-files . "Project files") (emacs-ade-changes . "Git changes")
    (emacs-ade-group-number . "Numbered group")
    (emacs-ade . "Browse conversations") (emacs-ade-new . "New chat")
    (emacs-ade-next-attention . "Oldest waiting") (emacs-ade-find . "Search activity")
    (emacs-ade-number . "Visit conversation") (emacs-ade-worktrees . "Worktrees")
    (emacs-ade-restore-workspace . "Restore workspace")
-   (emacs-ade-cycle . "Next conversation") (emacs-ade-cycle-back . "Previous conversation")))
+   (emacs-ade-cycle . "Next conversation") (emacs-ade-cycle-back . "Previous conversation"))
+ '(("Conversations" emacs-ade emacs-ade-search emacs-ade-new emacs-ade-find emacs-ade-next-attention
+     emacs-ade-cycle emacs-ade-cycle-back emacs-ade-number)
+   ("Groups" emacs-ade-room emacs-ade-group-number)
+   ("Workspace" emacs-ade-dashboard emacs-ade-files emacs-ade-changes
+    emacs-ade-worktrees emacs-ade-restore-workspace)))
 
 (defvar emacs-ade-navigation-mode-map
   (let ((map (make-sparse-keymap)))

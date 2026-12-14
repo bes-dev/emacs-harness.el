@@ -29,6 +29,8 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 | b | Focus the sidebar or return |
 | a | Visit the longest waiting view |
 | k | Search live chats and recent excerpts |
+| / | Full-text search across open chat transcripts |
+| t | Open a room for the marked chats or current project |
 | n | New named project chat |
 | 1 … 9 | Visit a numbered conversation |
 | [ / ] | Previous / next conversation |
@@ -84,6 +86,44 @@ in the main area. `d` runs a read-only Git diff against HEAD. Open untracked
 files directly. Git sees saved contents only. A new request supersedes a
 pending read and never reopens a closed view.
 
+## Reading several conversations
+
+Press `m` on each conversation and `T` to open a room in the main window.
+With no marks the room uses live, unarchived chats in the current directory.
+Membership and address numbers stay fixed for that room. The original chats
+remain available. The read-only room merges recent events in chronological
+order. It follows at the end and preserves an older reading position.
+
+| Key | Action |
+|---|---|
+| `n p`, arrows | Move by message |
+| `RET` | Visit the source conversation at the message |
+| `TAB` | Toggle compact excerpts |
+| `f` | Focus one member or show everyone |
+| `/` | Search this room |
+| `w`, `C-c C-j` | Open or resume a separate draft below the room |
+| `r` | Quote and address the selected author |
+
+Begin a room draft with `@1`, several addresses such as `@1 @3`, or
+`@all`. Use `C-c C-t` to choose from the full recipient list. Address numbers
+refer to this room, independently of the global chat numbers. The prefix
+is removed before submission. Unique single-word labels set with `e` are
+also available as addresses, such as `@reviewer`. Numbers and `@all` are
+reserved. Names are frozen when you open the draft. Unknown addresses, missing addresses and
+mixing individual addresses with `@all` are rejected. `C-c C-k` hides the
+draft. `C-c C-c` shows the exact recipients for confirmation. A partial
+submission remembers already submitted recipients for this draft.
+
+In the sidebar, `F` searches the open transcripts for literal text. It
+scans bounded chunks cooperatively and lists up to 200 matches. Results
+exclude unsent drafts and closed sessions. Press Return to verify and
+visit the match, `/` to change the query or `g` to refresh.
+
+Use `H` on a sidebar conversation to prepare a handoff to another idle
+project chat. Review the six most recent excerpts and write the next
+step. The original chat stays open. Nothing is submitted until confirmation.
+The handoff is a local brief, without process migration or remote log sync.
+
 ## Groups and messages
 
 Mark chats with `m`. `G` switches between all projects and the marked feed.
@@ -123,7 +163,9 @@ Normal exit saves the open set. `M-x emacs-ade-save-workspace` checkpoints
 it on demand. Set `emacs-ade-save-drafts` to t to include unsent individual
 chat text. This is off by default. Broadcast drafts, attachments, active
 processes, window geometry and pending actions are not restored. The live
-feed keeps at most 200 excerpts, each up to 240 characters. Replay can
+feed keeps at most 200 events in memory. Sidebar previews use 240 characters.
+Room bodies retain up to 4,096 characters per event. Use Return for the
+source message. Room buffers and unsent group drafts stay in memory. Replay can
 populate it from recent history. `M-x emacs-ade-forget-chat` removes a
 local shortcut and its group memberships without deleting the agent log.
 

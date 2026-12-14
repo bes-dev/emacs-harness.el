@@ -112,6 +112,13 @@ edits appear in the document for review.
 | `C-c C-j` | switch between the field and the note |
 | `C-c C-k` | hide the field and keep its draft in memory |
 
+The divider labels the editable part of a note as **Reply**,
+**New note** or **Local note**. History and generated cards are protected.
+Use `C-c C-e` to expand the field for longer text. In that editor,
+`C-c C-c` copies back without sending and `C-c C-k` hides the draft.
+`?` above the field and `C-c ?` inside it open grouped actions.
+A plus count in the mode line indicates additional shortcuts.
+
 ## Working asynchronously
 
 Keep writing after sending a request. One session handles each document’s

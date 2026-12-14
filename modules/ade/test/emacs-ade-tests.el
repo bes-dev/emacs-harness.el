@@ -305,5 +305,105 @@
         (delete-directory tmp t)))))
 
 
+(ert-deftest ade-room-addressing-and-source-identity ()
+  (ade-keys-with-chats
+    (let ((emacs-ade-room--views nil) sent room draft)
+      (unwind-protect
+          (progn
+            (dolist (buf (list a b))
+              (with-current-buffer buf
+                (setq emacs-harness-chat--standard t
+                      emacs-harness-chat--session
+                      (emacs-harness-acp-open (emacs-harness-acp-agent) default-directory))
+                (setf (emacs-harness-acp-session-id emacs-harness-chat--session) (buffer-name)
+                      (emacs-harness-acp-session-state emacs-harness-chat--session) t)
+                (emacs-ade-report 'done (concat "Reply from " (buffer-name) "\nSecond line") "Agent" 1)))
+            (with-current-buffer a (setq emacs-ade--alias "reviewer"))
+            (setq emacs-ade--marks (list a b))
+            (emacs-ade-room)
+            (setq room (current-buffer))
+            (should buffer-read-only)
+            (should-error (insert "unsafe"))
+            (execute-kbd-macro "p")
+            (should (eq b (car (emacs-ade-room--event))))
+            (with-current-buffer a (emacs-ade-report 'done "Late message" "Agent" 1))
+            (emacs-ade-room-refresh)
+            (should (eq b (car (emacs-ade-room--event))))
+            (execute-kbd-macro "r")
+            (setq draft (current-buffer))
+            (should (derived-mode-p 'emacs-ade-compose-mode))
+            (should (string-prefix-p "@2 > Reply" (buffer-string)))
+            (insert "Check this")
+            (should (eq a (caaar (emacs-ade--destinations "@reviewer check"))))
+            (let ((emacs-ade--addresses '("same" "same")))
+              (should-error (emacs-ade--destinations "@same check")))
+            (should-error (emacs-ade--destinations "missing address"))
+            (should-error (emacs-ade--destinations "@1 @all unknown"))
+            (should-error (emacs-ade--destinations "@3 missing"))
+            (should (= 2 (length (car (emacs-ade--destinations "@all hello")))))
+            (should (= 1 (length (car (emacs-ade--destinations "@1 @1 hello")))))
+            (cl-letf (((symbol-function 'emacs-harness-chat-submit)
+                       (lambda (chat text) (push (cons chat text) sent)))
+                      ((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
+              (emacs-ade-send)
+              (should-not sent)
+              (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+                (let ((session (buffer-local-value 'emacs-harness-chat--session b)))
+                  (setf (emacs-harness-acp-session-id session) "new-session")
+                  (should-error (emacs-ade-send) :type 'user-error)
+                  (should-not sent)
+                  (setf (emacs-harness-acp-session-id session) (buffer-name b)))
+                (emacs-ade-send)
+                (should (equal (mapcar #'car sent) (list b)))
+                (should (string-prefix-p "> Reply" (cdar sent))))))
+        (dolist (buf (list draft room))
+          (when (buffer-live-p buf) (kill-buffer buf)))))))
+
+
+(ert-deftest ade-message-search-large-transcript-and-private-input ()
+  (ade-keys-with-chats
+    (with-current-buffer a
+      (emacs-harness-chat--insert (concat (make-string 32765 ?a) "RareMatch end\n"))
+      (insert "RareMatch in unsent draft"))
+    (with-current-buffer b
+      (insert "RareMatch in another unsent draft"))
+    (emacs-ade-search "RareMatch")
+    (let ((results (current-buffer)))
+      (unwind-protect
+          (progn
+            (with-timeout (4 (ert-fail "Search timeout"))
+              (while emacs-harness-ui--read-ticket (accept-process-output nil .01)))
+            (should (= (length tabulated-list-entries) 1))
+            (should-not (string-search "unsent" (buffer-string)))
+            (should buffer-read-only)
+            (execute-kbd-macro (kbd "RET"))
+            (should (eq a (current-buffer)))
+            (should (looking-at "RareMatch")))
+        (kill-buffer results)))))
+
+
+(ert-deftest ade-handoff-is-reviewed-and-does-not-send ()
+  (ade-keys-with-chats
+    (with-current-buffer a
+      (emacs-ade-report 'working "Published context" "Agent" 1)
+      (insert "Private draft"))
+    (with-current-buffer b
+      (setq emacs-harness-chat--standard t
+            emacs-harness-chat--session
+            (emacs-harness-acp-open (emacs-harness-acp-agent) default-directory))
+      (setf (emacs-harness-acp-session-id emacs-harness-chat--session) "dest"
+            (emacs-harness-acp-session-state emacs-harness-chat--session) t))
+    (emacs-ade)
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_ choices &rest _) (caar choices)))
+              ((symbol-function 'emacs-harness-chat-submit)
+               (lambda (&rest _) (ert-fail "Unexpected submission"))))
+      (execute-kbd-macro "H")
+      (should (derived-mode-p 'emacs-ade-compose-mode))
+      (should (eq b (caar emacs-ade--recipients)))
+      (should (string-search "Published context" (buffer-string)))
+      (should-not (string-search "Private draft" (buffer-string)))
+      (kill-buffer (current-buffer)))))
+
 (provide 'emacs-ade-tests)
 ;;; emacs-ade-tests.el ends here

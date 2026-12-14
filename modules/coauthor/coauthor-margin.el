@@ -24,10 +24,6 @@
   :type 'natnum
   :group 'coauthor)
 
-(defface coauthor-field '((t :inherit secondary-selection :extend t))
-  "The field you write in."
-  :group 'coauthor)
-
 (defvar coauthor-margin-mode-map (make-sparse-keymap)
   "Keys of the margin; `coauthor' fills it.")
 
@@ -63,7 +59,13 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
   "The margin of a document."
   (visual-line-mode 1)
   (add-hook 'post-command-hook #'force-mode-line-update nil t)
-  (setq-local emacs-harness-ui-actions #'coauthor-margin-actions
+  (setq-local emacs-harness-ui-sections
+              '(("Write" coauthor-reply coauthor-local-note coauthor-edit-note coauthor-say
+                 coauthor-send coauthor-keep emacs-harness-ui-expand-draft coauthor-resume)
+                ("Review" coauthor-accept coauthor-reject coauthor-proofread coauthor-check-materials
+                 coauthor-done coauthor-delete-note)
+                ("Navigate" coauthor-find coauthor-visit coauthor-history coauthor-back))
+              emacs-harness-ui-actions #'coauthor-margin-actions
               emacs-harness-ui-target
               (lambda ()
                 (let ((row (get-text-property (point) 'coauthor-note)))
@@ -145,12 +147,13 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
   (when (buffer-live-p coauthor-notes-doc)
     (let ((selected (mode-line-window-selected-p))
           (in-field (coauthor-margin-in-field-p)))
-      (with-current-buffer coauthor-notes-doc
-        (let ((note (and (eq coauthor-margin-view 'note) coauthor-notes-current)))
-          (concat
-           " "
-           (mapconcat
-            (lambda (key) (coauthor-margin--key (car key) (cdr key)))
+      (let ((width (max 1 (- (window-body-width) 3))))
+        (with-current-buffer coauthor-notes-doc
+          (let ((note (and (eq coauthor-margin-view 'note) coauthor-notes-current)))
+            (emacs-harness-ui-hints
+             width (if in-field "C-c ?" "?")
+             (mapcar
+              (lambda (key) (coauthor-margin--key (car key) (cdr key)))
             (cond
              ((not selected)
               `((,(substitute-command-keys "\\[coauthor]")
@@ -171,9 +174,7 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
                       '(("r" . "reply") ("e" . "edit") ("D" . "delete") ("d" . "done")
                         ("q" . "list"))))
              (coauthor-margin-view '(("r" . "write") ("q" . "list")))
-             (t '(("n/p" . "move") ("RET" . "open") ("c" . "local") ("e" . "edit") ("D" . "delete") ("q" . "text")
-                  ("?" . "more"))))
-            "  ")))))))
+             (t '(("n/p" . "move") ("RET" . "open") ("c" . "local") ("e" . "edit") ("D" . "delete") ("q" . "text"))))))))))))
 
 ;;;; What it shows
 
@@ -288,8 +289,7 @@ there."))
                         (cdr message) "\n\n"))
               messages "")
    (and edit (concat edit "\n\n"))
-   (propertize "C-c C-c send   C-c C-n keep locally   C-c ? actions\n"
-               'face 'shadow)))
+   (propertize "C-c C-c send   C-c C-n keep locally\n" 'face 'shadow)))
 
 (defun coauthor-margin--page-p ()
   "Return non-nil when one note fills the margin of this document."
@@ -443,7 +443,12 @@ A view of one note ends where its field starts."
            (help (buffer-local-value 'coauthor-margin-help buffer))
            (text (concat (coauthor-margin--text help)
                          (when (and help (eq coauthor-margin-view 'note))
-                           (concat (coauthor-margin--help) "\n"))))
+                           (concat (coauthor-margin--help) "\n"))
+                         (when page
+                           (emacs-harness-ui-prompt
+                            (cond ((coauthor-margin-local-p) "Local note")
+                                  ((eq coauthor-margin-view 'note) "Reply")
+                                  (t "New note"))))))
            (current coauthor-notes-current)
            (key (and page (if (consp coauthor-margin-view) coauthor-margin-view
                             (plist-get current :id)))))
@@ -456,14 +461,17 @@ A view of one note ends where its field starts."
                (offset (and row (- old (text-property-any
                                         (point-min) (point-max) 'coauthor-note row))))
                (typing (and same (>= old field) (- old field)))
-               (prefix (propertize text 'read-only t 'rear-nonsticky t)))
+               (prefix (propertize text 'read-only t 'front-sticky t 'rear-nonsticky t)))
           (unless (and (not place) (or same (not (or page field)))
                        (equal-including-properties
                         prefix (buffer-substring (point-min) (or field (point-max)))))
+            (when coauthor-margin--shade
+              (delete-overlay coauthor-margin--shade)
+              (setq coauthor-margin--shade nil))
+            (when same (emacs-harness-ui-input field))
             (unless same
               (coauthor-margin--stash)
-              (setq buffer-undo-list nil)
-              (when coauthor-margin--shade (delete-overlay coauthor-margin--shade)))
+              (setq buffer-undo-list nil))
             (let ((saved (assoc key coauthor-margin--drafts)))
               (emacs-harness-ui-output
                (lambda ()
@@ -477,11 +485,9 @@ A view of one note ends where its field starts."
                    (insert prefix)
                    (setq coauthor-margin--field (and page (point-marker))
                          coauthor-margin--editing key buffer-read-only (not page))
+                   (emacs-harness-ui-input coauthor-margin--field)
                    (when page
-                     (insert (or (cadr saved) (and (eq (car-safe key) 'edit) (nth 3 key)) ""))
-                     (setq coauthor-margin--shade
-                           (make-overlay coauthor-margin--field (point-max) nil nil t))
-                     (overlay-put coauthor-margin--shade 'face 'coauthor-field)))))
+                     (insert (or (cadr saved) (and (eq (car-safe key) 'edit) (nth 3 key)) ""))))))
               (let* ((target (and (not page) (if place current row)))
                      (start (and target (text-property-any (point-min) (point-max)
                                                            'coauthor-note target)))
@@ -510,7 +516,8 @@ A view of one note ends where its field starts."
          (when emacs-harness-job '(("Stop and clear queue" . coauthor-stop)))
          '(("Activity log" . coauthor-log) ("Toggle key reference" . coauthor-help))
          (when (eq coauthor-margin-view 'note) '(("Toggle history" . coauthor-history)))
-         (when field '(("Discard draft" . coauthor-discard)))
+         (when field '(("Expand draft" . emacs-harness-ui-expand-draft)
+                       ("Discard draft" . coauthor-discard)))
          (if field
              (if (coauthor-margin-local-p)
                  '(("Save locally" . coauthor-keep) ("Hide draft" . coauthor-back))

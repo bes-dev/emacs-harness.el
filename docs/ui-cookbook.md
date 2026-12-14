@@ -286,7 +286,13 @@ an agent.
   on a module prefix map. It adds native named bindings and a searchable
   `?` menu. Users choose their global prefix and can remap individual
   commands. Which-key can display the names. The compact bar omits
-  shadowed bindings. Set `emacs-harness-ui-show-actions` to nil to defer
+  shadowed bindings and counts the hints that do not fit. Set the local
+  `emacs-harness-ui-sections` to a list such as
+  `'(("Inspect" review-inbox-open) ("Window" quit-window))` to organize
+  the nonblocking panel. The optional fourth argument to
+  `emacs-harness-ui-prefix` takes the same groups. Unassigned commands
+  remain discoverable under More. Use `/` in the panel for completion.
+  Set `emacs-harness-ui-show-actions` to nil to defer
   standard candidate display until completion is requested.
 - `emacs-harness-ui-display` accepts `:side 'left` or `:side 'right`.
   Use `emacs-harness-ui-main-window` for an explicit visit from a side panel.
@@ -488,6 +494,15 @@ In [Harness chat](../emacs-harness-chat.el) study `--insert`, `--dress` and `--c
 **Undo.** Inserting 500 history characters before input can leave numeric undo positions pointing into history. Suppressing undo recording for output alone does not move earlier entries. Test typing on both sides of an asynchronous event, then undo and redo.
 
 **Following.** Determine whether the reader was following the tail before inserting. If they are searching older text, increment a new-event count and leave their viewport alone. Check each window independently.
+
+For a writable suffix, insert `emacs-harness-ui-prompt` with read-only
+properties and a nonsticky rear edge. Call `emacs-harness-ui-input` with
+the start marker. Use `emacs-harness-ui-home` for line movement and
+`emacs-harness-ui-expand-draft` for a separate, conflict-checked editor.
+Use `emacs-harness-ui-compose-window` for an independent draft below a
+read-only view. For live search, pass buffer ranges to
+`emacs-harness-ui-scan` via `emacs-harness-ui-read-latest`. Stop ranges
+at the history marker to exclude unsent text.
 
 ### 6.4. Check the basis of an edit
 

@@ -605,6 +605,12 @@
   "Browse local wiki views with the keyboard.
 \\{harness-wiki-mode-map}"
   (setq-local revert-buffer-function #'harness-wiki-refresh
+              emacs-harness-ui-sections
+              '(("Navigate" harness-wiki-visit harness-wiki-back harness-wiki-forward harness-wiki
+                 harness-wiki-jump harness-wiki-search harness-wiki-related harness-wiki-tag)
+                ("Create" harness-wiki-capture harness-wiki-article harness-wiki-chat harness-wiki-discuss)
+                ("Review" harness-wiki-agenda harness-wiki-health harness-wiki-changes harness-wiki-diff
+                 harness-wiki-history))
               emacs-harness-ui-actions #'harness-wiki--actions
               emacs-harness-ui-target #'harness-wiki--target
               truncate-lines t
@@ -641,7 +647,11 @@
    (harness-wiki-ingest . "Draft evidence in chat") (harness-wiki-review . "Review in Coauthor")
    (harness-wiki-sync . "Sync") (harness-wiki-changes . "Review changes")
    (harness-wiki-health . "Link health") (harness-wiki-insert-link . "Insert link")
-   (harness-wiki-follow . "Follow link") (harness-wiki-toc . "Update contents")))
+   (harness-wiki-follow . "Follow link") (harness-wiki-toc . "Update contents"))
+ '(("Navigate" harness-wiki harness-wiki-jump harness-wiki-search harness-wiki-related
+     harness-wiki-follow harness-wiki-tag harness-wiki-agenda)
+   ("Write" harness-wiki-capture harness-wiki-article harness-wiki-insert-link harness-wiki-toc)
+   ("Discuss" harness-wiki-chat harness-wiki-discuss harness-wiki-ingest harness-wiki-review)))
 
 (provide 'harness-wiki)
 ;;; harness-wiki.el ends here

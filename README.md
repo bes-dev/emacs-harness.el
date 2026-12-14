@@ -79,7 +79,9 @@ directory reference. Nothing is submitted until you send it.
 | In a chat | Action |
 |---|---|
 | RET / C-j | Send or steer from the draft / insert newline |
-| C-c ? | Pick an applicable action with completion |
+| C-c ? | Open the grouped command panel. Press / to search |
+| C-c C-e | Expand the draft in a separate editor |
+| C-a | Start of the current input line, respecting the prompt |
 | C-c C-l / C-c C-y | Switch buffers (ADE sidebar if loaded) / answer a question |
 | C-c C-j | Toggle between the draft cursor and the latest message |
 | C-c C-f | Visit a file mentioned or edited |
@@ -92,6 +94,12 @@ directory reference. Nothing is submitted until you send it.
 | C-c C-s / C-c C-n | Browse saved sessions / start fresh |
 | C-c C-m / C-c C-/ | Model / skill |
 | C-c C-r / C-c C-b | Rewind / branches, with elmee support |
+
+The Message divider separates protected history from writable input.
+Use `C-c C-j` to move between them. The expanded editor accepts multiline
+text. `C-c C-c` returns the draft to its field without sending.
+`C-c C-k` hides it. If the original input has changed, copying back is
+blocked and the expanded draft stays open.
 
 In saved sessions, `n/p` move and uppercase `N` creates a conversation.
 Unsent input and attachments stay in memory by session ID while the chat
@@ -106,9 +114,16 @@ the agent, require their own recovery mechanism.
 ## Keyboard conventions
 
 Press `?` in a read-only list or `C-c ?` in a conversation, group draft,
-Wiki article or Coauthor margin. The palette uses the current completion
-frontend. Standard minibuffer completion shows the candidates immediately.
-Type part of an action name or press `C-g` to leave. Printable keys keep
+Wiki article or Coauthor margin. A read-only panel groups commands by
+task. Use a highlighted shortcut directly, or move with arrows or Tab
+and press Return. The counter shows your position even when more rows
+are below the window. Dimmed shortcuts refer to the source view.
+`/` searches using your completion frontend. `q` or `C-g` returns without
+running an action. Use `C-u` before the menu key for direct completion
+or set `emacs-harness-ui-menu-style` to `completion`.
+
+A compact mode line such as `? more · RET open +4` means four hints did
+not fit. Open the menu for the available commands. Printable keys keep
 their ordinary meaning in text fields.
 
 Module prefixes belong to the user. For example, after loading the modules,

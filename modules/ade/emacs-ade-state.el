@@ -247,26 +247,71 @@ This writes plain text.  Attachments and pending tool calls are excluded."
     (user-error "%s unavailable, busy or has attachments" (or (buffer-name buf) "Chat")))
   (list buf (emacs-harness-chat-id buf)))
 
+(defvar-local emacs-ade--addresses nil "Frozen aliases matching recipient numbers.")
+(defvar-local emacs-ade--addressed nil "Require explicit addressing in this draft.")
+(defvar-local emacs-ade--delivered nil "Targets already submitted by a partial send.")
+
+(defun emacs-ade--destinations (text)
+  "Return (TARGETS . BODY) for the leading addresses of TEXT."
+  (if (not emacs-ade--addressed) (cons emacs-ade--recipients text)
+    (let ((case-fold-search nil) targets all)
+      (while (string-match "\\`@\\([^ \t\n]+\\)\\(?:[ \t\n]+\\|\\'\\)" text)
+        (let ((token (match-string 1 text)))
+          (setq text (substring text (match-end 0)))
+          (cond
+           ((equal token "all") (setq all t))
+           ((string-match-p "\\`[1-9][0-9]*\\'" token)
+            (let ((n (string-to-number token)))
+              (unless (<= n (length emacs-ade--recipients)) (user-error "Unknown recipient @%s" token))
+              (cl-pushnew (nth (1- n) emacs-ade--recipients) targets)))
+           (t
+            (unless (= 1 (cl-count token emacs-ade--addresses :test #'equal))
+              (user-error "Unknown or ambiguous @%s.  Use C-c C-t" token))
+            (cl-pushnew (nth (cl-position token emacs-ade--addresses :test #'equal)
+                             emacs-ade--recipients) targets)))))
+      (when (and all targets) (user-error "Use @all on its own"))
+      (unless (or all targets) (user-error "Start with @1, @2 or @all"))
+      (cons (if all emacs-ade--recipients (nreverse targets)) text))))
+
+(defun emacs-ade-address ()
+  "Insert a numbered recipient from the complete list."
+  (interactive)
+  (unless emacs-ade--addressed (user-error "This is a fixed group draft"))
+  (let* ((choices (cl-loop for (buf _) in emacs-ade--recipients for i from 1
+                           collect (cons (format "@%d  %s" i (or (buffer-name buf) "closed")) i)))
+         (choice (completing-read "Add recipient: " choices nil t)))
+    (let ((address (format "@%d " (or (cdr (assoc choice choices))
+                                      (user-error "Pick a recipient"))))
+          (pos (point)))
+      (goto-char (point-min))
+      (insert address)
+      (goto-char (+ pos (length address))))))
+
 (defun emacs-ade-send ()
   "Send this draft once to all confirmed destinations."
   (interactive)
-  (let ((text (string-trim (buffer-substring-no-properties (point-min) (point-max))))
-        (targets emacs-ade--recipients)
-        (draft (current-buffer)))
-    (when (string-empty-p text) (user-error "Empty message"))
-    (unless targets (user-error "No recipients"))
-    (when (yes-or-no-p
-           (format "Send to %s? " (mapconcat (lambda (target) (buffer-name (car target)))
-                                              targets ", ")))
-      (dolist (target targets)
-        (unless (equal target (emacs-ade--recipient (car target)))
-          (user-error "Destination changed.  Reopen this draft")))
-      (dolist (target targets)
-        (emacs-harness-chat-submit (car target) text)
-        (with-current-buffer draft
-          (setq emacs-ade--recipients (delq target emacs-ade--recipients))))
-      (quit-window t)
-      (message "Submitted to %d chats.  Results arrive independently." (length targets)))))
+  (let* ((parsed (emacs-ade--destinations
+                  (string-trim (buffer-substring-no-properties (point-min) (point-max)))))
+         (text (cdr parsed))
+         (targets (seq-difference (car parsed) emacs-ade--delivered #'equal))
+         (draft (current-buffer)))
+    (when (string-blank-p text) (user-error "Empty message"))
+    (unless targets (user-error "No remaining recipients"))
+    (cl-labels ((check (target)
+                  (unless (equal target (emacs-ade--recipient (car target)))
+                    (user-error "Destination changed.  Reopen this draft"))))
+      (mapc #'check targets)
+      (when (yes-or-no-p
+             (format "Send to %s? " (mapconcat (lambda (target) (buffer-name (car target)))
+                                                targets ", ")))
+        (mapc #'check targets)
+        (dolist (target targets)
+          (check target)
+          (emacs-harness-chat-submit (car target) text)
+          (with-current-buffer draft (push target emacs-ade--delivered)))
+        (with-current-buffer draft (set-buffer-modified-p nil))
+        (quit-window t)
+        (message "Submitted to %d chats.  Results arrive independently." (length targets))))))
 
 (defvar emacs-ade-compose-mode-map
   (let ((map (make-sparse-keymap)))
@@ -275,13 +320,20 @@ This writes plain text.  Attachments and pending tool calls are excluded."
     map)
   "Keys for group drafts.")
 
+(define-key emacs-ade-compose-mode-map (kbd "C-c C-t") #'emacs-ade-address)
 (define-key emacs-ade-compose-mode-map (kbd "C-c ?") #'emacs-harness-ui-choose)
 
 (define-derived-mode emacs-ade-compose-mode text-mode "Group draft"
   "Prepare a message for explicit, confirmed recipients."
-  (setq-local emacs-harness-ui-actions
+  (setq-local mode-line-format
+              '(:eval (emacs-harness-ui-hints
+                       (max 1 (- (window-body-width) 3)) "C-c ?"
+                       (append '("C-c C-c confirm" "C-c C-k hide")
+                               (when emacs-ade--addressed '("C-c C-t address")))))
+              emacs-harness-ui-actions
               (lambda ()
-                (append (when (and emacs-ade--recipients (not (string-blank-p (buffer-string))))
+                (append (when emacs-ade--addressed '(("Add recipient" . emacs-ade-address)))
+                        (when (and emacs-ade--recipients (not (string-blank-p (buffer-string))))
                           '(("Confirm and send to group" . emacs-ade-send)))
                         '(("Hide draft" . quit-window)))))
   (visual-line-mode 1))

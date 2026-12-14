@@ -123,7 +123,7 @@
                  (should (assoc "Read latest message" entries))
                  (should-not (assoc "Stop turn" entries))
                  "Read latest message")))
-      (execute-kbd-macro (kbd "C-c ?")))
+      (execute-kbd-macro (kbd "C-c ? /")))
     (should (looking-at "earlier"))
     (execute-kbd-macro (kbd "RET"))
     (should (equal "draft" (harness-keys-draft)))))
@@ -142,7 +142,7 @@
 
 (ert-deftest harness-menu-extension-and-stale-row ()
   (with-temp-buffer
-    (let ((selected 1) called)
+    (let ((selected 1) (emacs-harness-ui-menu-style 'completion) called)
       (setq-local emacs-harness-ui-target (lambda () selected)
                   emacs-harness-ui-actions (lambda () '(("Default" . beginning-of-buffer))))
       (add-hook 'emacs-harness-ui-action-functions
@@ -159,7 +159,7 @@
 
 (ert-deftest harness-menu-direct-key-and-rebinding ()
   (with-temp-buffer
-    (let ((map (make-sparse-keymap)) picked)
+    (let ((map (make-sparse-keymap)) (emacs-harness-ui-menu-style 'completion) picked)
       (cl-letf (((symbol-function 'harness-test-register)
                  (lambda () (interactive) (setq picked last-command-event)))
                 ((symbol-function 'read-char-choice) (lambda (_ keys &rest _)
@@ -239,6 +239,78 @@
       (funcall (car callbacks) 'dead)
       (should (= (length cancelled) 2))
       (should (= (length delivered) 1)))))
+
+(ert-deftest harness-disclosure-preserves-whole-keys ()
+  (dolist (width '(9 12 20 24 32 40 56 70 100))
+    (let ((text (emacs-harness-ui-hints width "C-c ?" '("RET send" "C-j newline" "C-c C-e expand"))))
+      (should (<= (string-width text) width))
+      (should (string-match-p "C-c [?]" text))
+      (unless (string-search "expand" text) (should (string-match-p "[+][1-3]" text))))))
+
+(ert-deftest harness-sheet-is-read-only-and-dispatches-in-source ()
+  (harness-keys-with-chats
+    (execute-kbd-macro "unsent")
+    (execute-kbd-macro (kbd "C-c ?"))
+    (should (derived-mode-p 'emacs-harness-ui-menu-mode))
+    (should-error (insert "corrupt"))
+    (should (string-search "Expand draft" (buffer-string)))
+    (execute-kbd-macro (kbd "<down> <up> q"))
+    (should (eq a (current-buffer)))
+    (should (equal "unsent" (harness-keys-draft)))
+    (execute-kbd-macro (kbd "C-c ? C-c C-e"))
+    (should (derived-mode-p 'emacs-harness-ui-compose-mode))
+    (execute-kbd-macro " more")
+    (with-current-buffer a (emacs-harness-chat--on-text "A reply"))
+    (execute-kbd-macro (kbd "C-c C-c"))
+    (should (equal "unsent more" (with-current-buffer a (harness-keys-draft))))))
+
+(ert-deftest harness-transcript-boundary-and-conflicting-draft ()
+  (harness-keys-with-chats
+    (emacs-harness-chat--on-user "Original")
+    (emacs-harness-chat--on-text "Reply")
+    (let ((input emacs-harness-chat--input))
+      (dolist (pos (list 1 4 (1- input)))
+        (goto-char pos)
+        (should-error (insert "x")))
+      (goto-char input)
+      (insert "draft")
+      (execute-kbd-macro (kbd "C-a"))
+      (should (= (point) input))
+      (should-error (delete-region (1- input) (1+ input)))
+      (execute-kbd-macro (kbd "C-c C-e"))
+      (unwind-protect
+          (progn
+            (with-current-buffer a (goto-char (point-max)) (insert " changed"))
+            (should-error (emacs-harness-ui-finish-draft) :type 'user-error)
+            (should (equal "draft changed" (with-current-buffer a (harness-keys-draft)))))
+        (quit-window t)))))
+
+
+(ert-deftest harness-visible-chat-before-first-prompt ()
+  (harness-keys-with-chats
+    (emacs-harness-chat-mode)
+    (setq emacs-harness-chat--directory default-directory)
+    (emacs-harness-chat--clear t)
+    (should (= (point) emacs-harness-chat--input))
+    (execute-kbd-macro "visible")
+    (should (equal "visible" (harness-keys-draft)))))
+
+(ert-deftest harness-live-upgrade-preserves-draft-and-position ()
+  (harness-keys-with-chats
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert "history")
+      (setq emacs-harness-chat--tail (point-marker))
+      (insert "\n❯ ")
+      (setq emacs-harness-chat--input (point-marker))
+      (insert "draft")
+      (backward-char 2))
+    (emacs-harness-chat-refresh-input)
+    (emacs-harness-chat-refresh-input)
+    (should (equal "draft" (harness-keys-draft)))
+    (should (= (point) (- (point-max) 2)))
+    (should (eq emacs-harness-chat--input emacs-harness-ui--input))
+    (should (string-search "── Message" (buffer-string)))))
 
 (provide 'emacs-harness-keyboard-tests)
 ;;; emacs-harness-keyboard-tests.el ends here
