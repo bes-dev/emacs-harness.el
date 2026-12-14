@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'emacs-ade-state)
+(require 'emacs-ade-history)
 (require 'emacs-harness-ui)
 (defvar emacs-ade--feed)
 (defvar emacs-ade--buffers)
@@ -144,7 +145,15 @@ With FORCE, rebuild labels and excerpts."
   (let* ((members emacs-ade--marks)
          (names (mapconcat #'emacs-ade-room--member members "   "))
          (draft (if (buffer-live-p emacs-ade-room--draft) emacs-ade-room--draft
-                  (setq emacs-ade-room--draft (generate-new-buffer "*ADE message*")))))
+                  (setq emacs-ade-room--draft
+                        (or (cl-find-if
+                             (lambda (buf)
+                               (with-current-buffer buf
+                                 (and (derived-mode-p 'emacs-ade-compose-mode)
+                                      emacs-ade--addressed
+                                      (equal members (mapcar #'car emacs-ade--recipients)))))
+                             (buffer-list))
+                            (generate-new-buffer "*ADE message*"))))))
     (with-current-buffer draft
       (unless (derived-mode-p 'emacs-ade-compose-mode)
         (emacs-ade-compose-mode)
@@ -169,11 +178,16 @@ With FORCE, rebuild labels and excerpts."
   (interactive)
   (emacs-ade-room-write (or (emacs-ade-room--event) (user-error "Select a message"))))
 
+(defun emacs-ade-room-history ()
+  "Browse earlier messages for these members without opening any agent."
+  (interactive)
+  (emacs-ade-history emacs-ade--marks))
+
 (defvar emacs-ade-room-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map special-mode-map)
     (emacs-harness-ui-list-keys map #'emacs-ade-room-next #'emacs-ade-room-previous)
-    (dolist (pair '(("RET" . emacs-ade-room-visit) ("r" . emacs-ade-room-reply)
+    (dolist (pair '(("h" . emacs-ade-room-history) ("RET" . emacs-ade-room-visit) ("r" . emacs-ade-room-reply)
                     ("w" . emacs-ade-room-write) ("TAB" . emacs-ade-room-compact)
                     ("f" . emacs-ade-room-filter) ("g" . emacs-ade-room-refresh)
                     ("/" . isearch-forward) ("s" . isearch-forward)
@@ -181,6 +195,8 @@ With FORCE, rebuild labels and excerpts."
       (define-key map (kbd (car pair)) (cdr pair)))
     map)
   "Read-only room commands.")
+
+(define-key emacs-ade-room-mode-map "h" #'emacs-ade-room-history)
 
 (define-derived-mode emacs-ade-room-mode special-mode "Room"
   "Read a merged conversation.  Use w to open its addressed composer."
@@ -191,7 +207,7 @@ With FORCE, rebuild labels and excerpts."
                 (append (when (emacs-ade-room--event)
                           '(("Visit original" . emacs-ade-room-visit)
                             ("Reply to sender" . emacs-ade-room-reply)))
-                        '(("Write to members" . emacs-ade-room-write)
+                        '(("Message history" . emacs-ade-room-history) ("Write to members" . emacs-ade-room-write)
                           ("Filter sender" . emacs-ade-room-filter)
                           ("Toggle excerpts" . emacs-ade-room-compact)
                           ("Search" . isearch-forward) ("Close" . quit-window))))

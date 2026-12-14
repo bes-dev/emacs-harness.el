@@ -639,6 +639,34 @@ In `*scratch*` evaluate
 Type, hide and evaluate again. The draft survives in memory. Recovery after restart requires an explicit persistence decision.
 
 <a id="applications"></a>
+### Durable drafts, history and tasks
+
+Use separate lifetimes for editable input, published messages and work
+that needs a decision. A restored buffer must never trigger a model call
+on its own.
+
+1. Listen on `emacs-harness-chat-draft-change-hook` in the owner. Schedule
+   one timer per workspace. Read `emacs-harness-chat-input-text` on that
+   timer and write plain values with `emacs-harness-store-write`. Bind
+   recipients to durable chat and session IDs. Reopen uncertain work as
+   copyable text without destinations.
+2. After explicit opt-in, call `emacs-harness-archive-record` with a
+   directory and an immutable plist containing `:source` and `:text`.
+   Exclude replay and progress. Pass the cancel function returned by
+   `emacs-harness-archive-page` through `emacs-harness-ui-read-latest`.
+   Keep the returned cursor with the query and reset both on filter changes.
+3. For optional task capture require `emacs-harness-task`. Check
+   `emacs-harness-task-create-function` and call it with a title and a
+   plain descriptor such as `(wiki ROOT ID LINE EXCERPT)`. Register the
+   local visitor in `emacs-harness-task-sources`. Revalidate paths on use.
+   Keep the descriptor out of prompts. Use `emacs-harness-task-depends`
+   and `emacs-harness-task-transition` to enforce prerequisites.
+4. Test with two chats, an untouched personal draft and a hidden broadcast.
+   Interrupt the editor after a checkpoint. Count provider requests before
+   and after recovery. Then send one explicit task and verify that the
+   provider receives the title and the draft stays intact. See
+   [the restart fixture](../modules/ade/scripts/restart.py).
+
 ## 7. Applying the recipes
 
 ### Harness Chat

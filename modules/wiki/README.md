@@ -18,6 +18,19 @@ Open an existing local directory with `M-x harness-wiki-open` or press `C-c k w`
 
 For an empty directory wait for the first index, press `N`, enter `demo`, `guides` and `First trip`, add a task such as `- [ ] Check the timetable`, then save with `C-x C-s`. Press `C-c k a`, visit the task with Return and toggle it with `C-c C-t`. Save, then open the overview again. The project exists without a hand-written index.
 
+## Local edits and tasks
+
+Refresh the overview with `g` or search with `/` to include unsaved
+Wiki page buffers in the same root. Raw sources are excluded from this
+override. The agent's search and read tools still use saved files.
+A selection explicitly submitted to chat can include unsaved text.
+
+With [ADE](../ade/README.md#task-board) loaded, press `J` on an agenda row
+or `C-c k J` in a page. Review the title in the minibuffer. The board saves
+the task and its source location, including the original line or excerpt,
+locally. Press `o` on the board to return to the page. Completing the task
+leaves the Markdown unchanged. Use `C-c C-t` to toggle a checkbox explicitly.
+
 ## Directory format
 
 ```text

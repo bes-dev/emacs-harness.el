@@ -180,3 +180,22 @@
     (should (equal '((task 4 "Pending") (question 5 "Why?"))
                    (plist-get (harness-wiki-index--page root "projects/lab/context"
                                                        harness-wiki-agenda-headings) :agenda)))))
+
+(ert-deftest wiki-local-drafts-and-task-source ()
+  (wiki-test
+    (harness-wiki-goto "projects/lab/doc/guide")
+    (goto-char (point-max))
+    (insert "- [ ] unpublished42")
+    (let* ((request (list 'search root "unpublished42" nil))
+           (snapshots (harness-wiki--snapshots root))
+           (emacs-harness-task-create-function #'emacs-harness-task)
+           (task (cl-letf (((symbol-function 'read-string) (lambda (_ initial) initial)))
+                   (harness-wiki-task))))
+      (should (harness-wiki-index-job (append request (list snapshots))))
+      (should-not (harness-wiki-index-job request))
+      (should (assoc "projects/lab/doc/guide" snapshots))
+      (goto-char (point-min))
+      (insert "Extra line\n")
+      (emacs-harness-task-visit task)
+      (should (looking-at-p "- .*unpublished42"))
+      (should (buffer-modified-p)))))

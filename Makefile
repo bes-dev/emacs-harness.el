@@ -1,5 +1,5 @@
 EMACS ?= emacs
-FILES = emacs-harness-review.el emacs-harness-delivery.el emacs-harness-anchor.el emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
+FILES = emacs-harness-task.el emacs-harness-archive.el emacs-harness-review.el emacs-harness-delivery.el emacs-harness-anchor.el emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
         emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-ui.el emacs-harness-composer.el emacs-harness-table.el emacs-harness-inspect.el emacs-harness-events.el emacs-harness-jobs.el emacs-harness-chat.el \
         emacs-harness-sessions.el emacs-harness.el
 
@@ -32,6 +32,7 @@ smoke:
 	done
 
 integration:
+	$(EMACS) -Q --batch -L . -L modules/ade -L modules/wiki -l scripts/task-flow.el
 	cd modules/coauthor && python3 scripts/acp.py --with-genie --wiki
 	cd modules/coauthor && python3 scripts/acp.py --with-genie --wiki --worker
 	python3 modules/ade/scripts/restart.py

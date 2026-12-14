@@ -190,6 +190,18 @@ has it — or nil when the turn is over.")
 
 (defvar-local emacs-harness-chat--editor nil "Independent input buffer, when docked.")
 
+(defvar-local emacs-harness-chat-draft-change-hook nil
+  "Local listeners for unsent input changes in either layout.")
+
+(defun emacs-harness-chat--input-changed (beg _end _old)
+  "Notify the owning conversation about input edits at BEG."
+  (when (and (not inhibit-read-only)
+             (or emacs-harness-composer-owner
+                 (and emacs-harness-chat--input (>= beg emacs-harness-chat--input))))
+    (let ((owner (or emacs-harness-composer-owner (current-buffer))))
+      (when (buffer-live-p owner)
+        (with-current-buffer owner (run-hooks 'emacs-harness-chat-draft-change-hook))))))
+
 (defun emacs-harness-chat--has-input ()
   "Return non-nil if there is any text in the active draft."
   (if (buffer-live-p emacs-harness-chat--editor)
@@ -300,6 +312,7 @@ has it — or nil when the turn is over.")
     (define-key map (kbd "C-c i") (lookup-key map (kbd "C-c C-a")))
     (define-key map (kbd "C-c q") #'emacs-harness-chat--editor-quit)
     (define-key map (kbd "C-c C-j") #'emacs-harness-chat--editor-source)
+    (add-hook 'after-change-functions #'emacs-harness-chat--input-changed nil t)
     (add-hook 'post-command-hook #'emacs-harness-chat--editor-ack nil t)
     (define-key map (kbd "C-c ?") #'emacs-harness-ui-choose)
     (define-key map (kbd "C-j") #'newline)
@@ -686,6 +699,7 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
               emacs-harness-reply-function #'emacs-harness-chat--draft-reply)
   (add-hook 'emacs-harness-inspect-functions #'emacs-harness-chat--context-items nil t)
   (emacs-harness-review-register #'emacs-harness-chat--reviews)
+  (add-hook 'after-change-functions #'emacs-harness-chat--input-changed nil t)
   (add-hook 'post-command-hook #'emacs-harness-chat--ack nil t)
   ;; A conversation is not a file: a wish for line numbers everywhere is
   ;; the first one most people make, and it numbered what the agent said.
@@ -1870,6 +1884,7 @@ read.  What is attached goes with the next message."
   (interactive)
   (when (and (derived-mode-p 'emacs-harness-chat-mode)
              emacs-harness-chat--tail emacs-harness-chat--input)
+    (add-hook 'after-change-functions #'emacs-harness-chat--input-changed nil t)
     (add-hook 'emacs-harness-inspect-functions #'emacs-harness-chat--context-items nil t)
     (emacs-harness-review-register #'emacs-harness-chat--reviews)
     (save-restriction

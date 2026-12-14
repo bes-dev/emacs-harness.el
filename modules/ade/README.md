@@ -23,6 +23,9 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 | Key after C-c h | Action |
 |---|---|
 | o | Toggle workspace layout |
+| j | Open the task board |
+| h | Search retained messages |
+| P | Customize storage settings |
 | v | Open the review center |
 | i | Inspect the current or selected conversation |
 | f / d | Files / Git status |
@@ -196,14 +199,64 @@ into this explicitly in your configuration:
 ```
 
 Normal exit saves the open set. `M-x emacs-ade-save-workspace` checkpoints
-it on demand. Set `emacs-ade-save-drafts` to t to include unsent individual
-chat text. This is off by default. Broadcast drafts, attachments, active
-processes, window geometry and pending actions are not restored. The live
-feed keeps at most 200 events in memory. Sidebar previews use 240 characters.
-Room bodies retain up to 4,096 characters per event. Use Return for the
-source message. Room buffers and unsent group drafts stay in memory. Replay can
-populate it from recent history. `M-x emacs-ade-forget-chat` removes a
-local shortcut and its group memberships without deleting the agent log.
+it on demand. Restore can reopen the sidebar, marks, room, focused chat,
+docked input and a project panel when space allows. If you have switched
+windows while the restore runs, ADE leaves your selection alone. Window
+geometry, attachments, tool calls and pending actions are excluded.
+
+### Local storage and offline history
+
+Press `C-c h P` to customize ADE. Both text options default to nil.
+To retain managed drafts and future messages in named groups, use
+
+```elisp
+(setq emacs-ade-save-drafts t
+      emacs-ade-save-history 'groups)
+```
+
+Draft edits schedule a checkpoint after one second. A crash can lose
+recent changes that have not reached disk. `C-c h !` lists recovered
+group drafts. If the checkpoint shows a delivery attempt or a recipient
+session is missing or different, the draft opens as **Copy only**. Check
+the conversation before sending again, including after a crash where
+the latest checkpoint may predate the attempt.
+
+The live feed keeps 200 events. Press `h` in a room to read stored
+messages for its members or `C-c h h` for the whole archive. Use `/` for
+a literal search, `G` for current group membership, `a` for all chats,
+`]` for older pages, `[` for newer ones and Return for a full message.
+Reading the archive starts no agent. The group setting includes individual
+exchanges in each managed member chat while it belongs to a saved group.
+Use t to record all managed chats. Replay and attachment blocks are excluded.
+
+Task titles and source references are workspace metadata. Drafts and
+messages can also contain sensitive information. Files are local plain
+text with private permissions. Turning off message capture or forgetting a
+chat leaves existing segments in `workspace.eld.history/`. Remove that
+directory with Emacs closed to clear the local message archive. The ACP
+agent manages its own history separately.
+
+### Task board
+
+Use `J` in the sidebar or `C-c h j` anywhere. Press `N` to capture a
+local task. With Wiki loaded, `J` on an agenda item also stores a link to
+the page, line and original excerpt. Open it with `o`. No agent runs on
+capture, assignment, navigation or completion.
+
+| Key | Action |
+|---|---|
+| b | Toggle a prerequisite. Cycles are rejected |
+| a | Assign a saved conversation |
+| s | Confirm sending the title to that exact idle session |
+| RET | Visit the live chat or the source of an unassigned task |
+| d / u | Complete locally or reopen |
+| D | Confirm deletion of an unreferenced task |
+
+An answer enters **Review** in `C-c h v`. Inspect the chat before marking
+the task done. If a running task survives a restart its status becomes
+**Unknown**. Check the chat before reopening and submitting it again.
+The board never retries automatically. A task uses the assigned chat's
+existing context. Its source reference and pending draft stay local.
 
 ## Git worktrees
 
@@ -231,7 +284,7 @@ python3 scripts/workspace-demo.py --gui --check
 python3 scripts/workspace-demo.py --gui --dock --check
 ```
 
-The restart check uses two fresh Emacs processes, real elmee and a local
+The restart check uses three fresh Emacs processes, real elmee and a local
 HTTP fixture in a temporary HOME. The keyboard demo uses four local ACP
 fixtures. Omit `--check` to explore it manually. Use `HARNESS_DIR` to
 override the path to the core checkout.

@@ -45,7 +45,7 @@ Interactive keystroke tests, production code run on fixtures and published docum
 
 `S` saves group membership. `L` loads it. `B` drafts a broadcast and `C-c C-c` confirms its recipients. Marked chats can span projects. `r` replies to one author. Replies never propagate automatically between agents.
 
-`W` opens the Git worktree table. `+` creates a branch and `C-u +` attaches an existing branch. `RET` visits the directory, `c` starts a chat there and `d` checks the directory before removal, preserving the branch. Keep a separate conversation archive if you need more than live events.
+`W` opens the Git worktree table. `+` creates a branch and `C-u +` attaches an existing branch. `RET` visits the directory, `c` starts a chat there and `d` checks the directory before removal, preserving the branch. Enable [local history](../README.md#local-storage-and-offline-history) before a session to browse it offline later.
 
 ### Orca
 

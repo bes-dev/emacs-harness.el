@@ -36,6 +36,14 @@ Reject traversal, dotfiles, transcripts and symlink components."
     (unless (file-in-directory-p dir root) (error "Outside the vault"))
     dir))
 
+(defvar harness-wiki-index--snapshots nil "Local unsaved pages for a UI request.")
+
+(defun harness-wiki-index--insert (id file)
+  "Insert the local version of ID or its saved FILE."
+  (if-let* ((entry (assoc id harness-wiki-index--snapshots)))
+      (progn (insert (cdr entry)) (goto-char (point-min)))
+    (insert-file-contents file)))
+
 (defun harness-wiki-index--paths (root archive)
   "Enumerate Markdown IDs under ROOT, optionally including ARCHIVE."
   (let ((default-directory root) ids)
@@ -52,6 +60,9 @@ Reject traversal, dotfiles, transcripts and symlink components."
           (when (and (not (file-symlink-p dir)) (file-directory-p dir)) (walk dir))))
       (dolist (name '("index" "log"))
         (when (file-regular-p (harness-wiki-index-safe root name)) (push name ids))))
+    (dolist (entry harness-wiki-index--snapshots)
+      (harness-wiki-index-safe root (car entry))
+      (cl-pushnew (car entry) ids :test #'equal))
     (sort ids #'string<)))
 
 (defun harness-wiki-index--value (value)
@@ -91,7 +102,7 @@ Reject traversal, dotfiles, transcripts and symlink components."
                      (not (string-suffix-p "/_map" id)))))
     (if chunk (list :id id :title (file-name-nondirectory id) :tier 'source)
       (with-temp-buffer
-        (insert-file-contents file)
+        (harness-wiki-index--insert id file)
         (let* ((fields (harness-wiki-index--front))
                (title (cdr (assoc "title" fields)))
                (context (string-suffix-p "/context" id))
@@ -179,7 +190,7 @@ Reject traversal, dotfiles, transcripts and symlink components."
     (dolist (id (harness-wiki-index--paths root archive))
       (unless (and (string-prefix-p "raw/" id) (not (string-suffix-p "/_map" id)))
         (with-temp-buffer
-          (insert-file-contents (expand-file-name (concat id ".md") root))
+          (harness-wiki-index--insert id (expand-file-name (concat id ".md") root))
           (let* ((meta (harness-wiki-index--front))
                  (body (point))
                  (title (format "%s %s %s %s" id (cdr (assoc "title" meta))
@@ -208,7 +219,8 @@ Reject traversal, dotfiles, transcripts and symlink components."
 
 (defun harness-wiki-index-job (request)
   "Execute a local, read-only REQUEST from the UI or a scoped wiki tool."
-  (pcase-let ((`(,action ,root ,arg ,archive) request))
+  (pcase-let ((`(,action ,root ,arg ,archive . ,_) request)
+              (harness-wiki-index--snapshots (nth 4 request)))
     (unless (and (stringp root) (not (file-remote-p root)) (file-directory-p root))
       (error "Choose a local wiki directory"))
     (pcase action

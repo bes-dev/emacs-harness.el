@@ -147,6 +147,16 @@ Use `C-c C-a` to inspect explicitly attached blocks. A file link previews
 the address only. The agent's existing conversation, instructions and tools
 remain separate from these attachments.
 
+### Workspace recovery and local tasks
+
+With [ADE](modules/ade/README.md#persistence) and its optional `C-c h` prefix,
+use `C-c h j` for tasks, `C-c h v` for review and `C-c h r` to restore.
+`C-c h P` opens storage settings. Draft checkpoints and message retention
+are opt-in. `C-c h h` reads archived messages offline. [Wiki](modules/wiki/README.md)
+can capture an agenda row with `J`. Sending a task requires a separate
+confirmation. See the [module recipe](docs/ui-cookbook.md#durable-drafts-history-and-tasks)
+for the shared APIs.
+
 ## Keyboard conventions
 
 Press `?` in a read-only list or `C-c ?` in a conversation, group draft,

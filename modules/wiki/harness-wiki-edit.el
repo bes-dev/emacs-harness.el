@@ -113,6 +113,7 @@
             ("Search" . harness-wiki-search) ("Home" . harness-wiki)
             ("Discuss" . harness-wiki-discuss) ("Chat" . harness-wiki-chat)
             ("History" . harness-wiki-history) ("Diff" . harness-wiki-diff))
+          (when emacs-harness-task-create-function '(("Create local task" . harness-wiki-task)))
           (unless (or buffer-read-only (string-prefix-p "raw/" (harness-wiki-id)))
             '(("Insert link" . harness-wiki-insert-link) ("Toggle task" . harness-wiki-toggle-task)
               ("Review" . harness-wiki-review)))))

@@ -64,5 +64,42 @@
       (emacs-harness-forget)
       (should-not emacs-harness-latest))))
 
+
+(require 'emacs-harness-task)
+(require 'emacs-harness-archive)
+
+(ert-deftest harness-task-cycle-and-prerequisites ()
+  (let* ((a (emacs-harness-task "A")) (b (emacs-harness-task "B"))
+         (c (emacs-harness-task "C")) (tasks (list a b c)))
+    (emacs-harness-task-depends tasks a b)
+    (emacs-harness-task-depends tasks b c)
+    (should-error (emacs-harness-task-depends tasks c a))
+    (should-error (emacs-harness-task-transition tasks a 'running))
+    (emacs-harness-task-transition tasks c 'done)
+    (emacs-harness-task-transition tasks b 'done)
+    (should-error (emacs-harness-task-transition tasks c 'open))
+    (emacs-harness-task-transition tasks a 'running)
+    (should-error (emacs-harness-task-transition tasks a 'done))
+    (emacs-harness-task-transition tasks a 'review)
+    (emacs-harness-task-transition tasks a 'done)))
+
+(ert-deftest harness-archive-paging-and-filtering ()
+  (let ((dir (make-temp-file "archive" t)) (body (concat "Match." (make-string 5000 ?x))))
+    (unwind-protect
+        (progn
+          (dolist (name '("1-1-a.eld" "2-1-b.eld"))
+            (with-temp-file (expand-file-name name dir)
+              (prin1 (list :version 1 :events
+                           (list (list :source "A" :text body) '(:source "B" :text "match.")
+                                 '(:source "A" :text "match?") '(:source "A" :text "match.")))
+                     (current-buffer))))
+          (let* ((first (emacs-harness-archive--page (list dir '("A") "match." nil 3)))
+                 (last (emacs-harness-archive--page (list dir '("A") "match." (cadr first) 3))))
+            (should (equal (mapcar (lambda (e) (plist-get e :text)) (append (car first) (car last)))
+                           (list body "match." body "match.")))
+            (should (cadr first))
+            (should-not (cadr last))))
+      (delete-directory dir t))))
+
 (provide 'emacs-harness-job-tests)
 ;;; emacs-harness-job-tests.el ends here

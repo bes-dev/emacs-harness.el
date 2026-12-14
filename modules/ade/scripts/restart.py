@@ -1,4 +1,4 @@
-"""Two independent Emacs processes, real elmee and a disposable local provider."""
+"""Three independent Emacs processes, real elmee and a disposable local provider."""
 # SPDX-License-Identifier: MIT
 import json
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 calls = []
@@ -38,14 +39,31 @@ if __name__ == "__main__":
     harness = Path(os.environ.get("HARNESS_DIR", root.parent.parent)).resolve()
     with tempfile.TemporaryDirectory() as home, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        for phase in ("write", "restore"):
+        for phase in ("write", "interrupt", "restore"):
             env = dict(PATH=os.environ["PATH"], HOME=home, ADE_TEST=phase,
                        ELMEE_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
                        ELMEE_API_KEY="stub", LANG="en_US.UTF-8")
-            subprocess.run(["emacs", "-Q", "--batch", "-L", harness, "-L", root,
-                            "-l", root / "scripts/restart.el"],
-                           cwd=home, env=env, timeout=25, check=True)
-            assert len(calls) == 2, (phase, len(calls))
+            command = ["emacs", "-Q", "--batch", "-L", harness, "-L", root,
+                       "-l", root / "scripts/restart.el"]
+            if phase == "interrupt":
+                with subprocess.Popen(command, cwd=home, env=env) as editor:
+                    try:
+                        deadline = time.monotonic() + 22
+                        while not (Path(home) / "checkpoint-ready").exists():
+                            assert editor.poll() is None and time.monotonic() < deadline
+                            time.sleep(.05)
+                    finally:
+                        if editor.poll() is None:
+                            editor.kill()
+            else:
+                subprocess.run(command, cwd=home, env=env, timeout=25, check=True)
+            for path in (Path(home) / ".emacs.d/emacs-ade").rglob("*.eld"):
+                assert not path.stat().st_mode & 0o077
+                assert "NO-ATTACHMENT" not in path.read_text()
+            if phase == "restore":
+                assert "Explicit follow-up" in str(calls[-1])
+                assert "NO-SOURCE" not in str(calls[-1])
+            assert len(calls) == (3 if phase == "restore" else 2), (phase, len(calls))
             assert all("Do not send" not in str(turn) for turn in calls)
             print(phase, "total provider requests:", len(calls))
         server.shutdown()

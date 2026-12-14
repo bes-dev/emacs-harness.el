@@ -23,7 +23,10 @@
 (require 'emacs-ade-worktrees)
 (require 'emacs-ade-files)
 (require 'emacs-ade-room)
+(require 'emacs-ade-history)
+(require 'emacs-ade-tasks)
 (require 'emacs-ade-review)
+(require 'emacs-ade-checkpoint)
 
 (defconst emacs-ade--name "*Harness workspace*")
 (defvar emacs-ade--buffers nil "Live views in creation order.")
@@ -99,6 +102,7 @@ also request it unless this view is already being read."
     (setq emacs-ade--state state
           emacs-ade--summary (emacs-ade--short text))
     (when author
+      (emacs-ade-history-record state text author)
       (push (list buf author emacs-ade--summary
                   (and position (copy-marker position))
                   (if (> (length text) 4096)
@@ -674,6 +678,8 @@ also request it unless this view is already being read."
   (let ((buf (cadr (emacs-ade--item))))
     (append
      '(("Review center" . emacs-ade-review)
+       ("Task board" . emacs-ade-tasks)
+       ("Message history" . emacs-ade-history)
        ("Outbox" . emacs-ade-outbox) ("Search all messages" . emacs-ade-search)
        ("Open room" . emacs-ade-room)
        ("Workspace layout" . emacs-ade-dashboard)
@@ -752,7 +758,7 @@ also request it unless this view is already being read."
     map)
   "Keys for live conversations.")
 
-(dolist (pair '(("V" . emacs-ade-review) ("i" . emacs-ade-inspect)
+(dolist (pair '(("J" . emacs-ade-tasks) ("h" . emacs-ade-history) ("V" . emacs-ade-review) ("i" . emacs-ade-inspect)
                 ("!" . emacs-ade-outbox) ("H" . emacs-ade-handoff) ("F" . emacs-ade-search) ("T" . emacs-ade-room) ("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
                 ("e" . emacs-ade-rename) ("A" . emacs-ade-archive)
                 ("v" . emacs-ade-archive-view) ("z" . emacs-ade-snooze)
@@ -841,6 +847,14 @@ On wide frames also inspect the current project's files."
     map)
   "Optional prefix for sidebar, search and attention.")
 
+(defun emacs-ade-privacy ()
+  "Choose local retention for drafts and messages in Customize."
+  (interactive)
+  (customize-group 'emacs-ade))
+
+(define-key emacs-ade-map "P" #'emacs-ade-privacy)
+(define-key emacs-ade-map "j" #'emacs-ade-tasks)
+(define-key emacs-ade-map "h" #'emacs-ade-history)
 (define-key emacs-ade-map "v" #'emacs-ade-review)
 (define-key emacs-ade-map "i" #'emacs-ade-inspect)
 (define-key emacs-ade-map "!" #'emacs-ade-outbox)
@@ -853,7 +867,7 @@ On wide frames also inspect the current project's files."
 
 (emacs-harness-ui-prefix
  emacs-ade-map "Workspace"
- '((emacs-ade-review . "Review center") (emacs-ade-inspect . "Inspect context")
+ '((emacs-ade-privacy . "Storage settings") (emacs-ade-tasks . "Task board") (emacs-ade-history . "Message history") (emacs-ade-review . "Review center") (emacs-ade-inspect . "Inspect context")
    (emacs-ade-outbox . "Outbox") (emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
    (emacs-ade-files . "Project files") (emacs-ade-changes . "Git changes")
    (emacs-ade-group-number . "Numbered group")
@@ -862,10 +876,10 @@ On wide frames also inspect the current project's files."
    (emacs-ade-number . "Visit conversation") (emacs-ade-worktrees . "Worktrees")
    (emacs-ade-restore-workspace . "Restore workspace")
    (emacs-ade-cycle . "Next conversation") (emacs-ade-cycle-back . "Previous conversation"))
- '(("Conversations" emacs-ade emacs-ade-search emacs-ade-new emacs-ade-find emacs-ade-next-attention
+ '(("Conversations" emacs-ade-tasks emacs-ade-history emacs-ade emacs-ade-search emacs-ade-new emacs-ade-find emacs-ade-next-attention
      emacs-ade-cycle emacs-ade-cycle-back emacs-ade-number)
    ("Groups" emacs-ade-room emacs-ade-group-number)
-   ("Workspace" emacs-ade-review emacs-ade-inspect emacs-ade-dashboard emacs-ade-files emacs-ade-changes
+   ("Workspace" emacs-ade-privacy emacs-ade-review emacs-ade-inspect emacs-ade-dashboard emacs-ade-files emacs-ade-changes
     emacs-ade-worktrees emacs-ade-restore-workspace)))
 
 (defvar emacs-ade-navigation-mode-map

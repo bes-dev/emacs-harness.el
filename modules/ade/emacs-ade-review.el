@@ -21,7 +21,7 @@
 (defun emacs-ade-review--rank (item)
   "Return the priority of ITEM."
   (or (cl-position (emacs-harness-review-item-kind (cdr item))
-                   '(question unresolved failure delivery wish edit files))
+                   '(question unresolved failure delivery task wish edit files))
       10))
 
 (defun emacs-ade-review--rows ()
@@ -74,6 +74,7 @@
 (defun emacs-ade-review ()
   "Open the review queue in the main work area."
   (interactive)
+  (emacs-ade--load)
   (unless (buffer-live-p emacs-ade-review--owner)
     (setq emacs-ade-review--owner (generate-new-buffer " *ADE review owner*")))
   (setq emacs-ade-review--kind nil)

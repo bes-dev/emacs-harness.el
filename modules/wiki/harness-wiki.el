@@ -19,6 +19,7 @@
 (require 'xref)
 (require 'emacs-harness)
 (require 'emacs-harness-ui)
+(require 'emacs-harness-task)
 (require 'harness-wiki-index)
 
 (defgroup harness-wiki nil "Local project wiki." :group 'emacs-harness)
@@ -126,6 +127,45 @@
      :issues (nreverse issues) :changed (nreverse changed) :agenda (nreverse agenda)
      :sources (nreverse sources) :articles (nreverse articles))))
 
+(defun harness-wiki--snapshots (root)
+  "Collect unsaved local Wiki pages in ROOT for interactive use only."
+  (let (pages)
+    (dolist (buf (buffer-list) pages)
+      (with-current-buffer buf
+        (when (and (bound-and-true-p harness-wiki-page-mode) (buffer-modified-p)
+                   (equal harness-wiki-root root) buffer-file-name
+                   (string-prefix-p root buffer-file-name)
+                   (string-suffix-p ".md" buffer-file-name))
+          (let ((id (substring buffer-file-name (length root) -3)))
+            (when (and (not (string-prefix-p "raw/" id))
+                       (equal buffer-file-name (ignore-errors (harness-wiki-index-safe root id))))
+              (save-restriction
+                (widen)
+                (push (cons id (buffer-substring-no-properties (point-min) (point-max))) pages)))))))))
+
+(defun harness-wiki-task-visit (source)
+  "Open the saved page position in SOURCE without changing the page."
+  (pcase-let ((`(,root ,id ,line ,text) source))
+    (let ((harness-wiki-root root))
+      (harness-wiki-goto id line text))))
+
+(setf (alist-get 'wiki emacs-harness-task-sources) #'harness-wiki-task-visit)
+
+(defun harness-wiki-task ()
+  "Capture a local task from a page or agenda entry."
+  (interactive)
+  (unless emacs-harness-task-create-function (user-error "Load a task provider such as ADE"))
+  (let* ((root (harness-wiki-root)) (id (harness-wiki-id))
+         (row (harness-wiki--target))
+         (line (if row (or (nth 2 row) 1) (line-number-at-pos nil t)))
+         (text (if row (nth 3 row)
+                 (string-trim (buffer-substring-no-properties
+                               (line-beginning-position) (line-end-position))))))
+    (harness-wiki-index-safe root id)
+    (funcall emacs-harness-task-create-function
+             (read-string "Local task: " (if (string-blank-p (or text "")) id text))
+             (list 'wiki root id line text))))
+
 (defun harness-wiki-index (root &optional callback)
   "Refresh ROOT in the background.  Call CALLBACK with the graph and failure."
   (let ((pending (gethash root harness-wiki--requests)))
@@ -135,7 +175,7 @@
         (puthash root ticket harness-wiki--requests)
         (emacs-harness-job
          "harness-wiki-index" 'harness-wiki-index-job
-         (list 'index root harness-wiki-agenda-headings nil)
+         (list 'index root harness-wiki-agenda-headings nil (harness-wiki--snapshots root))
          (lambda (rows why)
            (when (eq ticket (gethash root harness-wiki--requests))
              (remhash root harness-wiki--requests)
@@ -393,7 +433,7 @@
 (defun harness-wiki-goto (id &optional line text)
   "Visit ID, checking LINE against TEXT when present."
   (let* ((root (harness-wiki-root)) (file (harness-wiki-index-safe root id)))
-    (unless (file-regular-p file) (user-error "Missing page: %s" id))
+    (unless (or (file-regular-p file) (find-buffer-visiting file)) (user-error "Missing page: %s" id))
     (xref-push-marker-stack)
     (when (window-parameter (selected-window) 'window-side)
       (select-window (emacs-harness-ui-main-window)))
@@ -552,7 +592,7 @@
     (emacs-harness-ui-read-latest
      (lambda (done)
        (emacs-harness-job
-        "harness-wiki-index" 'harness-wiki-index-job (list 'search root terms nil) done))
+        "harness-wiki-index" 'harness-wiki-index-job (list 'search root terms nil (harness-wiki--snapshots root)) done))
      (lambda (hits why)
        (setq harness-wiki--query nil harness-wiki--status why)
        (unless why (harness-wiki--route (list 'search terms hits)))
@@ -576,6 +616,8 @@
             ("Agenda" . harness-wiki-agenda) ("Link health" . harness-wiki-health)
             ("New article" . harness-wiki-article) ("Capture evidence" . harness-wiki-capture)
             ("Chat" . harness-wiki-chat) ("Review changes" . harness-wiki-changes))
+          (when (and emacs-harness-task-create-function (eq (car-safe (harness-wiki--target)) 'page))
+            '(("Create local task" . harness-wiki-task)))
           (when (eq (car-safe (harness-wiki--target)) 'page)
             '(("Connections" . harness-wiki-related)
               ("Ask about page" . harness-wiki-discuss) ("Diff" . harness-wiki-diff)
@@ -598,6 +640,7 @@
   "k" #'harness-wiki-chat "D" #'harness-wiki-discuss
   "?" #'emacs-harness-ui-choose "C-c ?" #'emacs-harness-ui-choose)
 
+(define-key harness-wiki-mode-map "J" #'harness-wiki-task)
 (define-key harness-wiki-mode-map "s" #'harness-wiki-search)
 (emacs-harness-ui-list-keys harness-wiki-mode-map #'harness-wiki-next #'harness-wiki-previous)
 
@@ -637,9 +680,10 @@
   "s" #'harness-wiki-sync "v" #'harness-wiki-changes "!" #'harness-wiki-health
   "l" #'harness-wiki-insert-link "o" #'harness-wiki-follow "T" #'harness-wiki-toc)
 
+(define-key harness-wiki-map "J" #'harness-wiki-task)
 (emacs-harness-ui-prefix
  harness-wiki-map "Wiki"
- '((harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
+ '((harness-wiki-task . "Create local task") (harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
    (harness-wiki-search . "Search contents") (harness-wiki-agenda . "Agenda")
    (harness-wiki-tag . "Browse tag") (harness-wiki-related . "Connections")
    (harness-wiki-capture . "Capture evidence") (harness-wiki-article . "New article")
@@ -650,7 +694,7 @@
    (harness-wiki-follow . "Follow link") (harness-wiki-toc . "Update contents"))
  '(("Navigate" harness-wiki harness-wiki-jump harness-wiki-search harness-wiki-related
      harness-wiki-follow harness-wiki-tag harness-wiki-agenda)
-   ("Write" harness-wiki-capture harness-wiki-article harness-wiki-insert-link harness-wiki-toc)
+   ("Write" harness-wiki-task harness-wiki-capture harness-wiki-article harness-wiki-insert-link harness-wiki-toc)
    ("Discuss" harness-wiki-chat harness-wiki-discuss harness-wiki-ingest harness-wiki-review)))
 
 (provide 'harness-wiki)

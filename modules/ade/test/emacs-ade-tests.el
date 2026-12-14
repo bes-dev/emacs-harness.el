@@ -10,7 +10,7 @@
   "Run BODY with independent chats A and B in disposable windows."
   (declare (indent 0))
   `(save-window-excursion
-     (let ((emacs-ade-state-file nil) (emacs-ade--catalog nil) (emacs-ade--groups nil)
+     (let ((emacs-ade-state-file nil) (emacs-ade--catalog nil) (emacs-ade--tasks nil) (emacs-ade--groups nil)
            (emacs-ade--buffers nil)
            (emacs-ade--feed nil)
            (emacs-ade--name " *workspace test*")
@@ -542,6 +542,68 @@
       (dolist (chat (list a b))
         (with-current-buffer chat (emacs-harness-chat--replace-input ""))))))
 
+
+
+(ert-deftest ade-local-task-through-review ()
+  (ade-keys-with-chats
+    (setq emacs-ade--catalog '(("alpha-id" :name "Alpha" :session "session"))
+          emacs-ade--buffers (list a b))
+    (with-current-buffer a (setq emacs-ade--id "alpha-id"))
+    (should-not (emacs-ade--live nil))
+    (let* ((receipt (emacs-harness-delivery-create))
+           (task (emacs-ade-tasks-create "Review docs" '(wiki "private" "path")))
+           (id (plist-get task :id)) sent)
+      (cl-letf (((symbol-function 'emacs-ade--pick-chat) (lambda () "alpha-id"))
+                ((symbol-function 'emacs-ade--recipient) (lambda (buf) (list buf "session")))
+                ((symbol-function 'yes-or-no-p) (lambda (_) t))
+                ((symbol-function 'emacs-harness-chat-submit-isolated)
+                 (lambda (&rest args) (setq sent args) receipt)))
+        (emacs-ade-tasks)
+        (unwind-protect
+            (progn
+              (should (equal id (tabulated-list-get-id)))
+              (execute-kbd-macro "a")
+              (should-not sent)
+              (execute-kbd-macro "s")
+              (should (equal sent (list a "Review docs" "Review docs")))
+              (should-error (emacs-ade-tasks-send id))
+              (emacs-harness-delivery-finish receipt 'done)
+              (should (eq (plist-get task :state) 'review))
+              (should (emacs-ade-tasks--reviews))
+              (execute-kbd-macro "d")
+              (should (eq (plist-get task :state) 'done))
+              (execute-kbd-macro "u")
+              (plist-put task :session "other")
+              (should-error (emacs-ade-tasks-send id)))
+          (kill-buffer emacs-ade-tasks--view))))))
+
+(ert-deftest ade-interrupted-group-draft-cannot-send ()
+  (ade-keys-with-chats
+    (let ((record '(:key "fixture" :targets (("lost" "session")) :copy t :text "Do not repeat")))
+      (emacs-ade-checkpoint--restore-draft record)
+      (let ((buf (caar (emacs-ade--outbox-rows))))
+        (unwind-protect
+            (with-current-buffer buf
+              (should-not emacs-ade--recipients)
+              (should (equal "Do not repeat" (buffer-string)))
+              (should-error (emacs-ade-send) :type 'user-error))
+          (kill-buffer buf))))))
+
+(ert-deftest ade-archive-requires-consent-and-managed-source ()
+  (ade-keys-with-chats
+    (with-current-buffer a
+      (let ((emacs-ade-state-file "/tmp/unused")
+            (emacs-ade-save-history nil) events)
+        (setq emacs-ade--id "alpha" emacs-ade--catalog '(("alpha")))
+        (cl-letf (((symbol-function 'emacs-harness-archive-record)
+                   (lambda (_ event) (push event events))))
+          (emacs-ade-history-record 'working "off" "You")
+          (setq emacs-ade-save-history 'groups)
+          (emacs-ade-history-record 'working "ungrouped" "You")
+          (setq emacs-ade--groups '(("Pair" "alpha")))
+          (emacs-ade-history-record 'ready "replay" "History")
+          (emacs-ade-history-record 'done "answer" "Agent")
+          (should (equal '("answer") (mapcar (lambda (item) (plist-get item :text)) events))))))))
 
 (provide 'emacs-ade-tests)
 ;;; emacs-ade-tests.el ends here

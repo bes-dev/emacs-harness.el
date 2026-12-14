@@ -1,0 +1,27 @@
+;;; task-flow.el --- Wiki to ADE keyboard scenario -*- lexical-binding: t; -*-
+;; SPDX-License-Identifier: MIT
+
+(require 'emacs-ade)
+(require 'harness-wiki)
+(setq emacs-ade-state-file nil)
+(load (expand-file-name "modules/wiki/test/harness-wiki-tests.el"))
+(wiki-test
+ (harness-wiki-agenda)
+ (goto-char (point-min))
+ (search-forward "Plan")
+ (cl-letf (((symbol-function 'read-string) (lambda (_ initial) initial)))
+   (execute-kbd-macro "J"))
+ (cl-assert (= 1 (length emacs-ade--tasks)))
+ (emacs-ade-tasks)
+ (execute-kbd-macro "o")
+ (cl-assert (string-match-p "guide.md" (or buffer-file-name "")))
+ (cl-assert (looking-at-p "- .*Plan"))
+ (let ((id (plist-get (car emacs-ade--tasks) :id)))
+   (emacs-ade-tasks-transition id 'running)
+   (emacs-ade-tasks-transition id 'failed)
+   (emacs-ade-review)
+   (execute-kbd-macro (kbd "RET"))
+   (cl-assert (equal (tabulated-list-get-id) id))
+   (execute-kbd-macro "u")
+   (cl-assert (eq 'open (plist-get (car emacs-ade--tasks) :state)))))
+(princ "Cross-module keyboard flow passed")

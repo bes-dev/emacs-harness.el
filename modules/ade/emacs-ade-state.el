@@ -13,12 +13,20 @@
 (require 'emacs-harness-delivery)
 (require 'emacs-harness-review)
 
+(declare-function emacs-ade-checkpoint-watch "emacs-ade-checkpoint" ())
+(declare-function emacs-ade-checkpoint-schedule "emacs-ade-checkpoint" (&rest args))
+(declare-function emacs-ade-checkpoint-capture "emacs-ade-checkpoint" ())
+(declare-function emacs-ade-checkpoint-restore "emacs-ade-checkpoint" (origin))
+(defvar emacs-ade-checkpoint--recovered)
+(defvar emacs-ade-checkpoint--copy)
+
 (defgroup emacs-ade nil "Agent development environment." :group 'tools)
 (defcustom emacs-ade-state-file (locate-user-emacs-file "emacs-ade/workspace.eld")
   "Local metadata file, or nil to use an ephemeral workspace."
   :type '(choice file (const nil)) :group 'emacs-ade)
 
 (defvar emacs-ade--catalog nil "Alist of stable IDs and saved chat descriptors.")
+(defvar emacs-ade--tasks nil "Local task graph.")
 (defvar emacs-ade--groups nil "Named groups of stable chat IDs.")
 (defvar emacs-ade--trees nil "Linked worktrees created from this workspace.")
 (defvar emacs-ade--loaded nil "Loaded file, loading token or nil.")
@@ -35,9 +43,10 @@
 
 (defun emacs-ade--live (id)
   "Return the current buffer for ID, if any."
-  (cl-find-if (lambda (buf)
-                (and (buffer-live-p buf) (equal (buffer-local-value 'emacs-ade--id buf) id)))
-              emacs-ade--buffers))
+  (when id
+    (cl-find-if (lambda (buf)
+                  (and (buffer-live-p buf) (equal (buffer-local-value 'emacs-ade--id buf) id)))
+                emacs-ade--buffers)))
 
 (defcustom emacs-ade-save-drafts nil
   "Include unsent chat text in local workspace snapshots.
@@ -67,8 +76,15 @@ This writes plain text.  Attachments and pending tool calls are excluded."
            (if (or why (and data (not (equal (plist-get data :version) 1))))
                (setq emacs-ade--state-error (or why "Unknown workspace format")
                      emacs-ade--loaded 'failed)
-             (setq emacs-ade--catalog (plist-get data :chats)
+             (setq emacs-ade-checkpoint--recovered nil
+                   emacs-ade--catalog (plist-get data :chats)
                    emacs-ade--groups (plist-get data :groups)
+                   emacs-ade--tasks
+                   (mapcar (lambda (task)
+                             (when (eq (plist-get task :state) 'running)
+                               (plist-put task :state 'unknown))
+                             task)
+                           (plist-get data :tasks))
                    emacs-ade--trees (plist-get data :trees)
                    emacs-ade--preferences (plist-get data :preferences)
                    emacs-ade--active-group (plist-get data :selected)
@@ -95,7 +111,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
     (emacs-harness-store-write
      emacs-ade-state-file
      (copy-tree (list :version 1 :chats emacs-ade--catalog :groups emacs-ade--groups
-                      :trees emacs-ade--trees :snapshot emacs-ade--snapshot
+                      :tasks emacs-ade--tasks :trees emacs-ade--trees :snapshot emacs-ade--snapshot
                       :selected emacs-ade--active-group :preferences emacs-ade--preferences))
      (lambda (_ok why)
        (setq emacs-ade--state-error why)
@@ -125,6 +141,9 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                     :session (emacs-harness-chat-id))
               emacs-ade--catalog)
         (emacs-ade--save))
+      (require 'emacs-ade-checkpoint)
+      (emacs-ade-checkpoint-watch)
+      (emacs-ade-checkpoint-schedule)
       (add-hook 'emacs-harness-chat-ready-hook #'emacs-ade--record nil t))
     emacs-ade--id))
 
@@ -145,6 +164,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
             (setq emacs-ade--alias (plist-get entry :alias)
                   emacs-ade--archived (plist-get entry :archived)))
           (when-let* ((text (and emacs-ade-save-drafts
+                                 (or (not (assoc id (plist-get emacs-ade--snapshot :sessions)))
+                                     (equal session (cdr (assoc id (plist-get emacs-ade--snapshot :sessions)))))
                                  (cdr (assoc id (plist-get emacs-ade--snapshot :drafts))))))
             (emacs-harness-chat-draft buf text))
           buf))))
@@ -176,6 +197,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
     (when emacs-ade--snapshot
       (setf (plist-get emacs-ade--snapshot :open)
             (remove id (plist-get emacs-ade--snapshot :open))
+            (plist-get emacs-ade--snapshot :sessions)
+            (assoc-delete-all id (plist-get emacs-ade--snapshot :sessions))
             (plist-get emacs-ade--snapshot :drafts)
             (assoc-delete-all id (plist-get emacs-ade--snapshot :drafts))))
     (setq emacs-ade--catalog (assoc-delete-all id emacs-ade--catalog)
@@ -301,7 +324,9 @@ This writes plain text.  Attachments and pending tool calls are excluded."
   "Summarize in-memory drafts without displaying message bodies."
   (cl-loop for buf in (buffer-list)
            when (and (eq (buffer-local-value 'major-mode buf) 'emacs-ade-compose-mode)
-                     (buffer-local-value 'emacs-ade--recipients buf))
+                     (or (buffer-local-value 'emacs-ade--recipients buf)
+                         (and (local-variable-p 'emacs-ade-checkpoint--copy buf)
+                              (buffer-local-value 'emacs-ade-checkpoint--copy buf))))
            collect
            (with-current-buffer buf
              (let* ((states (mapcar (lambda (pair) (emacs-harness-delivery-state (cdr pair)))
@@ -311,6 +336,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                (list buf
                      (vector (cond ((> check 0) (format "%d to check" check))
                                    ((> pending 0) (format "%d pending" pending))
+                                   ((bound-and-true-p emacs-ade-checkpoint--copy) "Copy only")
                                    (t "Draft"))
                              (buffer-name)
                              (mapconcat (lambda (pair) (or (buffer-name (car pair)) "Closed"))
@@ -369,6 +395,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
         (setq header-line-format
               (format " %d/%d done · %d pending · %d to check · C-c C-s status"
                       done count pending check))
+        (emacs-ade-checkpoint-schedule)
         (emacs-harness-review-changed)
         (emacs-harness-table-update "ADE delivery")
         (force-mode-line-update)
@@ -460,6 +487,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 
 (define-derived-mode emacs-ade-compose-mode text-mode "Group draft"
   "Prepare a message for explicit, confirmed recipients."
+  (require 'emacs-ade-checkpoint)
+  (emacs-ade-checkpoint-watch)
   (emacs-harness-review-register #'emacs-ade--delivery-reviews)
   (setq-local mode-line-format
               '(:eval (emacs-harness-ui-hints
@@ -497,27 +526,18 @@ This writes plain text.  Attachments and pending tool calls are excluded."
   "Save open chat order, active group, focused chat and optional draft text."
   (interactive)
   (emacs-ade--ready)
-  (let (ids drafts)
-    (dolist (buf emacs-ade--buffers)
-      (when (buffer-live-p buf)
-        (with-current-buffer buf
-          (when emacs-ade--id
-            (push emacs-ade--id ids)
-            (when emacs-ade-save-drafts
-              (let ((text (emacs-harness-chat-input-text)))
-                (unless (string-empty-p text)
-                  (push (cons emacs-ade--id text) drafts))))))))
-    (setq emacs-ade--snapshot
-          (list :open (nreverse ids) :focus emacs-ade--id :drafts drafts))
-    (emacs-ade--save)))
+  (require 'emacs-ade-checkpoint)
+  (setq emacs-ade--snapshot (emacs-ade-checkpoint-capture))
+  (emacs-ade--save))
 
 (defun emacs-ade--on-exit ()
   "Save managed views before Harness drains its file queue."
   (when (and emacs-ade-state-file (equal emacs-ade--loaded emacs-ade-state-file)
-             (cl-some (lambda (buf) (and (buffer-live-p buf)
-                                         (buffer-local-value 'emacs-ade--id buf)))
-                      emacs-ade--buffers))
-    (emacs-ade-save-workspace)))
+             (or (and emacs-ade-save-drafts (emacs-ade--outbox-rows))
+                 (cl-some (lambda (buf) (and (buffer-live-p buf)
+                                             (buffer-local-value 'emacs-ade--id buf)))
+                          emacs-ade--buffers)))
+    (unless (bound-and-true-p emacs-ade--restoring) (emacs-ade-save-workspace))))
 
 (defvar emacs-ade--restoring nil "Token identifying the current restore.")
 
@@ -530,17 +550,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
             (error (message "Skipping unavailable conversation: %s" (error-message-string err))))
           (run-at-time 0.05 nil #'emacs-ade--restore-queue (cdr ids) token origin))
       (setq emacs-ade--restoring nil)
-      (let ((members (cdr (assoc emacs-ade--active-group emacs-ade--groups))))
-        (when-let* ((view (get-buffer emacs-ade--name)))
-          (with-current-buffer view
-            (when (and members (derived-mode-p 'emacs-ade-sidebar-mode))
-              (setq emacs-ade--marks (delq nil (mapcar #'emacs-ade--live members)))
-              (emacs-ade--notify)))))
-      (when-let* ((id (plist-get emacs-ade--snapshot :focus))
-                  (buf (emacs-ade--live id))
-                  ((eq (selected-window) (car origin)))
-                  ((eq (window-buffer) (cdr origin))))
-        (pop-to-buffer buf)))))
+      (emacs-ade-checkpoint-restore origin))))
 
 ;;;###autoload
 (defun emacs-ade-restore-workspace ()
@@ -548,16 +558,20 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 Use this command on startup only if opening agents is desired."
   (interactive)
   (require 'emacs-ade)
+  (emacs-ade--restore-from (cons (selected-window) (window-buffer))))
+
+(defun emacs-ade--restore-from (origin)
+  "Restore from ORIGIN after the asynchronous state read."
   (emacs-ade--load)
   (if (consp emacs-ade--loaded)
-      (cl-pushnew #'emacs-ade-restore-workspace emacs-ade--after-load)
+      (push (lambda () (emacs-ade--restore-from origin)) emacs-ade--after-load)
     (emacs-ade--ready)
     (let ((ids (or (plist-get emacs-ade--snapshot :open)
                    (reverse (mapcar #'car emacs-ade--catalog)))))
-      (unless ids (user-error "No saved conversations"))
+      (unless (or ids (and emacs-ade-save-drafts (plist-get emacs-ade--snapshot :compositions)))
+        (user-error "No saved conversations"))
       (setq emacs-ade--restoring (list 'restore))
-      (emacs-ade--restore-queue ids emacs-ade--restoring
-                                (cons (selected-window) (window-buffer))))))
+      (emacs-ade--restore-queue ids emacs-ade--restoring origin))))
 
 (add-hook 'kill-emacs-hook #'emacs-ade--on-exit)
 
