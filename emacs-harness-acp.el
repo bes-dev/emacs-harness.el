@@ -4,8 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.1.0
-;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: processes, tools
 
 ;; This file is not part of GNU Emacs.
@@ -267,8 +265,9 @@ the work proportional to what was sent."
                                                     :false-object nil))))
             ;; One line's handler signalling must not cost the lines that
             ;; came with it.
-            (with-demoted-errors "emacs-harness-acp: %S"
-              (emacs-harness-acp--dispatch agent message))))))))
+            (condition-case err
+                (emacs-harness-acp--dispatch agent message)
+              (error (message "emacs-harness-acp: %S" err)))))))))
 
 (defun emacs-harness-acp--dispatch (agent message)
   "Act on one MESSAGE from AGENT.

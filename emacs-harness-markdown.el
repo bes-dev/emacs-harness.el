@@ -4,8 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.1.0
-;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: text, convenience
 
 ;; This file is not part of GNU Emacs.

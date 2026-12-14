@@ -53,7 +53,7 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
 
 (ert-deftest emacs-harness-acp-line-framing ()
   "JSON lines split across arbitrary chunks are reassembled, UTF-8 and all."
-  (emacs-harness-tests--with-agent agent _sent
+  (emacs-harness-tests--with-agent agent sent
     (let* ((texts nil)
            (session (emacs-harness-acp-open agent "/tmp"
                                     :on-text (lambda (s) (push s texts))))
@@ -131,7 +131,7 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
 (ert-deftest emacs-harness-acp-refusals-carry-their-code ()
   "A refused prompt reaches `:on-fail' with its code — which is how
 \"sign in first\" is told from any other failure."
-  (emacs-harness-tests--with-agent agent _sent
+  (emacs-harness-tests--with-agent agent sent
     (let* ((failed nil)
            (session (emacs-harness-acp-open agent "/tmp"
                                     :on-fail (lambda (message code)
