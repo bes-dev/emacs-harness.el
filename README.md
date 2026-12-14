@@ -81,6 +81,8 @@ directory reference. Nothing is submitted until you send it.
 | RET / C-j | Send or steer from the draft / insert newline |
 | C-c ? | Open the grouped command panel. Press / to search |
 | C-c C-e | Expand the draft in a separate editor |
+| C-c C-a | Review the next message’s attachments. RET previews, d detaches |
+| C-c C-u | Recover a previous draft with its original attachments |
 | C-a | Start of the current input line, respecting the prompt |
 | C-c C-l / C-c C-y | Switch buffers (ADE sidebar if loaded) / answer a question |
 | C-c C-j | Toggle between the draft cursor and the latest message |
@@ -110,6 +112,19 @@ capabilities and queued module activity. **M-x emacs-harness-stop** cancels
 a buffer's queued work. **M-x emacs-harness-undo** takes back a journaled
 live buffer edit. Other changes, including files written independently by
 the agent, require their own recovery mechanism.
+
+### Recovering a request
+
+If startup or preparation fails, the original text and attachments return
+together. If you have already started a new message, the earlier one goes
+into a separate recovery list. Press `C-c C-u` to bring it back. Current
+work moves to the end of that list. A lost connection can leave the outcome
+unknown. Check the conversation before retrying. Nothing is sent by recovery.
+Draft recovery is in memory for the lifetime of the chat buffer.
+
+Use `C-c C-a` to inspect explicitly attached blocks. A file link previews
+the address only. The agent's existing conversation, instructions and tools
+remain separate from these attachments.
 
 ## Keyboard conventions
 
@@ -301,6 +316,9 @@ side effects. Prefer narrow tools when the task allows it.
 |---|---|
 | emacs-harness.el | Module lifecycle, queued and one-shot turns, reporting |
 | emacs-harness-acp.el | JSON-RPC, sessions, capabilities, auth, MCP-over-ACP, event dispatch |
+| emacs-harness-delivery.el | Per-attempt outcome and completion observers |
+| emacs-harness-anchor.el | Revision checks and contextual passage relocation |
+| emacs-harness-table.el | Read-only tables, stable IDs and contextual row actions |
 | emacs-harness-events.el | Module activity contract and optional view switcher |
 | emacs-harness-jobs.el | Batch Lisp jobs and atomic snapshot storage |
 | emacs-harness-worker.py | Optional out-of-process text batching on POSIX |

@@ -169,10 +169,9 @@ goes with the task, as with `genie-ask'."
   (let ((item (emacs-harness-chat-context))
         (chat (emacs-harness-chat-open (emacs-harness-chat-directory))))
     (deactivate-mark)
-    (when item (emacs-harness-chat-attach chat (car item) (cdr item)))
-    (emacs-harness-chat-submit chat (concat task "\n\n" (genie--where)
+    (emacs-harness-chat-submit-isolated chat (concat task "\n\n" (genie--where)
                                     "\n\n" genie--in-the-open)
-                       task)))
+                       task (and item (list item)))))
 
 ;;;###autoload
 (defun genie (wish)
@@ -190,10 +189,8 @@ wish.  `genie-undo' takes back whatever was done."
   (emacs-harness-live-remember-place)
   (let ((where (genie--where))
         (region (and (use-region-p) (emacs-harness-chat-context))))
-    (when region
-      (emacs-harness-chat-attach (genie--buffer) (car region) (cdr region))
-      (deactivate-mark))
-    (genie--submit (concat wish "\n\n" where) wish)))
+    (when region (deactivate-mark))
+    (genie--submit (concat wish "\n\n" where) wish region)))
 
 ;;;###autoload
 (defun genie-keep (what)

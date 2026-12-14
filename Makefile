@@ -1,6 +1,6 @@
 EMACS ?= emacs
-FILES = emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
-        emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-ui.el emacs-harness-events.el emacs-harness-jobs.el emacs-harness-chat.el \
+FILES = emacs-harness-delivery.el emacs-harness-anchor.el emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
+        emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-ui.el emacs-harness-table.el emacs-harness-events.el emacs-harness-jobs.el emacs-harness-chat.el \
         emacs-harness-sessions.el emacs-harness.el
 
 .PHONY: all compile checkdoc test clean

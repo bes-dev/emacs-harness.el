@@ -172,3 +172,11 @@
           (while (eq home (window-buffer (selected-window))) (accept-process-output nil .01)))
         (should asked)
         (should (buffer-local-value 'harness-wiki-page-mode (window-buffer (selected-window))))))))
+
+(ert-deftest wiki-completed-tasks-do-not-become-questions ()
+  (wiki-test
+    (write-region "## Open questions\n- [x] Done\n* [X] Also done\n- [ ] Pending\n- Why?\n"
+                  nil (concat root "projects/lab/context.md"))
+    (should (equal '((task 4 "Pending") (question 5 "Why?"))
+                   (plist-get (harness-wiki-index--page root "projects/lab/context"
+                                                       harness-wiki-agenda-headings) :agenda)))))

@@ -112,8 +112,9 @@ Reject traversal, dotfiles, transcripts and symlink components."
                 (when (and context (<= level 2))
                   (setq kind (cl-loop for (re . value) in headings
                                       when (string-match-p re label) return value)))))
-             ((looking-at "[ \t]*[-*] +\\[ \\] +\\(.+\\)$")
+             ((looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[ \\] +\\(.+\\)$")
               (push (list 'task line (match-string 1)) agenda))
+             ((looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[[xX]\\]") nil)
              ((and kind (looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\(.+\\)$"))
               (push (list kind line (match-string 1)) agenda)))
             (unless fence

@@ -199,7 +199,9 @@
             (emacs-ade-compose)
             (insert "Check both")
             (cl-letf (((symbol-function 'emacs-harness-chat-submit)
-                       (lambda (chat text) (push (cons chat text) sent)))
+                       (lambda (chat text)
+                         (push (cons chat text) sent)
+                         (emacs-harness-delivery-finish (emacs-harness-delivery-create) 'done)))
                       ((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
               (emacs-ade-send)
               (should-not sent)
@@ -343,7 +345,9 @@
             (should (= 2 (length (car (emacs-ade--destinations "@all hello")))))
             (should (= 1 (length (car (emacs-ade--destinations "@1 @1 hello")))))
             (cl-letf (((symbol-function 'emacs-harness-chat-submit)
-                       (lambda (chat text) (push (cons chat text) sent)))
+                       (lambda (chat text)
+                         (push (cons chat text) sent)
+                         (emacs-harness-delivery-finish (emacs-harness-delivery-create) 'done)))
                       ((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
               (emacs-ade-send)
               (should-not sent)
@@ -404,6 +408,78 @@
       (should (string-search "Published context" (buffer-string)))
       (should-not (string-search "Private draft" (buffer-string)))
       (kill-buffer (current-buffer)))))
+
+(ert-deftest ade-refused-broadcast-preserves-draft-and-retries-only-unsent ()
+  (ade-keys-with-chats
+    (let (calls draft)
+      (unwind-protect
+          (progn
+            (dolist (buf (list a b))
+              (with-current-buffer buf
+                (setq emacs-harness-chat--standard t
+                      emacs-harness-chat--session
+                      (emacs-harness-acp-open (emacs-harness-acp-agent) default-directory))
+                (setf (emacs-harness-acp-session-id emacs-harness-chat--session) (buffer-name)
+                      (emacs-harness-acp-session-state emacs-harness-chat--session) t)))
+            (setq emacs-ade--marks (list a b))
+            (emacs-ade-compose)
+            (setq draft (current-buffer))
+            (insert "Review")
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t))
+                      ((symbol-function 'emacs-harness-acp-prompt)
+                       (lambda (&rest _)
+                         (push (current-buffer) calls)
+                         (when (and (eq (current-buffer) b) (= 2 (length calls)))
+                           (error "offline")))))
+              (emacs-ade-send)
+              (should (buffer-live-p draft))
+              (should (equal "Review" (buffer-string)))
+              (should (equal calls (list b a)))
+              (should (equal (aref (cadr (assq draft (emacs-ade--outbox-rows))) 0) "1 to check"))
+              (emacs-ade-send)
+              (should (equal calls (list b b a)))))
+        (when (buffer-live-p draft) (kill-buffer draft))))))
+
+(ert-deftest ade-late-failure-keeps-status-and-targets ()
+  (ade-keys-with-chats
+    (let (sent draft view)
+      (unwind-protect
+          (progn
+            (dolist (buf (list a b))
+              (with-current-buffer buf
+                (setq emacs-harness-chat--standard t
+                      emacs-harness-chat--session
+                      (emacs-harness-acp-open (emacs-harness-acp-agent) default-directory))
+                (setf (emacs-harness-acp-session-id emacs-harness-chat--session) (buffer-name)
+                      (emacs-harness-acp-session-state emacs-harness-chat--session) t)))
+            (setq emacs-ade--marks (list a b))
+            (emacs-ade-compose)
+            (setq draft (current-buffer))
+            (insert "Review")
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t))
+                      ((symbol-function 'emacs-harness-acp-prompt)
+                       (lambda (&rest _) (push (current-buffer) sent))))
+              (emacs-ade-send)
+              (with-current-buffer a (emacs-harness-chat--finish-turn "end_turn"))
+              (switch-to-buffer draft)
+              (execute-kbd-macro (kbd "C-c C-s"))
+              (setq view (current-buffer))
+              (should (string-search "pending" (buffer-string)))
+              (with-current-buffer b (emacs-harness-chat--on-fail "refused" nil))
+              (should (eq (window-buffer (selected-window)) view))
+              (should (string-search "failed" (buffer-string)))
+              (should (string-search "refused" (buffer-string)))
+              (quit-window)
+              (switch-to-buffer draft)
+              (should (equal (buffer-string) "Review"))
+              (emacs-ade-send)
+              (should (equal sent (list b b a)))
+              (with-current-buffer b (emacs-harness-chat--finish-turn "end_turn"))
+              (should (or (not (buffer-live-p draft))
+                          (zerop (with-current-buffer draft (buffer-size)))))))
+        (dolist (buf (list view draft))
+          (when (buffer-live-p buf) (kill-buffer buf)))))))
+
 
 (provide 'emacs-ade-tests)
 ;;; emacs-ade-tests.el ends here

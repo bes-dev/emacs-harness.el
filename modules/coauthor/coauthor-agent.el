@@ -240,7 +240,9 @@ inserted where the note is"))
 (defun coauthor-agent-title (note)
   "Return what NOTE is about, in a few words."
   (let ((range (coauthor-notes-range note)))
-    (cond ((null range) "the whole draft")
+    (cond ((plist-get note :unresolved)
+           (coauthor-agent--quote (plist-get (plist-get note :unresolved) :quote)))
+          ((null range) "the whole draft")
           ((= (car range) (cdr range))
            (format "line %d" (line-number-at-pos (car range))))
           (t (coauthor-agent--quote
@@ -262,6 +264,8 @@ inserted where the note is"))
 
 (defun coauthor-agent-discuss (note text)
   "Ask the co-author to answer TEXT, your last message in NOTE."
+  (when (plist-get note :unresolved)
+    (user-error "Select the original passage and run M-x coauthor-reattach"))
   (let ((range (coauthor-notes-range note)))
     (coauthor-agent-ask
      (format (concat "First line of the final reply must be Topic: followed by a single "

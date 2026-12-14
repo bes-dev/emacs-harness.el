@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'map)
 (require 'emacs-harness-jobs)
+(require 'emacs-harness-anchor)
 (require 'subr-x)
 
 (defgroup coauthor nil
@@ -56,12 +57,14 @@
   "Put NOTE on the passage from BEG to END; on the whole draft when BEG is nil."
   (when-let* ((ov (plist-get note :ov)))
     (delete-overlay ov))
+  (when beg (plist-put note :unresolved nil))
   (plist-put note :ov (and beg (make-overlay beg end))))
 
 (defun coauthor-notes-add (beg end who text &rest props)
   "Add a note by WHO saying TEXT about the passage from BEG to END.
 PROPS may give :kind, :edit and :new.  Return the note."
-  (let ((note (list :id (format "%x" (random #xffffff)) :ov nil :who who
+  (let ((note (list :id (secure-hash 'sha256 (format "%s-%s" (current-time) (random)))
+                    :ov nil :unresolved nil :who who
                     :kind (plist-get props :kind) :topic nil
                     :messages (and text (list (cons who text)))
                     :edit (plist-get props :edit)
@@ -144,9 +147,8 @@ Any white space in QUOTE stands for any white space in the text."
 (defun coauthor-notes--saved (note)
   "Return NOTE as it is saved: its passage as a place and a quote."
   (let ((range (coauthor-notes-range note)))
-    (append (and range (list :pos (car range)
-                             :quote (buffer-substring-no-properties
-                                     (car range) (cdr range))))
+    (append (or (plist-get note :unresolved)
+                (and range (emacs-harness-anchor-capture (car range) (cdr range))))
             (cl-loop for key in '(:id :who :kind :topic :messages :edit :base :done :new)
                      nconc (list key (plist-get note key))))))
 
@@ -157,26 +159,34 @@ Any white space in QUOTE stands for any white space in the text."
               ((or (emacs-harness-store-pending-p file) (file-exists-p file))))
     (let ((doc (current-buffer)) (token (list 'loading)))
       (setq coauthor-notes-loading token)
-      (emacs-harness-store-read
-       file
-       (lambda (data why)
-         (when (buffer-live-p doc)
-           (with-current-buffer doc
-             (when (eq token coauthor-notes-loading)
+      (cl-labels
+          ((active () (eq token coauthor-notes-loading))
+           (finish (data ranges why)
+             (when (active)
                (setq coauthor-notes-loading nil)
-               (when (equal file (coauthor-notes--file))
-                 (condition-case err
-                     (cond (why (error "%s" why))
-                           ((not (plist-member data :notes)) (error "Invalid note file"))
-                           (t (save-restriction (widen) (coauthor-notes--install data))))
-                   (error (setq coauthor-notes-error (error-message-string err))))
-                 (run-hooks 'coauthor-notes-changed-hook)
-                 (let ((resume coauthor-notes-after-load))
-                   (setq coauthor-notes-after-load nil)
-                   (when (and resume (not coauthor-notes-error)) (funcall resume))))))))))))
+               (let ((resume coauthor-notes-after-load))
+                 (setq coauthor-notes-after-load nil)
+                 (when (equal file (coauthor-notes--file))
+                   (condition-case err
+                       (if why (setq coauthor-notes-error why)
+                         (coauthor-notes--install data ranges))
+                     (error (setq coauthor-notes-error (error-message-string err))))
+                   (run-hooks 'coauthor-notes-changed-hook)
+                   (when (and resume (not coauthor-notes-error)) (funcall resume)))))))
+        (emacs-harness-store-read
+         file
+         (lambda (data why)
+           (when (buffer-live-p doc)
+             (with-current-buffer doc
+               (when (active)
+                 (if (or why (not (plist-member data :notes)))
+                     (finish data nil (or why "Invalid note file"))
+                   (emacs-harness-anchor-resolve-many
+                    (plist-get data :notes)
+                    (lambda (ranges failure) (finish data ranges failure)) #'active)))))))))))
 
-(defun coauthor-notes--install (data)
-  "Attach notes from DATA to the latest version of the document."
+(defun coauthor-notes--install (data &optional ranges)
+  "Attach notes from DATA using precomputed RANGES when available."
   (let ((case-fold-search nil))
     (mapc (lambda (note) (coauthor-notes-anchor note nil nil)) coauthor-notes)
     (setq coauthor-notes-current nil
@@ -186,16 +196,14 @@ Any white space in QUOTE stands for any white space in the text."
            (lambda (saved)
              (let* ((pos (plist-get saved :pos))
                     (quote (plist-get saved :quote))
-                    (note (cl-loop for key in '(:id :ov :who :kind :topic :messages
+                    (note (cl-loop for key in '(:id :ov :unresolved :who :kind :topic :messages
                                                 :edit :base :done :new)
                                    nconc (list key (plist-get saved key))))
-                    (range (and pos
-                                (or (and (not (string-empty-p quote))
-                                         (or (coauthor-notes-find
-                                              quote (min pos (point-max)))
-                                             (coauthor-notes-find quote)))
-                                    (let ((at (min pos (point-max))))
-                                      (cons at at))))))
+                    (range (if ranges (pop ranges) (and pos (emacs-harness-anchor-resolve saved)))))
+               (when (and pos (not range))
+                 (plist-put note :unresolved
+                            (cl-loop for key in '(:pos :quote :prefix :suffix :digest)
+                                     nconc (list key (plist-get saved key)))))
                (when (and (plist-get note :edit) (not (plist-member saved :base)))
                  (plist-put note :base quote))
                (coauthor-notes-anchor note (car range) (cdr range))

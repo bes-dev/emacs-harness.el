@@ -173,6 +173,13 @@ at startup has a readable reason."
 (defvar emacs-harness-acp--ready nil "FIFO of agents with work in this event loop.")
 (defvar emacs-harness-acp--timer nil "Single scheduler shared by all agents.")
 
+(defun emacs-harness-acp--launch (log &rest options)
+  "Start a process with OPTIONS and release the LOG pipe on startup failure."
+  (let ((pipe (emacs-harness-acp--diagnostics log)) proc)
+    (unwind-protect
+        (setq proc (apply #'make-process :stderr pipe options))
+      (unless proc (delete-process pipe)))))
+
 (defun emacs-harness-acp--start (agent)
   "Start the process of AGENT and greet it."
   (setq emacs-harness-acp--ready (delq agent emacs-harness-acp--ready))
@@ -189,11 +196,10 @@ at startup has a readable reason."
           (emacs-harness-acp-agent-pending agent) nil
           (emacs-harness-acp-agent-ready agent) 'greeting
           (emacs-harness-acp-agent-proc agent)
-          (make-process
+          (emacs-harness-acp--launch log
            :name "emacs-harness-acp" :buffer nil :noquery t :connection-type 'pipe
            :coding 'utf-8-unix
            :command (emacs-harness-acp--command agent)
-           :stderr (emacs-harness-acp--diagnostics log)
            :filter (lambda (proc string)
                      (when (eq proc (emacs-harness-acp-agent-proc agent))
                        (emacs-harness-acp--enqueue agent string)))
@@ -230,7 +236,13 @@ at startup has a readable reason."
       (funcall thunk)
     (push thunk (emacs-harness-acp-agent-waiting agent))
     (unless (emacs-harness-acp-live-p agent)
-      (emacs-harness-acp--start agent))))
+      (condition-case err
+          (emacs-harness-acp--start agent)
+        ((error quit)
+         (setf (emacs-harness-acp-agent-waiting agent)
+               (delq thunk (emacs-harness-acp-agent-waiting agent))
+               (emacs-harness-acp-agent-ready agent) nil)
+         (signal (car err) (cdr err)))))))
 
 (defun emacs-harness-acp--end-jobs (session)
   "Revoke SESSION's deferred tools and stop its outstanding read jobs."
@@ -298,8 +310,14 @@ second kind, and they are the ones left waiting if nobody tells them."
   "Send METHOD with PARAMS to AGENT; HANDLER gets (RESULT ERROR)."
   (let ((id (cl-incf (emacs-harness-acp-agent-next-id agent))))
     (push (cons id handler) (emacs-harness-acp-agent-pending agent))
-    (emacs-harness-acp--send agent (list :jsonrpc "2.0" :id id
-                                         :method method :params params))))
+    (condition-case err
+        (emacs-harness-acp--send agent (list :jsonrpc "2.0" :id id
+                                             :method method :params params))
+      (error
+       (when-let* ((entry (assq id (emacs-harness-acp-agent-pending agent))))
+         (setf (emacs-harness-acp-agent-pending agent)
+               (delq entry (emacs-harness-acp-agent-pending agent)))
+         (funcall handler nil (list :message (error-message-string err))))))))
 
 (defun emacs-harness-acp--reason (err fallback)
   "Return the message of ERR, a JSON-RPC error plist, or FALLBACK."
@@ -594,11 +612,16 @@ for the initial model and reasoning options."
         (setf (emacs-harness-acp-session-generation session) token
               (emacs-harness-acp-session-state session) 'opening)
         (push session (emacs-harness-acp-agent-opening (emacs-harness-acp-session-agent session)))
-        (emacs-harness-acp--when-ready
-         (emacs-harness-acp-session-agent session)
-         (lambda ()
+        (condition-case err
+            (emacs-harness-acp--when-ready
+             (emacs-harness-acp-session-agent session)
+             (lambda ()
+               (when (eq token (emacs-harness-acp-session-generation session))
+                 (emacs-harness-acp--open session))))
+          ((error quit)
            (when (eq token (emacs-harness-acp-session-generation session))
-             (emacs-harness-acp--open session))))))))
+             (emacs-harness-acp-close session))
+           (signal (car err) (cdr err))))))))
 
 (defun emacs-harness-acp--build-open-params (session &optional resuming)
   "Construct JSON-RPC params to open SESSION (with RESUMING session id)."

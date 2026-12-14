@@ -664,7 +664,7 @@ also request it unless this view is already being read."
   "Return actions for the selected item."
   (let ((buf (cadr (emacs-ade--item))))
     (append
-     '(("Search all messages" . emacs-ade-search)
+     '(("Outbox" . emacs-ade-outbox) ("Search all messages" . emacs-ade-search)
        ("Open room" . emacs-ade-room)
        ("Workspace layout" . emacs-ade-dashboard)
        ("Files" . emacs-ade-files) ("Changes" . emacs-ade-changes)
@@ -740,7 +740,7 @@ also request it unless this view is already being read."
     map)
   "Keys for live conversations.")
 
-(dolist (pair '(("H" . emacs-ade-handoff) ("F" . emacs-ade-search) ("T" . emacs-ade-room) ("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
+(dolist (pair '(("!" . emacs-ade-outbox) ("H" . emacs-ade-handoff) ("F" . emacs-ade-search) ("T" . emacs-ade-room) ("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
                 ("e" . emacs-ade-rename) ("A" . emacs-ade-archive)
                 ("v" . emacs-ade-archive-view) ("z" . emacs-ade-snooze)
                 ("t" . emacs-ade-project-feed) ("f" . emacs-ade-files)
@@ -828,6 +828,7 @@ On wide frames also inspect the current project's files."
     map)
   "Optional prefix for sidebar, search and attention.")
 
+(define-key emacs-ade-map "!" #'emacs-ade-outbox)
 (define-key emacs-ade-map "/" #'emacs-ade-search)
 (define-key emacs-ade-map "t" #'emacs-ade-room)
 (define-key emacs-ade-map "o" #'emacs-ade-dashboard)
@@ -837,7 +838,7 @@ On wide frames also inspect the current project's files."
 
 (emacs-harness-ui-prefix
  emacs-ade-map "Workspace"
- '((emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
+ '((emacs-ade-outbox . "Outbox") (emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
    (emacs-ade-files . "Project files") (emacs-ade-changes . "Git changes")
    (emacs-ade-group-number . "Numbered group")
    (emacs-ade . "Browse conversations") (emacs-ade-new . "New chat")

@@ -217,6 +217,7 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
                           " "
                           (propertize (or topic (coauthor-agent-title note))
                                       'face (if current 'coauthor-passage 'bold))
+                          (and (plist-get note :unresolved) " · unresolved")
                           (and (plist-get note :new) " · new"))
                   (and last (or (not topic) (equal (car last) "You"))
                        (concat "     "
@@ -321,6 +322,8 @@ A view of one note ends where its field starts."
         (coauthor-margin--page
          (concat (format "Note %d of %d · %s" (1+ (seq-position open note #'eq))
                          (length open) (or topic (coauthor-agent-title note)))
+                 (when (plist-get note :unresolved)
+                   "\nSelect the original passage in the document · M-x coauthor-reattach")
                  (cond ((> hidden 0) (format "\nh  %d earlier messages" hidden))
                        ((> (length messages) 2) "\nh  Hide earlier messages")
                        (t "")))

@@ -25,6 +25,7 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 | o | Toggle workspace layout |
 | f / d | Files / Git status |
 | G | Select a numbered group |
+| ! | Inspect pending and incomplete group messages |
 | ? | Workspace actions |
 | b | Focus the sidebar or return |
 | a | Visit the longest waiting view |
@@ -140,6 +141,21 @@ A changed session, running request or pending attachment blocks the send.
 Only standard project chats and chats managed here can participate.
 An agent's eventual failure is independent of the other recipients.
 There is no automatic forwarding of other agents' replies or retries.
+
+## Recovering a group send
+
+Press `!` in the sidebar or after the ADE prefix to open the outbox.
+It lists open group drafts and handoffs, including hidden ones. Use
+`RET` to revisit a draft or `s` for individual outcomes. In a draft,
+`C-c C-s` shows the same report. Press `g` to refresh a table.
+
+Each recipient has an independent receipt. Pending means the turn is in
+flight. Done requires a completed reply. A failed, cancelled or uncertain
+turn keeps the group draft available. Confirming another send skips done
+and pending recipients. Check the original conversation before retrying
+an unknown outcome, as work may already have occurred. Unchanged drafts
+are released after all recipients finish. This outbox lives in memory
+and never dispatches anything on its own.
 
 ## Persistence
 

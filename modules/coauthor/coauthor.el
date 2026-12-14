@@ -218,6 +218,8 @@ BEG is nil when the page is empty."
   "Put TEXT on the margin as yours; if ASK, have the co-author answer it."
   (when (string-empty-p text) (user-error "Nothing written"))
   (coauthor--in-doc
+    (when (and ask (eq coauthor-margin-view 'note) (plist-get (coauthor--note) :unresolved))
+      (user-error "Resolve the passage with M-x coauthor-reattach first"))
     (if (coauthor-margin-local-p)
         (coauthor--save-local text coauthor-margin-view)
       (coauthor-margin-sent)
@@ -324,6 +326,34 @@ local thread and any unsent input intact."
         (coauthor--remember)
         (coauthor--show 'note 'top note)
         (select-window (coauthor-margin-show))))))
+
+(defun coauthor-reattach ()
+  "Bind an unresolved note to the selected document passage or insertion point."
+  (interactive)
+  (when coauthor-notes-doc (user-error "Select the passage in the document first"))
+  (coauthor-notes-check)
+  (let* ((items (cl-loop for note in (coauthor-notes-open) for n from 1
+                         when (plist-get note :unresolved)
+                         collect (cons (format "%d  %s  %s" n (coauthor-agent-title note)
+                                               (or (plist-get note :topic)
+                                                   (cdar (plist-get note :messages)) "")) note)))
+         (note (cond ((not items) (user-error "No unresolved notes"))
+                     ((not (cdr items)) (cdar items))
+                     (t (cdr (assoc (completing-read "Reattach: " items nil t) items)))))
+         (quote (plist-get (plist-get note :unresolved) :quote))
+         (beg (if (use-region-p) (region-beginning) (point)))
+         (end (if (use-region-p) (region-end) (point))))
+    (coauthor--idle-note note)
+    (unless (equal quote (buffer-substring-no-properties beg end))
+      (user-error "Select the exact original quote"))
+    (when (yes-or-no-p (format "Reattach %s at line %d? " (coauthor-agent-title note)
+                               (line-number-at-pos beg)))
+      (unless (and (memq note (coauthor-notes-open)) (plist-get note :unresolved)
+                   (equal quote (buffer-substring-no-properties beg end)))
+        (user-error "Passage or note changed.  Select the text again"))
+      (coauthor-notes-anchor note beg end)
+      (deactivate-mark)
+      (coauthor--show 'note 'top note t))))
 
 (defun coauthor-visit ()
   "Visit the selected passage in its document."

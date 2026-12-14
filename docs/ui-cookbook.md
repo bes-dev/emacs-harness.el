@@ -306,6 +306,30 @@ an agent.
   commands with bounded text output. See ADE project files, Wiki search
   and the shared session browser for working examples.
 
+### 4.6. Share a table between consumers
+
+In a source buffer call `emacs-harness-table-open` with a name, column
+definitions, a local row provider and a list of actions. The provider
+returns entries of the form `(ID VECTOR)`. Use a stable ID that contains
+no private text. Row actions run in the source buffer after another identity
+check. Use `emacs-harness-table-update` from that buffer on data changes.
+
+```elisp
+(require 'emacs-harness-table)
+(emacs-harness-table-open
+ "Checklist" [("Item" 28 nil) ("State" 12 nil)]
+ (lambda () '(("intro" ["Opening paragraph" "Ready"])
+              ("ending" ["Conclusion" "Review"])))
+ '(("RET" "Inspect" message)))
+```
+
+See the attachment inspector and ADE delivery status for live examples.
+For a command initiating a turn, retain the receipt returned by
+`emacs-harness-chat-submit`. Subscribe with `emacs-harness-delivery-watch`.
+Registration after settlement still invokes the callback. Distinguish an
+interrupted transport from a definite refusal. For programmatic operations
+use `emacs-harness-chat-submit-isolated` with an explicit attachment list.
+
 <a id="visuals"></a>
 ## 5. Expressive interfaces built from text
 

@@ -68,7 +68,7 @@
   (interactive)
   (save-excursion
     (beginning-of-line)
-    (unless (looking-at "[ \t]*[-*] +\\[\\([ xX]\\)\\]") (user-error "No task here"))
+    (unless (looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[\\([ xX]\\)\\]") (user-error "No task here"))
     (replace-match (if (equal (match-string 1) " ") "x" " ") t t nil 1)))
 
 (defun harness-wiki-heading ()

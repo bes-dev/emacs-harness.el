@@ -601,8 +601,8 @@ to keep it.]"
 (defvar genie--runtime nil
   "Non-nil when the turn in flight may not change the configuration.")
 
-(defun genie--submit (wish &optional label)
-  "Send WISH to the config's agent.
+(defun genie--submit (wish &optional label region)
+  "Send WISH with optional REGION to the config's agent.
 The transcript and the commit message use LABEL instead when given; the
 symbol `silent' marks a follow-up genie asked for on its own, which
 stays out of the commit message and shows as a note."
@@ -610,11 +610,11 @@ stays out of the commit message and shows as a note."
   (let ((silent (eq label 'silent)))
     (when silent (genie--emit "↻ fixing what was not accepted\n"))
     (setq genie--runtime genie-runtime-mode)
-    (emacs-harness-chat-submit (genie--buffer)
+    (emacs-harness-chat-submit-isolated (genie--buffer)
                                (if genie--runtime
                                    (concat wish "\n\n" genie--runtime-note)
                                  wish)
-                               (if silent 'note (or label wish)))
+                               (if silent 'note (or label wish)) (and region (list region)))
     (message "🧞 genie is working… (M-x genie-abort interrupts)")))
 
 (defun genie--turn-ended (stop)

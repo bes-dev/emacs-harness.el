@@ -30,6 +30,11 @@ Open Lamp with `C-c g l`. Use `n/p`, Control+n/p or arrows to move,
 keys step between hunks. Press `?` for contextual actions or `C-c ?`
 from a chat field. Running Genie keeps its reply prefix local to its chat.
 
+A wish or project task takes only the context explicitly selected for that
+command. It leaves attachments in an unfinished chat draft alone. If you
+cancel preparation after starting another message, use `C-c C-u` to recover
+the earlier draft. Inspect its attachments with `C-c C-a`.
+
 ## What genie holds to
 
 Emacs is the editor that is made of its own extension language, documents

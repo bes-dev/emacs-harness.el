@@ -120,6 +120,19 @@ Use `C-c C-e` to expand the field for longer text. In that editor,
 `?` above the field and `C-c ?` inside it open grouped actions.
 A plus count in the mode line indicates additional shortcuts.
 
+## Moving notes with the text
+
+New snapshots include a document digest, the quote and up to 48 characters
+on each side. Coauthor uses the saved position only when the revision still
+matches. In a changed document, the surrounding words help distinguish copies.
+Older snapshots require a unique quote. An empty insertion point needs context.
+
+When a passage cannot be identified, the note stays visible as **unresolved**.
+Select the exact quote in the document and run `M-x coauthor-reattach`.
+For an insertion, place point at the intended location. Confirm the location
+and review the proposal before applying. Reattachment is local. It never
+submits the passage or applies a replacement automatically.
+
 ## Working asynchronously
 
 Keep writing after sending a request. One session handles each document’s
