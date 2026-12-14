@@ -64,6 +64,8 @@
             (error "Review source metadata in %s before moving" id)))
         (dolist (link (plist-get page :links))
           (let ((ids (harness-wiki-index-targets (car link) by-id names)))
+            (when (and (string-prefix-p "/" (car link)) (or (equal id old) (member old ids)))
+              (error "Review relative Markdown links in %s before moving" id))
             (when (member old ids)
               (when (or (cdr ids) (string-prefix-p "raw/" id))
                 (error "Ambiguous or read-only reference in %s" id))
@@ -110,6 +112,7 @@
 (defun harness-wiki-move-job (request)
   "Prepare or apply a reviewed REQUEST in an isolated worker."
   (pcase-let* ((`(,root ,old ,new ,review) request)
+               (harness-wiki-index--policy (assq 'kb harness-wiki-profiles))
                (plan (harness-wiki-move--plan root old new))
                (summary (harness-wiki-move--summary plan)))
     (when review
@@ -119,6 +122,7 @@
 
 (defun harness-wiki-move--confirm (root old new summary)
   "Confirm SUMMARY and move OLD to NEW under ROOT."
+  (unless (harness-wiki--kb-p root) (user-error "Wiki profile changed"))
   (when (yes-or-no-p (format "Move %s and update %d files? " old (length summary)))
     (when (harness-wiki--snapshots root)
       (user-error "Save pending Wiki edits before updating links"))
@@ -144,7 +148,9 @@
 ;;;###autoload
 (defun harness-wiki-move (new)
   "Preview moving the selected saved article to NEW, a root-relative ID."
-  (interactive (list (read-string "New page ID: " (harness-wiki-id))))
+  (interactive (progn
+                 (unless (harness-wiki--kb-p) (user-error "Moves require the Knowledge Base profile"))
+                 (list (read-string "New page ID: " (harness-wiki-id)))))
   (let ((root (harness-wiki-root)) (old (harness-wiki-id))
         (origin (selected-window)) (target (harness-wiki--target)))
     (when harness-wiki--query (harness-wiki-cancel))

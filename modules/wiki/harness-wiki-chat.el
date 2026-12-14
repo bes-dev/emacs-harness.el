@@ -30,50 +30,65 @@
           (cl-decf remaining (1+ (length json))))))
     (concat "[" (string-join (nreverse rows) ",") "]")))
 
+(defcustom harness-wiki-agent-roots nil
+  "Local folders preapproved for saved-page access by Wiki conversations.
+Each entry must match an exact root.  Other folders prompt on first chat."
+  :type '(repeat directory) :group 'harness-wiki)
+
 (defun harness-wiki--tools (root)
   "Return scoped tools for ROOT."
-  (list
-   (emacs-harness-tool
-    "wiki_search" "Search pages and source maps for words. Returns matching page IDs."
-    '(:query (:type "string")) ["query"]
-    (lambda (args done)
-      (let ((terms (plist-get args :query)))
-        (unless (and (stringp terms) (not (string-blank-p terms))) (error "Missing terms"))
-        (emacs-harness-job
-         "harness-wiki-index" 'harness-wiki-index-job (list 'search root terms nil)
-         (lambda (hits why)
-           (let ((text (unless why (ignore-errors (harness-wiki--search-json hits)))))
-             (funcall done text (unless text (or why "Cannot encode Wiki search results"))))))))
-    :async t)
-   (emacs-harness-tool
-    "wiki_read" "Read a page by exact root-relative ID without .md. Raw sources expose maps only."
-    '(:id (:type "string") :line (:type "integer" :minimum 1)) ["id"]
-    (lambda (args done)
-      (let ((id (plist-get args :id)))
-        (when (and (string-prefix-p "raw/" id) (not (string-suffix-p "/_map" id)))
-          (error "Only source maps are available"))
-        (emacs-harness-job
-         "harness-wiki-index" 'harness-wiki-index-job
-         (list 'read root (list id (plist-get args :line)) nil) done)))
-    :async t :limit 12000)))
+  (let ((policy (harness-wiki-index-profile root)))
+    (list
+     (emacs-harness-tool
+      "wiki_search" "Search pages and source maps for words. Returns matching page IDs."
+      '(:query (:type "string")) ["query"]
+      (lambda (args done)
+        (let ((terms (plist-get args :query)))
+          (unless (and (stringp terms) (not (string-blank-p terms))) (error "Missing terms"))
+          (harness-wiki--job (list 'search root terms nil)
+                             (lambda (hits why)
+                               (let ((text (unless why (ignore-errors (harness-wiki--search-json hits)))))
+                                 (funcall done text (unless text (or why "Cannot encode Wiki search results"))))) policy)))
+      :async t)
+     (emacs-harness-tool
+      "wiki_read" "Read a page by exact root-relative ID without .md. Raw sources expose maps only."
+      '(:id (:type "string") :line (:type "integer" :minimum 1)) ["id"]
+      (lambda (args done)
+        (let ((id (plist-get args :id)))
+          (when (and (string-prefix-p "raw/" id) (not (string-suffix-p "/_map" id)))
+            (error "Only source maps are available"))
+          (harness-wiki--job
+           (list 'read root (list id (plist-get args :line)) nil) done policy)))
+      :async t :limit 12000))))
 
 (defun harness-wiki-chat-buffer ()
   "Return a dedicated lazy conversation for this vault."
   (let* ((root (harness-wiki-root))
-         (hash (secure-hash 'sha256 root))
+         (policy (harness-wiki-index-profile root))
+         (hash (secure-hash 'sha256 (if (eq (car policy) 'kb) root
+                                      (concat root (prin1-to-string policy)))))
          (dir (expand-file-name (concat "wiki-chats/" hash) user-emacs-directory))
          (name (format "*Wiki chat · %s*" (substring hash 0 10)))
          (vault (file-name-nondirectory (directory-file-name root)))
          (label (if (string-prefix-p "." vault) "Knowledge base" vault))
-         (live (get-buffer name)))
+         (live (get-buffer name))
+         (reuse (and live (with-current-buffer live
+                            (and (derived-mode-p 'emacs-harness-chat-mode)
+                                 (equal root harness-wiki-root)
+                                 (eq emacs-harness-markdown-page-function
+                                     #'harness-wiki-visit-link))))))
+    (unless (or reuse
+                (seq-some (lambda (path) (equal (file-name-as-directory (expand-file-name path)) root))
+                          harness-wiki-agent-roots)
+                (and (not noninteractive)
+                     (yes-or-no-p
+                      (format "Allow this chat to search and read saved %s pages under %s? "
+                              (cadr policy) (abbreviate-file-name root)))))
+      (user-error "Wiki agent access is disabled for this folder"))
     (make-directory dir t)
     ;; Retain the tools already bound to this vault on a live reload.
     ;; Recreating closures can change their identity even for the same root.
-    (let ((chat (if (and live (with-current-buffer live
-                                (and (derived-mode-p 'emacs-harness-chat-mode)
-                                     (equal root harness-wiki-root)
-                                     (eq emacs-harness-markdown-page-function
-                                         #'harness-wiki-visit-link))))
+    (let ((chat (if reuse
                     (emacs-harness-chat-open dir :name name :label label :group "Wiki")
                   (emacs-harness-chat-open dir :name name :label label :group "Wiki" :command harness-wiki-command
                                            :tools (harness-wiki--tools root)))))

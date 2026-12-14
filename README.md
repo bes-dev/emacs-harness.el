@@ -24,7 +24,7 @@ requests here, including changes to Genie and Coauthor.
 | [ADE](modules/ade/README.md) | Organize agent chats, compare replies, inspect worktrees and review tasks | `C-c h b` opens the sidebar | 28.1+ |
 | [Genie](modules/genie/README.md) | Change your configuration through Git-backed wishes, inspect effects and undo changes | `C-c g l` opens the Lamp | 28.1+ |
 | [Coauthor](modules/coauthor/README.md) | Annotate prose, discuss a passage and review suggested edits | `M-x coauthor-local-note` creates a local note | 30.1+ |
-| [Wiki](modules/wiki/README.md) | Read and fold Markdown, follow backlinks, edit in place and query the agenda | `M-x harness-wiki-open` selects a directory | 30.1+ |
+| [Wiki](modules/wiki/README.md) | Browse Markdown folders, Obsidian vaults and repository docs, follow backlinks and edit in place | `C-c k O` opens the folder picker | 30.1+ |
 
 **Try the workspace without credentials.** From a source checkout, run
 `python3 modules/ade/scripts/workspace-demo.py` in a terminal, or add
@@ -181,10 +181,24 @@ the tail. Older text stays in memory for search and can be revealed with
 
 ### Read and edit a Wiki
 
-With the [Wiki module](modules/wiki/README.md#open-a-directory) loaded,
-run `M-x harness-wiki-open` and choose a local Markdown directory. Home
-shows open articles, the vault index, projects and resources. Press `m`
-for maintenance or `N` to start an article in an empty directory.
+Run `M-x harness-wiki-start` or press `C-c k O` with the example prefix.
+Open an existing Markdown folder, Obsidian vault or repository, or create
+a structured project library. Wiki indexes local files in the background.
+Existing files need no migration or special metadata.
+
+**Try it on this checkout.** Choose **Open a folder** and select the
+Emacs Harness repository root. The Documentation profile finds this README,
+the module READMEs and nested documentation. Press `RET` to read this page,
+then `n` to move to a local link. Press `RET` to follow it and `l` to return.
+
+In the overview, press `o` to switch folders, `N` to create a page or `P` to
+change the [folder profile](modules/wiki/README.md#folder-profiles).
+Choose Markdown to include notes outside the documentation directories.
+You can also define a profile for your own layout.
+
+Browsing works offline. Wiki asks separately for [agent access](modules/wiki/README.md#agent-access)
+when you open a chat. Check the active profile before granting access,
+since Git ignore rules do not limit Wiki search.
 
 | Goal | Keys |
 |---|---|
@@ -194,9 +208,8 @@ for maintenance or `N` to start an article in an empty directory.
 | Rearrange a section | Press `e` to edit, then `C-c <up>` or `C-c <down>` to move the section and its children among siblings. |
 
 Reading and editing share one buffer and undo history. Save with `C-x C-s`
-and resume reading with `C-c C-r`. The [reader](modules/wiki/README.md#reading-a-wiki)
-works offline. Use `D` to draft a question about a page or selection when
-you want agent assistance.
+and resume reading with `C-c C-r`. In the [reader](modules/wiki/README.md#reading-a-wiki),
+use `D` to draft a question about a page or selection.
 
 ### Workspaces and graph navigation
 

@@ -54,6 +54,7 @@
   (add-to-list 'load-path path)
   (require 'harness-wiki-chat)
   (setq harness-wiki-directory default-directory
+        harness-wiki-agent-roots (list default-directory)
         harness-wiki-command (append harness-wiki-command '("-m" "ollama/stub")))
   (make-directory "projects/demo" t)
   (write-region "---\ntitle: Sample\n---\nSynthetic evidence sample \u041f\u0440\u0438\u0432\u0435\u0442 \U0001f30d"

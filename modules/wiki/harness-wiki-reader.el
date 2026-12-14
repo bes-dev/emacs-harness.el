@@ -22,22 +22,22 @@
     (push ov harness-wiki-reader--marks)
     ov))
 
-(defun harness-wiki-reader--link ()
-  "Present the matched link by alias or unambiguous title."
+(defun harness-wiki-reader--link (link)
+  "Present LINK by alias or unambiguous title."
   (let* ((start (match-beginning 0)) (end (match-end 0))
-         (target (match-string-no-properties 1))
-         (fragment (match-string-no-properties 2))
-         (alias (match-string-no-properties 3))
-         (ids (harness-wiki-targets target))
+         (target (car link)) (fragment (cadr link)) (alias (nth 2 link))
+         (asset (nth 3 link))
+         (ids (unless asset (harness-wiki-targets target)))
          (title (if (and ids (not (cdr ids))) (harness-wiki--title (car ids)) target))
-         (label (or alias (if fragment (concat title " › " fragment) title))))
+         (label (if asset (file-name-nondirectory target)
+                  (or alias (if fragment (concat title " › " fragment) title)))))
     (push start harness-wiki-reader--links)
     (harness-wiki-reader--mark
-     start end 'display (propertize label 'face (if ids 'link 'warning))
+     start end 'display (propertize label 'face (if (or asset ids) 'link 'warning))
      'priority 50 'help-echo target)))
 
-(defun harness-wiki-reader--decorate ()
-  "Render headings and references outside literal blocks."
+(defun harness-wiki-reader--decorate (id)
+  "Render headings and references in ID outside literal blocks."
   (save-excursion
     (harness-wiki-index--front)
     (when (> (point) (point-min))
@@ -58,7 +58,7 @@
               'face (list :inherit (intern (format "outline-%d" (min 8 level)))
                           :weight 'bold :height (pcase level (1 1.35) (2 1.15) (_ 1.0))))))
          (while (re-search-forward harness-wiki-index-inline-re (line-end-position) t)
-           (when (match-beginning 1) (harness-wiki-reader--link)))))
+           (when-let* ((link (harness-wiki-index-link id))) (harness-wiki-reader--link link)))))
       (setq harness-wiki-reader--sections (nreverse harness-wiki-reader--sections)
             harness-wiki-reader--links (nreverse harness-wiki-reader--links)))))
 
@@ -135,9 +135,10 @@
     (unless (and harness-wiki-page-mode (harness-wiki-current t))
       (setq harness-wiki-reader-mode nil)
       (user-error "Open an indexed Wiki page first"))
-    (let* ((id (harness-wiki-id)) (project (harness-wiki--project id))
+    (let* ((id (harness-wiki-id)) (project (and (harness-wiki--kb-p) (harness-wiki--project id)))
            (title (harness-wiki--title id))
-           (name (and project (harness-wiki--project-title project))))
+           (name (if project (harness-wiki--project-title project)
+                   (and (not (harness-wiki--kb-p)) (file-name-directory id)))))
       (dolist (var '(buffer-read-only buffer-invisibility-spec word-wrap truncate-lines
                      display-line-numbers header-line-format mode-line-format line-spacing
                      markdown-hide-markup markdown-hide-urls markdown-enable-wiki-links))
@@ -164,7 +165,7 @@
       (add-hook 'before-revert-hook #'harness-wiki-reader--leave nil t)
       (add-hook 'change-major-mode-hook #'harness-wiki-reader--leave nil t)
       (condition-case err
-          (harness-wiki-reader--decorate)
+          (harness-wiki-reader--decorate id)
         ((error quit) (harness-wiki-reader-mode -1) (signal (car err) (cdr err))))
       (when (and (= (point) (point-min)) (invisible-p (point)))
         (goto-char (next-overlay-change (point))))

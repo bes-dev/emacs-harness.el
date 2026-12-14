@@ -25,7 +25,7 @@
 
 (defgroup harness-wiki nil "Local project wiki." :group 'emacs-harness)
 (defcustom harness-wiki-directory nil
-  "Local root containing index.md and projects/."
+  "Optional default directory for local Wiki commands."
   :type '(choice (const nil) directory))
 (defcustom harness-wiki-agenda-headings
   '(("open questions\\|unresolved\\|pending" . question)
@@ -67,9 +67,28 @@
 (defvar-local harness-wiki--folds nil "Section overlays.")
 (defvar-local harness-wiki--query nil "Active search token.")
 
+(defvar harness-wiki--recent nil "Local folders opened during this Emacs session.")
+
+(defun harness-wiki--kb-p (&optional root)
+  "Check ROOT for the structured knowledge base layout."
+  (eq (car (harness-wiki-index-profile (or root (harness-wiki-root)))) 'kb))
+
+(defun harness-wiki--job (request done &optional policy)
+  "Run REQUEST under the captured profile POLICY and call DONE."
+  (let* ((root (cadr request))
+         (profile (or policy (harness-wiki-index-profile root))))
+    (unless (equal profile (harness-wiki-index-profile root))
+      (user-error "The Wiki profile changed.  Reopen the conversation"))
+    (emacs-harness-job
+     "harness-wiki-index" 'harness-wiki-index-scoped-job (cons profile request)
+     (lambda (value why)
+       (if (equal profile (harness-wiki-index-profile root))
+           (funcall done value why)
+         (funcall done nil "Wiki profile changed"))))))
+
 (defun harness-wiki-root ()
   "Return the current local root."
-  (let ((dir (or harness-wiki-root harness-wiki-directory)))
+  (let ((dir (or harness-wiki-root harness-wiki-directory (car harness-wiki--recent))))
     (unless (and dir (not (file-remote-p dir)) (file-directory-p dir))
       (user-error "Set harness-wiki-directory or use M-x harness-wiki-open"))
     (file-name-as-directory (expand-file-name dir))))
@@ -192,8 +211,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
                                           (plist-get page :changed))))))
     (puthash root ticket harness-wiki--requests)
     (setf (harness-wiki-request-cancel ticket)
-          (emacs-harness-job
-           "harness-wiki-index" 'harness-wiki-index-job
+          (harness-wiki--job
            (list 'delta root headings nil (unless id (harness-wiki--snapshots root)) stamps id)
            (apply-partially #'harness-wiki--indexed root ticket old headings)))))
 
@@ -242,6 +260,26 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (if (and title (not (string-equal-ignore-case title "index"))) title
       (capitalize (replace-regexp-in-string "[-_]" " " (file-name-nondirectory root))))))
 
+(defun harness-wiki--folder (graph prefix)
+  "Show direct pages and subfolders of PREFIX in GRAPH."
+  (let (files folders)
+    (dolist (id (harness-wiki-graph-articles graph))
+      (when (string-prefix-p prefix id)
+        (let ((slash (string-search "/" id (length prefix))))
+          (if slash (push (substring id 0 (1+ slash)) folders)
+            (push id files)))))
+    (setq files (nreverse files))
+    (when-let* ((entry (seq-find (lambda (id) (member (file-name-nondirectory id)
+                                                       '("README" "index" "Home"))) files)))
+      (setq files (cons entry (delete entry files))))
+    (when files (harness-wiki--pages "Pages" files 30))
+    (when folders
+      (harness-wiki--heading "Folders")
+      (dolist (folder (delete-dups (nreverse folders)))
+        (harness-wiki--row (substring folder (length prefix)) (list 'folder folder))))
+    (unless (or files folders)
+      (insert "  No Markdown pages here.  N new page   o open folder   P profile\n"))))
+
 (defun harness-wiki--home (graph)
   "Show open articles and the library in GRAPH."
   (let ((roots (sort (hash-table-keys (harness-wiki-graph-projects graph)) #'string<))
@@ -254,19 +292,25 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
             (when (eq (plist-get (harness-wiki-page id) :tier) 'article)
               (push id recent))))))
     (when recent (harness-wiki--pages "Continue reading" (nreverse recent) 4))
-    (when (harness-wiki-page "index")
-      (harness-wiki--heading "Library")
-      (harness-wiki--row "Vault index" '(page "index")))
-    (dolist (kind '("projects" "resources"))
-      (when-let* ((items (seq-filter (lambda (id) (string-prefix-p (concat kind "/") id)) roots)))
-        (harness-wiki--heading (capitalize kind))
-        (dolist (id items)
-          (let ((index (harness-wiki-page (concat id "/index")))
-                (context (harness-wiki-page (concat id "/context"))))
-            (harness-wiki--row (harness-wiki--project-title id) (list 'project id)
-                               (or (plist-get index :description) (plist-get context :description)))))))
-    (unless (or roots (harness-wiki-page "index"))
-      (insert "  Press N to write your first article.\n"))))
+    (if (not (harness-wiki--kb-p root))
+        (harness-wiki--folder graph "")
+      (harness-wiki--library roots))))
+
+(defun harness-wiki--library (roots)
+  "Render the project and resource ROOTS of a structured library."
+  (when (harness-wiki-page "index")
+    (harness-wiki--heading "Library")
+    (harness-wiki--row "Vault index" '(page "index")))
+  (dolist (kind '("projects" "resources"))
+    (when-let* ((items (seq-filter (lambda (id) (string-prefix-p (concat kind "/") id)) roots)))
+      (harness-wiki--heading (capitalize kind))
+      (dolist (id items)
+        (let ((index (harness-wiki-page (concat id "/index")))
+              (context (harness-wiki-page (concat id "/context"))))
+          (harness-wiki--row (harness-wiki--project-title id) (list 'project id)
+                             (or (plist-get index :description) (plist-get context :description)))))))
+  (unless (or roots (harness-wiki-page "index"))
+    (insert "  Press N to write your first article.\n")))
 
 (defun harness-wiki-tools ()
   "Show maintenance and source views."
@@ -380,8 +424,9 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
          (harness-wiki--row "Agenda" '(agenda))
          (harness-wiki--row "Review changes" '(changes))
          (harness-wiki--row "Link health" '(health))
-         (harness-wiki--row "Source maps" '(sources))
-         (when (harness-wiki-page "log") (harness-wiki--row "Activity log" '(page "log"))))
+         (when (harness-wiki--kb-p)
+           (harness-wiki--row "Source maps" '(sources))
+           (when (harness-wiki-page "log") (harness-wiki--row "Activity log" '(page "log")))))
         ('(agenda) (harness-wiki--agenda graph))
         ('(changes) (harness-wiki--pages "Changed pages" (harness-wiki-graph-changed graph)))
         ('(sources) (harness-wiki--pages "Source maps" (harness-wiki-graph-sources graph)))
@@ -389,6 +434,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
          (harness-wiki--heading "Link health" (length (harness-wiki-graph-issues graph)))
          (pcase-dolist (`(,id ,line ,kind ,target) (harness-wiki-graph-issues graph))
            (harness-wiki--row (concat kind " · " target) (list 'page id line) id)))
+        (`(folder ,prefix) (harness-wiki--folder graph prefix))
         (`(project ,project) (harness-wiki--project-view graph project))
         (`(related ,id) (harness-wiki--nearby id))
         (`(list ,label ,ids) (harness-wiki--pages label ids))
@@ -443,21 +489,76 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (harness-wiki--route view)
     (unless (harness-wiki-current t) (harness-wiki-refresh))))
 
-;;;###autoload
-(defun harness-wiki ()
-  "Open the wiki home page."
-  (interactive)
-  (harness-wiki--show '(home)))
+(defun harness-wiki--choose-profile ()
+  "Read a profile name with completion."
+  (let ((choices (cons '("Auto" . auto)
+                       (mapcar (lambda (profile) (cons (cadr profile) (car profile)))
+                               harness-wiki-profiles))))
+    (cdr (assoc (completing-read "Profile: " choices nil t nil nil "Auto") choices))))
 
 ;;;###autoload
-(defun harness-wiki-open (directory)
-  "Open a local Markdown wiki in DIRECTORY."
-  (interactive "DWiki directory: ")
+(defun harness-wiki-start ()
+  "Choose an existing folder, a new knowledge base or a recent folder."
+  (interactive)
+  (let* ((open "Open a folder") (new "Create a knowledge base")
+         (choice (completing-read "Wiki: " (append (list open new) harness-wiki--recent)
+                                  nil t nil nil open)))
+    (cond
+     ((equal choice open) (call-interactively #'harness-wiki-open))
+     ((equal choice new)
+      (let ((dir (read-directory-name "New knowledge base: ")))
+        (when (or (file-remote-p dir) (file-exists-p dir))
+          (user-error "Choose a new local directory"))
+        (make-directory (expand-file-name "projects" dir) t)
+        (make-directory (expand-file-name "resources" dir))
+        (harness-wiki-open dir 'kb)))
+     (t (harness-wiki-open choice)))))
+
+;;;###autoload
+(defun harness-wiki ()
+  "Open the current wiki or start with a folder picker."
+  (interactive)
+  (if (or harness-wiki-root harness-wiki-directory harness-wiki--recent)
+      (harness-wiki--show '(home))
+    (harness-wiki-start)))
+
+(defun harness-wiki-change-profile ()
+  "Choose the current folder's profile and rebuild its local index."
+  (interactive)
+  (harness-wiki-open (harness-wiki-root) (harness-wiki--choose-profile)))
+
+;;;###autoload
+(defun harness-wiki-open (directory &optional profile)
+  "Browse DIRECTORY with optional PROFILE.  With a prefix, choose a profile."
+  (interactive (list (read-directory-name "Wiki directory: " nil nil t)
+                     (when current-prefix-arg (harness-wiki--choose-profile))))
   (when (or (file-remote-p directory) (not (file-directory-p directory)))
     (user-error "Choose a local wiki"))
-  (setq harness-wiki-directory (file-name-as-directory (expand-file-name directory)))
-  (pop-to-buffer-same-window (harness-wiki--view-buffer harness-wiki-directory))
-  (harness-wiki))
+  (let* ((root (file-name-as-directory (expand-file-name directory)))
+         (old (harness-wiki-index-profile root))
+         (policy (if profile
+                     (assq (if (eq profile 'auto) (harness-wiki-index-detect root) profile)
+                           harness-wiki-profiles)
+                   old)))
+    (unless policy (user-error "Unknown Wiki profile"))
+    (setq harness-wiki--recent (cons root (delete root harness-wiki--recent)))
+    (pop-to-buffer-same-window (harness-wiki--view-buffer root))
+    (unless (equal policy old)
+      (harness-wiki-cancel)
+      (let ((ticket (gethash root harness-wiki--requests)))
+        (remhash root harness-wiki--requests)
+        (when-let* ((cancel (and ticket (harness-wiki-request-cancel ticket)))) (funcall cancel)))
+      (remhash root harness-wiki--graphs)
+      (puthash root policy harness-wiki-index--profiles)
+      (harness-wiki--abandon)
+      (setq harness-wiki--past nil harness-wiki--future nil harness-wiki--view '(home))
+      (dolist (buffer (buffer-list))
+        (with-current-buffer buffer
+          (when (and (bound-and-true-p harness-wiki-page-mode) (equal harness-wiki-root root)
+                     (not (ignore-errors (harness-wiki-index-safe root (harness-wiki-id)))))
+            (harness-wiki-page-mode -1)))))
+    (harness-wiki)
+    (when (harness-wiki-current t) (harness-wiki-refresh))))
 
 (defun harness-wiki-refresh (&rest _)
   "Reindex this wiki asynchronously."
@@ -523,11 +624,11 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
 
 (defun harness-wiki--visit-mention (id line target)
   "Visit the occurrence of TARGET on LINE of ID, skipping inline code."
-  (harness-wiki-goto id line target)
+  (harness-wiki-goto id line (unless (string-prefix-p "/" target) target))
   (let ((end (line-end-position)) start)
     (save-excursion
       (while (and (not start) (re-search-forward harness-wiki-index-inline-re end t))
-        (when (and (match-beginning 1) (equal (string-trim (match-string 1)) target))
+        (when (equal (car (harness-wiki-index-link id)) target)
           (setq start (match-beginning 0)))))
     (cond
      (start
@@ -616,7 +717,9 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
          (let ((root (harness-wiki-root)))
            (with-current-buffer (window-buffer)
              (harness-wiki--preview-at root from line)))
-       (harness-wiki-goto from line target)))
+       (if (string-prefix-p "/" target)
+           (harness-wiki--visit-mention from line target)
+         (harness-wiki-goto from line target))))
     (_ (user-error "Reference changed.  Refresh the index"))))
 
 (defun harness-wiki-links ()
@@ -727,8 +830,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (setq harness-wiki--query terms harness-wiki--status "Searching…")
     (emacs-harness-ui-read-latest
      (lambda (done)
-       (emacs-harness-job
-        "harness-wiki-index" 'harness-wiki-index-job (list 'search root terms nil (harness-wiki--snapshots root)) done))
+       (harness-wiki--job (list 'search root terms nil (harness-wiki--snapshots root)) done))
      (lambda (hits why)
        (setq harness-wiki--query nil harness-wiki--status why)
        (unless why (harness-wiki--route (list 'search terms hits)))
@@ -791,8 +893,8 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
                   (buffer-substring-no-properties (point) (min (+ (point) 12000) (point-max)))))))
       (emacs-harness-ui-read-latest
        (lambda (done)
-         (emacs-harness-job "harness-wiki-index" 'harness-wiki-index-job
-                            (list 'read root (list id start) nil) done))
+         (harness-wiki--job
+          (list 'read root (list id start) nil) done))
        (lambda (body why)
          (when (and (eq (selected-window) window) (eq (window-buffer) view)
                     (not (active-minibuffer-window)) (equal target (funcall emacs-harness-ui-target)))
@@ -820,7 +922,8 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
 
 (defun harness-wiki--actions ()
   "Return actions for this view."
-  (append (when harness-wiki--query '(("Cancel search" . harness-wiki-cancel)))
+  (append '(("Open or create Wiki" . harness-wiki-start) ("Change profile" . harness-wiki-change-profile))
+          (when harness-wiki--query '(("Cancel search" . harness-wiki-cancel)))
           (when harness-wiki--past '(("Back" . harness-wiki-back)))
           (when harness-wiki--future '(("Forward" . harness-wiki-forward)))
           (when (harness-wiki--target) '(("Open" . harness-wiki-visit)))
@@ -828,12 +931,16 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
             ("Refresh" . harness-wiki-refresh) ("Close" . quit-window)
             ("Find page" . harness-wiki-jump) ("Search" . harness-wiki-search)
             ("Maintenance" . harness-wiki-tools) ("Agenda" . harness-wiki-agenda) ("Link health" . harness-wiki-health)
-            ("New article" . harness-wiki-article) ("Capture evidence" . harness-wiki-capture)
+            ("New article" . harness-wiki-article)
             ("Chat" . harness-wiki-chat) ("Review changes" . harness-wiki-changes))
+          (when (harness-wiki--kb-p)
+            (append '(("Capture evidence" . harness-wiki-capture))
+                    (when (eq (car-safe (harness-wiki--target)) 'page)
+                      '(("Move article" . harness-wiki-move)))))
           (when (and emacs-harness-task-create-function (eq (car-safe (harness-wiki--target)) 'page))
             '(("Create local task" . harness-wiki-task)))
           (when (eq (car-safe (harness-wiki--target)) 'page)
-            '(("Move article" . harness-wiki-move) ("Preview" . harness-wiki-preview) ("Local note" . harness-wiki-annotate)
+            '(("Preview" . harness-wiki-preview) ("Local note" . harness-wiki-annotate)
               ("Link graph" . harness-wiki-links) ("Connections" . harness-wiki-related)
               ("Ask about page" . harness-wiki-discuss) ("Diff" . harness-wiki-diff)
               ("History" . harness-wiki-history)))))
@@ -854,6 +961,8 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
   "d" #'harness-wiki-diff "L" #'harness-wiki-history
   "k" #'harness-wiki-chat "D" #'harness-wiki-discuss)
 
+(define-key harness-wiki-mode-map "o" #'harness-wiki-start)
+(define-key harness-wiki-mode-map "P" #'harness-wiki-change-profile)
 (define-key harness-wiki-mode-map "m" #'harness-wiki-tools)
 (define-key harness-wiki-mode-map "M" #'harness-wiki-move)
 (define-key harness-wiki-mode-map "Q" #'harness-wiki-query)
@@ -883,7 +992,8 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
               display-line-numbers nil
               header-line-format
               '(:eval (emacs-harness-ui-trail
-                       "Wiki" (capitalize (symbol-name (car harness-wiki--view)))
+                       "Wiki" (and harness-wiki-root (cadr (harness-wiki-index-profile harness-wiki-root)))
+                       (capitalize (symbol-name (car harness-wiki--view)))
                        (pcase harness-wiki--view
                          (`(project ,id) (harness-wiki--project-title id))
                          (`(related ,id) (harness-wiki--title id))
@@ -894,7 +1004,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
                '(("?" "actions" emacs-harness-ui-choose)
                  ("RET" "open" harness-wiki-visit) ("TAB" "fold" harness-wiki-toggle)
                  ("l" "back" harness-wiki-back) ("/" "search" harness-wiki-search)
-                 ("m" "tools" harness-wiki-tools) ("k" "chat" harness-wiki-chat) ("q" "quit" quit-window))))
+                 ("o" "open folder" harness-wiki-start) ("m" "tools" harness-wiki-tools) ("k" "chat" harness-wiki-chat) ("q" "quit" quit-window))))
   (add-hook 'kill-buffer-hook #'harness-wiki-cancel nil t)
   (hl-line-mode 1))
 
@@ -907,6 +1017,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
   "s" #'harness-wiki-sync "v" #'harness-wiki-changes "!" #'harness-wiki-health
   "l" #'harness-wiki-insert-link "o" #'harness-wiki-follow "T" #'harness-wiki-toc)
 
+(define-key harness-wiki-map "O" #'harness-wiki-start)
 (define-key harness-wiki-map "Q" #'harness-wiki-query)
 (define-key harness-wiki-map "C" #'harness-wiki-annotate)
 (define-key harness-wiki-map "G" #'harness-wiki-links)
@@ -914,6 +1025,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
 (emacs-harness-ui-prefix
  harness-wiki-map "Wiki"
  '((harness-wiki-query . "Filter pages") (harness-wiki-annotate . "Local note")
+   (harness-wiki-start . "Open or create Wiki")
    (harness-wiki-links . "Link graph") (harness-wiki-task . "Create local task") (harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
    (harness-wiki-search . "Search contents") (harness-wiki-agenda . "Agenda")
    (harness-wiki-tag . "Browse tag") (harness-wiki-related . "Connections")

@@ -1,27 +1,88 @@
 # Harness Wiki
 
-A local Markdown project wiki for Emacs 30.1+. Browse, search, capture and edit with ordinary files. An optional ACP conversation can search and cite pages. Coauthor can review a passage on request. The wiki works without an account, model, database server or sync program.
+Browse a local Markdown folder, an Obsidian vault, a documentation tree or
+a structured project library in Emacs 30.1+. Search, follow backlinks and
+edit offline. An optional ACP conversation can search and cite saved pages.
 
 ## Open a directory
 
-From a checkout of [Emacs Harness](../../README.md) put the root on the load path.
+Add the [checkout root](../../README.md#install) to your load path.
 
 ```elisp
 (require 'emacs-harness)
 (emacs-harness-use 'wiki)
-(setq harness-wiki-directory (expand-file-name "~/example-wiki/"))
 (global-set-key (kbd "C-c k") harness-wiki-map)
+```
+
+Press `C-c k O` or run `M-x harness-wiki-start`. Choose an existing folder,
+create a structured knowledge base in a new directory, or reopen a recent
+folder. Opening a folder leaves its files and layout intact. The local
+index, profile selections and recent folders live in memory.
+
+For a quick test, choose **Open a folder**, select an existing empty
+directory and press `N` after indexing finishes. Enter
+`notes/First trip`, add `- [ ] Check the timetable`, then save with
+`C-x C-s`. Press `C-c k a`, visit the task with Return and toggle it
+with `C-c C-t`. Markdown pages need no front matter.
+
+**Create a knowledge base** starts a structured library in a new directory.
+Press `N` and enter a project name, category and title. For example, `demo`,
+`guides` and `First trip` create an unsaved draft at
+`projects/demo/guides/first-trip.md`. Save with `C-x C-s`.
+
+To keep a default folder for `C-c k w` and enable Wiki commands on direct
+file visits, add these optional settings. The Markdown major mode stays active.
+
+```elisp
+(setq harness-wiki-directory (expand-file-name "~/example-wiki/"))
 (harness-wiki-global-mode 1)
 ```
 
-Open an existing local directory with `M-x harness-wiki-open` or press `C-c k w` for the configured root. The optional global mode enables a minor mode on matching files as you open them. It leaves the Markdown major mode in place. Loading the package starts no agent.
+## Folder profiles
 
-For an empty directory wait for the first index, press `N`, enter `demo`, `guides` and `First trip`, add a task such as `- [ ] Check the timetable`, then save with `C-x C-s`. Press `C-c k a`, visit the task with Return and toggle it with `C-c C-t`. Save, then open the overview again. The project exists without a hand-written index.
+The header identifies the active profile. Press `P` in the overview to
+switch or redetect it. Use `C-u M-x harness-wiki-open` to choose before
+indexing. Detection checks the following markers in order.
+
+| Profile | Detection | Local Markdown scope |
+|---|---|---|
+| Knowledge Base | `projects/` plus `index.md`, `log.md`, `raw/` or `resources/` | Project and resource pages, root index and log, source maps and read-only source IDs |
+| Obsidian | `.obsidian/` inside the chosen folder | Visible pages and inline tags such as `#research/next` |
+| Documentation | `README.md` or `.git` plus a documentation folder | Root pages, nested `README.md` files and files under any `docs/`, `doc/`, `adr/`, `adrs/` or `documentation/` |
+| Markdown | Other folders | Visible pages at the root and in subfolders |
+
+All profiles skip hidden paths, symlink entries and the top-level
+`chats/` and `archive/` directories. Outside Knowledge Base, Wiki also
+skips top-level `raw/` and directories named `node_modules`, `vendor`,
+`dist`, `build` or `target`. Choose Markdown to browse a repository
+with documentation outside the standard folders. Git ignore rules do
+not limit Wiki search. Review the folder before granting agent access.
+
+To restrict a folder to specific paths, register a profile with a symbol,
+a label, top-level directories and root page IDs without `.md`. Either
+list can be `t` for all permitted entries. The same definition goes to
+the search and indexing workers.
+
+```elisp
+(add-to-list 'harness-wiki-profiles
+             '(lab "Lab notebook" ("experiments" "papers") ("Overview")))
+(harness-wiki-open "~/research/" 'lab)
+```
+
+Wiki resolves `[[page|label]]`, aliases, relative Markdown links such as
+`[setup](../Getting%20Started.md#first-run)` and simple heading fragments.
+Use `C-c C-l` to insert a relative Markdown link in a documentation or
+plain Markdown folder. Knowledge Base and Obsidian insert Wiki links.
+Following `![[photo.png]]` locates the attachment in Dired on demand.
+Attachment contents stay outside the page index and Wiki tools. The
+parser covers common inline links and ATX headings. It does not execute
+Obsidian plugins, render transclusions or implement full CommonMark.
 
 ## Reading a Wiki
 
-Home lists open articles in buffer recency order, the authored vault index,
-projects and resources. A project starts with its contents and current state
+Home lists open articles in buffer recency order, then pages and folders.
+In Knowledge Base it shows the authored vault index, projects and resources.
+A project starts with its contents and current state
 when available. Descriptions help you pick an article. Use `m` for maintenance,
 source maps and the activity log. Agenda, changes and link diagnostics open
 the file directly for work.
@@ -95,7 +156,7 @@ Plain terms search title, page ID and description. Use `/` for full text.
 
 ## Moving a saved article
 
-In the overview press `M` on an article. Enter a root-relative ID
+In the Knowledge Base overview press `M` on an article. Enter a root-relative ID
 without `.md` in an existing project or resource directory. Review the
 file list and link counts. Close affected pages and save pending Wiki
 edits before confirming with `C-c C-c`. Press `q` to leave the preview.
@@ -104,8 +165,8 @@ A worker checks the plan again before writing. It updates resolved Wiki
 links, preserving labels and fragments. Ambiguous links, read-only
 references, hard links and conflicting destinations block the move.
 The operation handles links recognized by this index. External references,
-ordinary Markdown URLs, independent task source records and private note
-stores are outside its scope. Use a clean, backed-up vault without
+independent task source records and private note
+stores are outside its scope. Review relative Markdown references manually before moving a linked page. Use a clean, backed-up vault without
 concurrent writers. A normal write failure triggers rollback. A process
 crash during a multi-file move may require recovery from backup.
 
@@ -122,7 +183,7 @@ the task and its source location, including the original line or excerpt,
 locally. Press `o` on the board to return to the page. Completing the task
 leaves the Markdown unchanged. Use `C-c C-t` to toggle a checkbox explicitly.
 
-## Directory format
+## Knowledge Base directory format
 
 ```text
 index.md                         optional home
@@ -169,6 +230,7 @@ local index on demand. Continuing to type cancels the pending navigation.
 
 | Location | Keys | Action |
 |---|---|---|
+| Overview | `o P` | Choose a folder or change profile |
 | Overview | `n p RET TAB` | Move, open, fold the current section |
 | Overview | `l r h g q` | Back, forward, home, refresh, quit |
 | Overview | `j / x t` | Choose by title or path, search, cancel search, browse a tag |
@@ -182,7 +244,7 @@ local index on demand. Continuing to type cancels the pending navigation.
 | After `C-c k` | `c n l o T` | Capture selection locally, new article, insert, follow, regenerate project contents |
 | After `C-c k` | `k d b i r s` | Chat, discuss, discuss alias, draft evidence in chat, review, optional sync |
 
-Capture creates missing directories and leaves a new page unsaved. On save, an existing plain `updated` date is refreshed. To generate contents, add standalone `<!-- toc:start -->` and `<!-- toc:end -->` lines to the project index. Review the replacement and use standard undo or save. Git views inspect saved files. Untracked files have no HEAD diff. No automated commits or synchronization occur. Bind a deployment-specific interactive command to `harness-wiki-sync-function` if needed.
+Knowledge Base capture creates missing directories and leaves a new page unsaved. On save, an existing plain `updated` date is refreshed. To generate contents, add standalone `<!-- toc:start -->` and `<!-- toc:end -->` lines to the project index. Review the replacement and use standard undo or save. Git views inspect saved files. Untracked files have no HEAD diff. No automated commits or synchronization occur. Bind a deployment-specific interactive command to `harness-wiki-sync-function` if needed.
 
 ## Data flow
 
@@ -195,7 +257,17 @@ Changing agenda rules triggers a fresh index.
 
 Search ranks title, ID, tags, aliases, description and body and returns up to 80 results. Each root has its own overview, history and conversation.
 
-Root index and log, projects, resources and raw sources are in scope. Top-level chat and archive directories, dotfiles and symlink components are outside the index. Raw chunks contribute IDs only. Open raw files read-only through the wiki. Search covers source maps. This is a local trusted-files workflow, without filesystem sandboxing.
+The active profile sets the local scope. Top-level chat and archive directories, dotfiles and symlink components are outside the index. Raw chunks contribute IDs only. Open raw files read-only through the wiki. Search covers source maps. This is a local trusted-files workflow, without filesystem sandboxing.
+
+## Agent access
+
+Opening a folder starts no agent. Press `k` for chat or `D` for a draft.
+The first chat for a folder and profile asks for permission to search and
+read saved pages. Closing the chat ends that approval. To preapprove an
+exact folder for any selected profile, add its absolute path to
+`harness-wiki-agent-roots`. Changing profiles invalidates outstanding tool
+results and prevents the previous chat from querying the new scope.
+Previously sent messages remain part of that conversation.
 
 The default chat uses `elmee --acp` with two MCP tools served over ACP. `wiki_search` returns up to twelve complete matches within a 6,000-character JSON budget. `wiki_read` reads up to 12,000 characters from a page or source map. The chat displays the vault name and keeps its working directory separate for each root. Opening chat prepares a conversation. Sending with Return can share tool results and selected passages with the configured provider. Page discussion references saved contents. Select text explicitly to include unsaved edits. Inspect staged attachments before sending. Use `C-c C-k` to stop. Follow citations in the answer as links.
 
