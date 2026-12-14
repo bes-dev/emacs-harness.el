@@ -1,6 +1,6 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
-FILES = harness-wiki-index.el harness-wiki.el harness-wiki-edit.el harness-wiki-chat.el harness-wiki-move.el
+FILES = harness-wiki-index.el harness-wiki-graph.el harness-wiki.el harness-wiki-edit.el harness-wiki-chat.el harness-wiki-move.el
 BATCH = $(EMACS) -Q --batch -L "$(HARNESS_DIR)" -L .
 .PHONY: all compile checkdoc test clean
 all: compile checkdoc test

@@ -55,20 +55,9 @@
     (when (buffer-live-p emacs-ade-review--view)
       (with-current-buffer emacs-ade-review--view (emacs-harness-table-refresh)))))
 
-(defun emacs-ade-review--refresh ()
-  "Keep a stable reading position during selection and search."
-  (if (or (active-minibuffer-window) (use-region-p) (bound-and-true-p isearch-mode))
-      (add-hook 'post-command-hook #'emacs-ade-review--refresh nil t)
-    (remove-hook 'post-command-hook #'emacs-ade-review--refresh t)
-    (emacs-harness-table-refresh)))
-
 (defun emacs-ade-review-notify ()
   "Schedule one refresh for a visible queue."
-  (when (and (buffer-live-p emacs-ade-review--view)
-             (get-buffer-window emacs-ade-review--view t))
-    (with-current-buffer emacs-ade-review--view
-      (when (derived-mode-p 'emacs-harness-table-mode)
-        (emacs-harness-ui-request-refresh #'emacs-ade-review--refresh 0.1)))))
+  (emacs-harness-ui-refresh-view emacs-ade-review--view #'emacs-harness-table-refresh 'emacs-harness-table-mode))
 
 (defun emacs-ade-review ()
   "Open the review queue in the main work area."
@@ -106,8 +95,6 @@
       (if (derived-mode-p 'emacs-harness-chat-mode)
           (emacs-harness-chat-context-view)
         (emacs-harness-inspect-context)))))
-
-(add-hook 'emacs-harness-review-change-hook #'emacs-ade-review-notify)
 
 (provide 'emacs-ade-review)
 ;;; emacs-ade-review.el ends here

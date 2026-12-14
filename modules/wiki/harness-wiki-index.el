@@ -155,9 +155,13 @@ Reject traversal, dotfiles, transcripts and symlink components."
         (dolist (label (cons (file-name-nondirectory id) (plist-get page :aliases)))
           (cl-pushnew id (gethash label names) :test #'equal))))))
 
+(defun harness-wiki-index-key (name)
+  "Normalize the link NAME used for resolution and invalidation."
+  (string-remove-suffix ".md" (string-trim name)))
+
 (defun harness-wiki-index-targets (name pages names)
   "Look up NAME in PAGES and NAMES, preserving ambiguous matches."
-  (let ((id (string-remove-suffix ".md" (string-trim name))))
+  (let ((id (harness-wiki-index-key name)))
     (cond ((gethash id pages) (list id))
           ((and (string-prefix-p "raw/" id) (gethash (concat id "/_map") pages))
            (list (concat id "/_map")))
@@ -229,6 +233,29 @@ Reject traversal, dotfiles, transcripts and symlink components."
     (seq-take (sort (nreverse results)
                     (lambda (a b) (> (plist-get a :score) (plist-get b :score)))) 80)))
 
+(defun harness-wiki-index--delta (root headings previous single)
+  "Return edited and deleted IDs under ROOT for HEADINGS and PREVIOUS state.
+SINGLE requests only the file just saved, without a vault walk."
+  (if single
+      (let ((file (harness-wiki-index-safe root single)))
+        (if (file-regular-p file)
+            (let ((page (harness-wiki-index--page root single headings)))
+              (setq page (plist-put page :stamp (harness-wiki-index--stamp root single)))
+              (when (member single (harness-wiki-index--changed root))
+                (setq page (plist-put page :changed t)))
+              (list (list page) nil))
+          (list nil (list single))))
+    (let ((old (make-hash-table :test #'equal)) modified)
+      (dolist (entry previous) (puthash (car entry) (cdr entry) old))
+      (dolist (row (harness-wiki-index--scan root nil headings
+                                             (mapcar (lambda (item) (cons (car item) (cadr item))) previous)))
+        (let ((id (plist-get row :id)))
+          (unless (and (plist-get row :reuse)
+                       (eq (cadr (gethash id old)) (plist-get row :changed)))
+            (push row modified))
+          (remhash id old)))
+      (list (nreverse modified) (hash-table-keys old)))))
+
 (defun harness-wiki-index-job (request)
   "Execute a local, read-only REQUEST from the UI or a scoped wiki tool."
   (pcase-let ((`(,action ,root ,arg ,archive . ,_) request)
@@ -236,6 +263,7 @@ Reject traversal, dotfiles, transcripts and symlink components."
     (unless (and (stringp root) (not (file-remote-p root)) (file-directory-p root))
       (error "Choose a local wiki directory"))
     (pcase action
+      ('delta (harness-wiki-index--delta root arg (nth 5 request) (nth 6 request)))
       ('index (harness-wiki-index--scan root archive arg (nth 5 request)))
       ('search (harness-wiki-index--search root (split-string arg nil t) archive))
       ('read

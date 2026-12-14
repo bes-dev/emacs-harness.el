@@ -255,7 +255,8 @@ CHANGED refreshes the module view when a request starts or ends."
   "Complete the current request with OK status or failure REASON."
   (when-let* ((job emacs-harness-job))
     (emacs-harness--join)
-    (let ((answer (string-trim emacs-harness-text))
+    (let ((doc (current-buffer)) (owner emacs-harness-owner)
+          (answer (string-trim emacs-harness-text))
           (what (emacs-harness-turn-what job)))
       (emacs-harness--clear)
       (when-let* ((session emacs-harness-session)
@@ -272,12 +273,17 @@ CHANGED refreshes the module view when a request starts or ends."
        ((string-empty-p answer) (emacs-harness-tell "No reply · %s" what))
        (t
         (condition-case err
-            (funcall (emacs-harness-turn-done job) answer)
-          (error (emacs-harness-tell "Failed · %s" (error-message-string err))))))
-      (emacs-harness-publish
-       (if (and ok (not (string-empty-p answer))) 'done 'failed)
-       (or emacs-harness-report what) (emacs-harness-module-name emacs-harness-owner))
-      (emacs-harness--next))))
+            (save-current-buffer (funcall (emacs-harness-turn-done job) answer))
+          (error
+           (setq ok nil)
+           (when (eq doc (current-buffer))
+             (emacs-harness-tell "Failed · %s" (error-message-string err)))))))
+      (when (and (eq doc (current-buffer)) (eq owner emacs-harness-owner)
+                 (not emacs-harness-job))
+        (emacs-harness-publish
+         (if (and ok (not (string-empty-p answer))) 'done 'failed)
+         (or emacs-harness-report what) (emacs-harness-module-name owner))
+        (emacs-harness--next)))))
 
 (defun emacs-harness-status ()
   "Describe the current request, elapsed time and queue."
@@ -325,7 +331,11 @@ CHANGED refreshes the module view when a request starts or ends."
   (pop emacs-harness-journal))
 
 (defun emacs-harness-shutdown (module)
-  "Stop the shared process of MODULE and forget its handle."
+  "Release bound buffers before stopping the shared process of MODULE."
+  (cl-check-type module emacs-harness-module)
+  (dolist (buf (buffer-list))
+    (when (and (buffer-live-p buf) (eq module (buffer-local-value 'emacs-harness-owner buf)))
+      (with-current-buffer buf (emacs-harness-unbind))))
   (when-let* ((agent (emacs-harness-module-agent module)))
     (emacs-harness-acp-shutdown agent)
     (setf (emacs-harness-module-agent module) nil)))

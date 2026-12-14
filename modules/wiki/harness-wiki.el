@@ -21,7 +21,7 @@
 (require 'emacs-harness-ui)
 (require 'emacs-harness-task)
 (require 'emacs-harness-graph)
-(require 'harness-wiki-index)
+(require 'harness-wiki-graph)
 
 (defgroup harness-wiki nil "Local project wiki." :group 'emacs-harness)
 (defcustom harness-wiki-directory nil
@@ -54,8 +54,8 @@
 (autoload 'harness-wiki-diff "harness-wiki-edit" nil t)
 (autoload 'harness-wiki-history "harness-wiki-edit" nil t)
 
-(cl-defstruct (harness-wiki-graph (:constructor harness-wiki--graph))
-  root pages names back issues projects agenda changed sources articles)
+(cl-defstruct (harness-wiki-request (:constructor harness-wiki--request))
+  again callbacks cancel)
 (defvar harness-wiki--graphs (make-hash-table :test #'equal) "Snapshots by local root.")
 (defvar harness-wiki--requests (make-hash-table :test #'equal) "Index requests by root.")
 (defvar-local harness-wiki-root nil "Root associated with this view.")
@@ -88,47 +88,6 @@
     (harness-wiki-index-targets name (harness-wiki-graph-pages graph)
                                 (harness-wiki-graph-names graph))))
 
-(defun harness-wiki--project (id)
-  "Return the project or resource root of ID."
-  (when (string-match "\\`\\(\\(?:projects\\|resources\\)/[^/]+\\)/" id)
-    (match-string 1 id)))
-
-(defun harness-wiki--build (root rows)
-  "Assemble ROOT's immutable view of ROWS."
-  (let ((pages (make-hash-table :test #'equal))
-        (back (make-hash-table :test #'equal))
-        (names (harness-wiki-index-names rows))
-        (projects (make-hash-table :test #'equal))
-        (before (format-time-string "%F" (time-subtract nil (* 86400 harness-wiki-stale-days))))
-        agenda changed issues sources articles)
-    (dolist (page rows) (puthash (plist-get page :id) page pages))
-    (dolist (page rows)
-      (let* ((id (plist-get page :id)) (tier (plist-get page :tier))
-             (project (harness-wiki--project id)))
-        (when project (push id (gethash project projects)))
-        (when (eq tier 'article) (push id articles))
-        (when (eq tier 'map) (push id sources))
-        (when (plist-get page :changed) (push id changed))
-        (dolist (entry (plist-get page :agenda)) (push (cons id entry) agenda))
-        (unless (memq tier '(map source))
-          (dolist (link (append (plist-get page :links)
-                                (mapcar (lambda (path) (cons (string-remove-suffix "/" path) 1))
-                                        (plist-get page :sources))))
-            (let ((targets (harness-wiki-index-targets (car link) pages names)))
-              (if (length= targets 1)
-                  (cl-pushnew id (gethash (car targets) back) :test #'equal)
-                (push (list id (cdr link) (if targets "Ambiguous" "Missing") (car link))
-                      issues)))))))
-    (dolist (id articles)
-      (let* ((page (gethash id pages)) (date (plist-get page :updated)))
-        (unless (gethash id back) (push (list id 1 "Orphan" id) issues))
-        (when (and date (not (string-empty-p date)) (string< date before))
-          (push (list id 1 "Stale" date) issues))))
-    (harness-wiki--graph
-     :root root :pages pages :names names :back back :projects projects
-     :issues (nreverse issues) :changed (nreverse changed) :agenda (nreverse agenda)
-     :sources (nreverse sources) :articles (nreverse articles))))
-
 (defun harness-wiki--snapshots (root)
   "Collect unsaved local Wiki pages in ROOT for interactive use only."
   (let (pages)
@@ -151,7 +110,8 @@
     (let ((harness-wiki-root root))
       (harness-wiki-goto id line text))))
 
-(setf (alist-get 'wiki emacs-harness-task-sources) #'harness-wiki-task-visit)
+(unless (assq 'wiki emacs-harness-task-sources)
+  (setf (alist-get 'wiki emacs-harness-task-sources) #'harness-wiki-task-visit))
 
 (defun harness-wiki-task ()
   "Capture a local task from a page or agenda entry."
@@ -168,52 +128,70 @@
              (read-string "Local task: " (if (string-blank-p (or text "")) id text))
              (list 'wiki root id line text))))
 
-(defvar harness-wiki--headings (make-hash-table :test #'equal)
-  "Agenda configuration used for each completed index.")
+(defun harness-wiki--patch (root old delta headings)
+  "Apply the worker DELTA for ROOT to OLD under HEADINGS."
+  (pcase-let ((`(,rows ,deleted) delta))
+    (if (and old (not rows) (not deleted)
+             (equal (harness-wiki-graph-cutoff old)
+                    (format-time-string "%F" (time-subtract nil (* 86400 harness-wiki-stale-days)))))
+        old
+      (harness-wiki--build
+       root
+       (mapcar (lambda (row)
+                 (if (plist-get row :reuse)
+                     (plist-put (copy-sequence (gethash (plist-get row :id)
+                                                        (harness-wiki-graph-pages old)))
+                                :changed (plist-get row :changed))
+                   row))
+               rows)
+       old deleted headings))))
 
-(defun harness-wiki--reuse (pages rows)
-  "Merge unchanged PAGES with worker ROWS without changing the prior snapshot."
-  (mapcar (lambda (row)
-            (if (plist-get row :reuse)
-                (plist-put (copy-sequence (gethash (plist-get row :id) pages))
-                           :changed (plist-get row :changed))
-              row))
-          rows))
+(defun harness-wiki--indexed (root ticket old headings delta why)
+  "Publish DELTA or WHY for ROOT if TICKET still owns OLD and HEADINGS."
+  (when (eq ticket (gethash root harness-wiki--requests))
+    (remhash root harness-wiki--requests)
+    (let ((callbacks (harness-wiki-request-callbacks ticket)))
+      (if (harness-wiki-request-again ticket)
+          (harness-wiki--start-index root callbacks nil)
+        (let ((graph (unless why (harness-wiki--patch root old delta headings)))
+              (view (get-buffer (harness-wiki--name root))))
+          (when graph (puthash root graph harness-wiki--graphs))
+          (when view
+            (with-current-buffer view
+              (when (and graph (emacs-harness-table-visible-p "Links"))
+                (emacs-harness-table-update "Links"))
+              (unless harness-wiki--query
+                (setq harness-wiki--status why)
+                (harness-wiki--render))))
+          (dolist (fn (reverse callbacks))
+            (with-demoted-errors "Wiki: %S" (funcall fn graph why))))))))
 
-(defun harness-wiki-index (root &optional callback)
-  "Refresh ROOT in the background.  Call CALLBACK with the graph and failure."
-  (let ((pending (gethash root harness-wiki--requests)))
-    (if pending
-        (progn (when callback (push callback (cdr pending))) (setcar pending t))
-      (let* ((ticket (cons nil (and callback (list callback))))
-             (headings (copy-tree harness-wiki-agenda-headings))
-             (old (gethash root harness-wiki--graphs))
-             (pages (and old (equal headings (gethash root harness-wiki--headings))
-                         (harness-wiki-graph-pages old)))
-             (stamps (when pages
-                       (cl-loop for id being the hash-keys of pages using (hash-values page)
-                                when (plist-get page :stamp) collect (cons id (plist-get page :stamp))))))
-        (puthash root ticket harness-wiki--requests)
-        (emacs-harness-job
-         "harness-wiki-index" 'harness-wiki-index-job
-         (list 'index root headings nil (harness-wiki--snapshots root) stamps)
-         (lambda (rows why)
-           (when (eq ticket (gethash root harness-wiki--requests))
-             (remhash root harness-wiki--requests)
-             (let* ((graph (unless why (harness-wiki--build root (harness-wiki--reuse pages rows))))
-                    (view (get-buffer (harness-wiki--name root))))
-               (when graph (puthash root graph harness-wiki--graphs)
-                 (puthash root headings harness-wiki--headings))
-               (when (and view (not (car ticket)))
-                 (with-current-buffer view
-                   (when (and graph (emacs-harness-table-visible-p "Links"))
-                     (emacs-harness-table-update "Links"))
-                   (unless harness-wiki--query
-                     (setq harness-wiki--status why)
-                     (harness-wiki--render))))
-               (dolist (fn (reverse (cdr ticket)))
-                 (with-demoted-errors "Wiki: %S" (funcall fn graph why)))
-               (when (car ticket) (harness-wiki-index root))))))))))
+(defun harness-wiki-index (root &optional callback single)
+  "Update ROOT asynchronously and call CALLBACK with the graph and failure.
+SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
+  (if-let* ((pending (gethash root harness-wiki--requests)))
+      (progn
+        (when callback (push callback (harness-wiki-request-callbacks pending)))
+        (setf (harness-wiki-request-again pending) t))
+    (harness-wiki--start-index root (and callback (list callback)) single)))
+
+(defun harness-wiki--start-index (root callbacks single)
+  "Start a refresh of ROOT or SINGLE with waiting CALLBACKS."
+  (let* ((ticket (harness-wiki--request :callbacks callbacks))
+         (headings (copy-tree harness-wiki-agenda-headings))
+         (graph (gethash root harness-wiki--graphs))
+         (old (and graph (ignore-errors (equal headings (harness-wiki-graph-headings graph))) graph))
+         (id (and old single))
+         (stamps (when (and old (not id))
+                   (cl-loop for page being the hash-values of (harness-wiki-graph-pages old)
+                            collect (list (plist-get page :id) (plist-get page :stamp)
+                                          (plist-get page :changed))))))
+    (puthash root ticket harness-wiki--requests)
+    (setf (harness-wiki-request-cancel ticket)
+          (emacs-harness-job
+           "harness-wiki-index" 'harness-wiki-index-job
+           (list 'delta root headings nil (unless id (harness-wiki--snapshots root)) stamps id)
+           (apply-partially #'harness-wiki--indexed root ticket old headings)))))
 
 (defun harness-wiki--name (root)
   "Return a stable view name for ROOT."
@@ -537,11 +515,12 @@
 (defun harness-wiki--edges (id reverse)
   "Return unique resolved links of ID, or backlinks for REVERSE."
   (if reverse (gethash id (harness-wiki-graph-back (harness-wiki-current)))
-    (let ((page (harness-wiki-page id)) links)
-      (dolist (ref (append (mapcar #'car (plist-get page :links)) (plist-get page :sources)))
-        (let ((ids (harness-wiki-targets (string-remove-suffix "/" ref))))
-          (when (length= ids 1) (push (car ids) links))))
-      (delete-dups (nreverse links)))))
+    (let ((page (harness-wiki-page id)))
+      (if (plist-member page :edges) (plist-get page :edges)
+        ;; An index created before a live upgrade has no cached edges yet.
+        (let ((g (harness-wiki-current)))
+          (car (harness-wiki--resolve page (harness-wiki-graph-pages g)
+                                     (harness-wiki-graph-names g))))))))
 
 (defun harness-wiki--reference (from to &optional preview)
   "Visit or PREVIEW the first reference in FROM that resolves to TO."
@@ -614,7 +593,7 @@
       (add-hook 'pre-command-hook #'harness-wiki--abandon nil t)
       (message "Indexing wiki…")
       (if-let* ((ticket (gethash root harness-wiki--requests)))
-          (push ready (cdr ticket))
+          (push ready (harness-wiki-request-callbacks ticket))
         (harness-wiki-index root ready)))
     t))
 
@@ -859,6 +838,26 @@
      harness-wiki-follow harness-wiki-tag harness-wiki-agenda)
    ("Write" harness-wiki-task harness-wiki-capture harness-wiki-article harness-wiki-insert-link harness-wiki-toc)
    ("Discuss" harness-wiki-chat harness-wiki-discuss harness-wiki-ingest harness-wiki-review)))
+
+(defun harness-wiki-unload-function ()
+  "Detach local providers and invalidate pending index requests."
+  (let ((requests (hash-table-values harness-wiki--requests)))
+    (clrhash harness-wiki--requests)
+    (dolist (ticket requests)
+      (when-let* ((cancel (harness-wiki-request-cancel ticket))) (funcall cancel))))
+  (when (eq (alist-get 'wiki emacs-harness-task-sources) #'harness-wiki-task-visit)
+    (setf (alist-get 'wiki emacs-harness-task-sources nil t) nil))
+  (when (bound-and-true-p harness-wiki-global-mode) (harness-wiki-global-mode -1))
+  (dolist (buf (buffer-list))
+    (with-current-buffer buf
+      (when (bound-and-true-p harness-wiki-page-mode) (harness-wiki-page-mode -1))
+      (when (derived-mode-p 'harness-wiki-mode) (harness-wiki-cancel))))
+  nil)
+
+;; Pre-delta reloads may still have the old cons-shaped tickets.
+(maphash (lambda (root ticket)
+           (when (consp ticket) (remhash root harness-wiki--requests)))
+         harness-wiki--requests)
 
 (provide 'harness-wiki)
 ;;; harness-wiki.el ends here

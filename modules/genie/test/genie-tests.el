@@ -42,7 +42,7 @@
           (warning-suppress-log-types '((genie)))
           (genie--changed nil) (genie--created nil) (genie--verdict nil)
           (genie--pre nil) (genie--pre-untracked nil) (genie--repairs 0)
-          (genie--wish nil) (genie--journal nil) (genie--state 'idle))
+          (genie--wish nil) (emacs-harness-journal nil) (genie--state 'idle))
      (unwind-protect
          (progn
            (genie--git "init" "-q")
@@ -150,6 +150,8 @@ docs at https://example.com/docs." file))
                       (ensure-list (get-text-property (at "make") 'face))))
         (should (equal (get-text-property (at "```elisp") 'display) "elisp"))
         (should (string-match-p "│" (get-text-property (at "(+ 1 2)") 'line-prefix)))
+        (with-timeout (6 (ert-fail "Local file link did not resolve"))
+          (while (not (button-at (at "notes.md"))) (accept-process-output nil .01)))
         (should (equal (button-get (button-at (at "notes.md")) 'file) file))
         (should (= (button-get (button-at (at "notes.md")) 'line) 3))
         (should (equal (button-get (button-at (at "[[notes")) 'page) "notes"))
@@ -861,10 +863,10 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
   "Conjured code calling risky functions is screened; declining discards it."
   (should (equal (emacs-harness-live-mentions
                   "(defun f () (interactive) (shell-command \"ls\"))"
-                  genie-risky-functions)
+                  emacs-harness-risky-functions)
                  '(shell-command)))
   (should-not (emacs-harness-live-mentions "(defun f () (interactive) (upcase 1))"
-                               genie-risky-functions))
+                               emacs-harness-risky-functions))
   (let ((genie--spell 'sentinel) (genie--spells nil)
         (genie--pending-register nil))
     (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil))
@@ -906,7 +908,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
   "A full spell turn arms a working region command; a bad reply keeps it."
   (let ((genie--spell nil) (genie--spells nil)
         (genie--state 'idle) (genie--changed nil)
-        (genie--pending-register nil) (genie--journal nil))
+        (genie--pending-register nil) (emacs-harness-journal nil))
     (genie-tests--conjuring
       (genie--conjure "number the lines" "spell: number the lines")
       (should (assq 'spell genie--working))
@@ -939,7 +941,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
 (ert-deftest genie-spell-registers ()
   "Registers store spell entries; casting an empty register errors clearly."
   (let ((genie--registers nil) (genie--spells nil) (genie--spell nil)
-        (genie--journal nil) (genie--pending-register ?3)
+        (emacs-harness-journal nil) (genie--pending-register ?3)
         (genie--cantrip-target nil))
     (cl-letf (((symbol-function 'display-buffer) #'ignore))
       (genie--learn-spell
@@ -974,7 +976,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
 
 (ert-deftest genie-undo-cast-effect ()
   "A journaled cast is undone by `genie-undo' in the buffer it edited."
-  (let ((genie--journal nil) (genie--state 'idle))
+  (let ((emacs-harness-journal nil) (genie--state 'idle))
     (with-temp-buffer
       (buffer-enable-undo)
       (insert "hello\nworld\n")
@@ -982,16 +984,16 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
       (emacs-harness-live-call
        'test (lambda () (interactive) (upcase-region (point-min) (point-max))))
       (should (equal (buffer-string) "HELLO\nWORLD\n"))
-      (should (eq (caar genie--journal) 'cast))
+      (should (eq (caar emacs-harness-journal) 'cast))
       (genie-undo)
       (should (equal (buffer-string) "hello\nworld\n"))
-      (should-not genie--journal))))
+      (should-not emacs-harness-journal))))
 
 (ert-deftest genie-undo-cast-survives-truncated-history ()
   "GC dropping the pre-cast tail must not strand the journal entry.
 When nothing changed since the cast, its groups are the list head and
 are undone whole even though the recorded tail is gone."
-  (let ((genie--journal nil) (genie--state 'idle))
+  (let ((emacs-harness-journal nil) (genie--state 'idle))
     (with-temp-buffer
       (buffer-enable-undo)
       (insert "aged history\n")
@@ -1000,18 +1002,18 @@ are undone whole even though the recorded tail is gone."
        'test (lambda () (interactive) (upcase-region (point-min) (point-max))))
       (should (equal (buffer-string) "AGED HISTORY\n"))
       ;; emulate truncate_undo_list: cut the tail in place, head cons intact
-      (pcase-let ((`(cast ,_ ,pre ,_ ,_) (car genie--journal)))
+      (pcase-let ((`(cast ,_ ,pre ,_ ,_) (car emacs-harness-journal)))
         (let ((cons buffer-undo-list))
           (while (not (eq (cdr cons) pre)) (setq cons (cdr cons)))
           (setcdr cons nil)))
       (genie-undo)
       (should (equal (buffer-string) "aged history\n"))
-      (should-not genie--journal))))
+      (should-not emacs-harness-journal))))
 
 (ert-deftest genie-undo-cast-tolerates-rebuilt-history ()
   "A rebuilt undo list (buffer revert) drops the entry with a message.
 The effect is gone with the revert; undo must not error or strand it."
-  (let ((genie--journal nil) (genie--state 'idle))
+  (let ((emacs-harness-journal nil) (genie--state 'idle))
     (with-temp-buffer
       (buffer-enable-undo)
       (insert "x\n")
@@ -1020,7 +1022,7 @@ The effect is gone with the revert; undo must not error or strand it."
        'test (lambda () (interactive) (upcase-region (point-min) (point-max))))
       (setq buffer-undo-list '(nil))    ; what a revert leaves behind
       (genie-undo)                      ; no error, entry consumed
-      (should-not genie--journal))))
+      (should-not emacs-harness-journal))))
 
 (ert-deftest genie-undo-empty-journal-message ()
   "With an empty journal and a foreign HEAD, undo explains itself."
@@ -1033,16 +1035,16 @@ The effect is gone with the revert; undo must not error or strand it."
 
 (ert-deftest genie-journal-skips-effectless-casts ()
   "A cast that edits nothing leaves no journal entry."
-  (let ((genie--journal nil))
+  (let ((emacs-harness-journal nil))
     (with-temp-buffer
       (buffer-enable-undo)
       (emacs-harness-live-call 'noop (lambda () (interactive) 'noop))
-      (should-not genie--journal))))
+      (should-not emacs-harness-journal))))
 
 (ert-deftest genie-cantrip-pipeline ()
   "A cantrip turn executes immediately on the captured region and is undoable."
   (let ((genie--spell nil) (genie--spells nil)
-        (genie--state 'idle) (genie--changed nil) (genie--journal nil)
+        (genie--state 'idle) (genie--changed nil) (emacs-harness-journal nil)
         (genie--pending-register nil))
     (with-temp-buffer
       (buffer-enable-undo)
@@ -1063,7 +1065,7 @@ The effect is gone with the revert; undo must not error or strand it."
                  "```")))
       (should (equal (buffer-string) "ALPHA\nBETA\n"))
       (should (eq (genie--spell-name genie--spell) 'genie-spell/upcase-it))
-      (should (eq (caar genie--journal) 'cast))
+      (should (eq (caar emacs-harness-journal) 'cast))
       (should (eq genie--state 'idle))
       (genie-undo)
       (should (equal (buffer-string) "alpha\nbeta\n")))))
@@ -1281,7 +1283,7 @@ The effect is gone with the revert; undo must not error or strand it."
 
 (ert-deftest genie-tools-eval-acts-where-the-wish-was-made ()
   "Code runs in the buffer asked from, on its region, and undo takes it back."
-  (let ((genie--journal nil) (genie--state 'idle) (genie-confirm nil))
+  (let ((emacs-harness-journal nil) (genie--state 'idle) (genie-confirm nil))
     (with-temp-buffer
       (buffer-enable-undo)
       (insert "hello world")
@@ -1298,7 +1300,7 @@ The effect is gone with the revert; undo must not error or strand it."
 (buffer-substring (region-beginning) (region-end))"))))
           (should (equal (with-current-buffer target (buffer-string))
                          "HELLO world"))))
-      (should (eq (caar genie--journal) 'cast))
+      (should (eq (caar emacs-harness-journal) 'cast))
       (genie-undo)
       (should (equal (buffer-string) "hello world")))))
 
@@ -1374,7 +1376,7 @@ The effect is gone with the revert; undo must not error or strand it."
 
 (ert-deftest genie-a-spell-cast-a-third-time-offers-to-stay ()
   "Repetition is the sign a one-off wants to be kept."
-  (let ((genie--journal nil) (genie--casts (make-hash-table :test #'eq))
+  (let ((emacs-harness-journal nil) (genie--casts (make-hash-table :test #'eq))
         (entry (list 'genie-spell/thrice (lambda () (interactive) nil) ""))
         said)
     (cl-letf (((symbol-function 'message)
@@ -1611,7 +1613,7 @@ The effect is gone with the revert; undo must not error or strand it."
   "The window opened to show a change closes without selecting another."
   (require 'emacs-harness-follow)
   (let ((file (make-temp-file "emacs-harness-follow" nil ".txt" "one\ntwo\n"))
-        (genie-follow-seconds 60))
+        (emacs-harness-follow-seconds 60))
     (unwind-protect
         (save-window-excursion
           (delete-other-windows)
@@ -1654,7 +1656,7 @@ The effect is gone with the revert; undo must not error or strand it."
   "The edited file appears in another window, at the change, with it lit."
   (require 'emacs-harness-follow)
   (let ((file (make-temp-file "emacs-harness-follow" nil ".txt" "one\ntwo\nthree\n"))
-        (genie-follow-seconds 60))
+        (emacs-harness-follow-seconds 60))
     (unwind-protect
         (save-window-excursion
           (delete-other-windows)
@@ -1849,7 +1851,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
   (let* ((outer (make-temp-file "genie-tests-outer" t))
          (genie-config-root (expand-file-name "emacs/" outer))
          (genie-wish-directory (expand-file-name "wishes" genie-config-root))
-         (genie-wish--all nil) (genie-wish--on nil) (genie--journal nil)
+         (genie-wish--all nil) (genie-wish--on nil) (emacs-harness-journal nil)
          (genie--changed nil) (genie--created nil) (genie--pre nil)
          (genie--pre-untracked nil) (genie--state 'idle) (genie--working nil)
          (warning-suppress-log-types '((genie)))
@@ -1930,7 +1932,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 
 (ert-deftest genie-tools-leave-the-persons-point-where-it-is ()
   "Code acts where the wish was made; the cursor does not jump under their hands."
-  (let ((genie--journal nil) (genie-confirm nil))
+  (let ((emacs-harness-journal nil) (genie-confirm nil))
     (with-temp-buffer
       (insert "hello world")
       (goto-char 3)
@@ -1944,7 +1946,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 
 (ert-deftest genie-a-cantrip-is-cast-from-the-event-loop ()
   "What was conjured is not evaluated in the filter that delivered it."
-  (let ((genie--spell nil) (genie--spells nil) (genie--journal nil)
+  (let ((genie--spell nil) (genie--spells nil) (emacs-harness-journal nil)
         (genie--working nil) (genie--pending-register nil)
         (emacs-harness-live--waiting nil) (emacs-harness-live--timer nil)
         (genie-tests--put-off t) waiting)
@@ -2116,7 +2118,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 
 (ert-deftest genie-tools-eval-may-move-a-cursor-that-is-still-there ()
   "\"Go to the end\" is a fair wish — for someone who has not moved on."
-  (let ((genie--journal nil) (genie-confirm nil))
+  (let ((emacs-harness-journal nil) (genie-confirm nil))
     (with-temp-buffer
       (insert "hello world")
       (goto-char 3)
@@ -2180,7 +2182,38 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
       (let ((genie-wish--all nil))
         (should-error (genie-lamp--wish) :type 'user-error)))))
 
-(provide 'genie-tests)
+(ert-deftest genie-async-scan-keeps-live-definition-checks ()
+  (genie-tests--with-repo
+    (let ((genie-async-history t) (genie-validate 'parens)
+          (genie--changed '("wishes/example.el")) verdict)
+      (genie-tests--write "wishes/example.el" "(defun genie-tests-owned () 42)\n")
+      (cl-letf (((symbol-function 'genie-tests-owned) (lambda () 'original))
+                ((symbol-function 'genie-validate-heavy)
+                 (lambda (_) (ert-fail "File scan on editor thread")))
+                ((symbol-function 'genie--judged) (lambda (value) (setq verdict value))))
+        (genie--validate)
+        (should-not verdict)
+        (with-timeout (6 (ert-fail "Scan timeout"))
+          (while (not verdict) (accept-process-output nil .01)))
+        (should-not (car verdict))
+        (should (string-match-p "already a function" (cdr verdict)))))))
+
+(ert-deftest genie-review-retry-never-runs-git-in-editor ()
+  (genie-tests--with-repo
+    (genie-tests--write "a.el" "old")
+    (genie--git "add" "-A")
+    (genie--git "commit" "-qm" "base")
+    (genie--snapshot)
+    (genie-tests--write "a.el" "new")
+    (let ((genie-async-history t) (genie--state 'reviewing) shown)
+      (cl-letf (((symbol-function 'genie--git-status)
+                 (lambda (&rest _) (ert-fail "Git ran in the editor")))
+                ((symbol-function 'genie--show-diff) (lambda (&rest _) (setq shown t))))
+        (genie-diff)
+        (should-not shown)
+        (genie-tests--settle-history)
+        (should shown)
+        (should (equal genie--changed '("a.el")))))))
 (ert-deftest genie-keyboard-review-real-hunks ()
   "Review a real two-hunk change without the completion stealing focus."
   (genie-tests--with-repo
@@ -2245,14 +2278,14 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
       (should-error (genie-apply) :type 'user-error)
       (genie-tests--settle-history)
       (should-not genie--history-error)
-      (should (eq (caar genie--journal) 'wish))
+      (should (eq (caar emacs-harness-journal) 'wish))
       (should (equal "after" (genie--git "show" "HEAD:A.md")))
       (genie-tests--write "B.md" "mine\n")
       (genie--git "add" "B.md")
       (genie-undo)
       (genie-tests--settle-history)
       (should-not genie--history-error)
-      (should-not genie--journal)
+      (should-not emacs-harness-journal)
       (should (equal "base" (genie--git "log" "-1" "--format=%s")))
       (should (equal "before\n" (genie-tests--read "A.md")))
       (should (equal "mine" (genie--git "show" ":B.md")))
@@ -2325,4 +2358,5 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
           (should (equal (emacs-harness-chat-input-text) "Preserve me"))
           (should (eq genie--state 'idle)))))))
 
+(provide 'genie-tests)
 ;;; genie-tests.el ends here

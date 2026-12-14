@@ -23,9 +23,9 @@
 (defun emacs-ade-history-record (state text author)
   "Archive a managed chat's published TEXT by AUTHOR in STATE."
   (when (and emacs-ade-state-file emacs-ade-save-history emacs-ade--id
-             (assoc emacs-ade--id emacs-ade--catalog)
+             (assoc emacs-ade--id (emacs-ade--field :chats))
              (or (eq emacs-ade-save-history t)
-                 (cl-some (lambda (group) (member emacs-ade--id (cdr group))) emacs-ade--groups))
+                 (cl-some (lambda (group) (member emacs-ade--id (cdr group))) (emacs-ade--field :groups)))
              (derived-mode-p 'emacs-harness-chat-mode)
              (or (and (eq state 'working) (equal author "You"))
                  (and (memq state '(done failed stopped)) (equal author "Agent"))))
@@ -67,7 +67,7 @@
                               (concat (if ids "group" "all")
                                       (unless emacs-ade-save-history " · recording off")) (1+ (length emacs-ade-history--pages))
                               (length (car page)) query))))
-       (tabulated-list-print t)))))
+       (emacs-harness-ui-print-rows)))))
 
 (defun emacs-ade-history-search (query)
   "Search recorded message text for QUERY, or clear with an empty query."
@@ -104,15 +104,15 @@
 (defun emacs-ade-history-group (name)
   "Filter the archive by the current membership of group NAME."
   (interactive (list (emacs-ade--choose-group)))
-  (let ((members (cdr (assoc name emacs-ade--groups))))
+  (let ((members (cdr (assoc name (emacs-ade--field :groups)))))
     (unless members (user-error "Group has no members"))
     (setq emacs-ade-history--sources members emacs-ade-history--pages nil)
     (emacs-ade-history-refresh)))
 
 (defvar emacs-ade-history-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
-    (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
+    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
+
     (dolist (pair '(("RET" . emacs-ade-history-open) ("/" . emacs-ade-history-search)
                     ("G" . emacs-ade-history-group) ("a" . emacs-ade-history)
                     ("[" . emacs-ade-history-newer) ("]" . emacs-ade-history-older)))
@@ -120,12 +120,11 @@
     map)
   "Keys for offline messages.")
 
-(define-derived-mode emacs-ade-history-mode tabulated-list-mode "History"
+(define-derived-mode emacs-ade-history-mode emacs-harness-ui-rows-mode "History"
   "Search retained messages in reverse chronological order."
   (setq tabulated-list-format [("Time" 17 nil) ("Chat" 18 nil) ("From" 7 nil) ("Text" 0 nil)]
         revert-buffer-function #'emacs-ade-history-refresh)
-  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
-              emacs-harness-ui-actions
+  (setq-local emacs-harness-ui-actions
               (lambda ()
                 (append (when (tabulated-list-get-id) '(("Open" . emacs-ade-history-open)))
                         (when emacs-ade-history--next '(("Older" . emacs-ade-history-older)))

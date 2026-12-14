@@ -33,14 +33,6 @@
   "Changes to the running editor and its configuration."
   :group 'tools)
 
-(defvaralias 'genie-risky-functions 'emacs-harness-risky-functions)
-(defvaralias 'genie-follow-seconds 'emacs-harness-follow-seconds)
-(defvaralias 'genie--journal 'emacs-harness-journal)
-(defvaralias 'genie-chat-show-thoughts 'emacs-harness-chat-show-thoughts)
-(defvaralias 'genie-chat-wiki-roots 'emacs-harness-chat-wiki-roots)
-(defvaralias 'genie-elmee-program 'emacs-harness-elmee-program)
-(defvaralias 'genie-elmee-args 'emacs-harness-elmee-args)
-
 (eval-and-compile
   ;; Find the runtime in the same checkout.
   (unless (locate-library "emacs-harness")
@@ -58,7 +50,7 @@
 
   `wish'        review the diff before a change to the config is committed
   `risky-code'  approve conjured code that calls a risky function
-                \(see `genie-risky-functions')
+                \(see `emacs-harness-risky-functions')
   `undo'        approve deleting a wish's commit from history
 
 Drop `wish' for the frictionless flow the README recommends: a wish is
@@ -78,8 +70,9 @@ anything."
   "Return non-nil when `genie-confirm' lists WHAT as needing approval."
   (memq what genie-confirm))
 
-(setq emacs-harness-confirm-risky-function
-      (lambda () (genie--confirm-p 'risky-code)))
+(defun genie--confirm-code ()
+  "Return the approval setting for a Genie request."
+  (genie--confirm-p 'risky-code))
 
 (provide 'genie-live)
 ;;; genie-live.el ends here

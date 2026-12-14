@@ -12,6 +12,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'button)
+(require 'tabulated-list)
 (require 'subr-x)
 
 (defun emacs-harness-ui-capabilities (&optional window)
@@ -167,34 +168,50 @@ hints.  Return the actual window or nil."
        (side . ,(if wide side 'bottom))
        ,(if wide (cons 'window-width width) (cons 'window-height height))))))
 
-(defvar-local emacs-harness-ui--pending nil "Pending presentation timer.")
+(defvar-local emacs-harness-ui--pending nil "Presentation timer or temporary resume hook.")
 (defvar-local emacs-harness-ui--render nil "Latest presentation function.")
 
 (defun emacs-harness-ui-cancel-refresh ()
   "Cancel the pending presentation callback in the current buffer."
-  (when emacs-harness-ui--pending (cancel-timer emacs-harness-ui--pending))
+  (when emacs-harness-ui--pending
+    (if (timerp emacs-harness-ui--pending) (cancel-timer emacs-harness-ui--pending)
+      (remove-hook 'post-command-hook emacs-harness-ui--pending)))
   (setq emacs-harness-ui--pending nil emacs-harness-ui--render nil))
 
-(defun emacs-harness-ui-request-refresh (render &optional delay)
+(defun emacs-harness-ui-request-refresh (render &optional delay visible)
   "Run the latest RENDER once in this buffer after DELAY seconds.
-Use one presentation queue per view.  A burst does not delay the
-original deadline.  Update application state before calling this."
+A burst keeps its original deadline.  VISIBLE skips hidden views and
+defers drawing during selection, incremental search or minibuffer input."
   (setq emacs-harness-ui--render render)
   (unless emacs-harness-ui--pending
     (add-hook 'kill-buffer-hook #'emacs-harness-ui-cancel-refresh nil t)
     (add-hook 'change-major-mode-hook #'emacs-harness-ui-cancel-refresh nil t)
     (let ((buf (current-buffer)) ticket)
-      (setq ticket
-            (run-at-time
-             (or delay 0.05) nil
-             (lambda ()
-               (when (buffer-live-p buf)
-                 (with-current-buffer buf
-                   (when (eq ticket emacs-harness-ui--pending)
-                     (let ((fn emacs-harness-ui--render))
-                       (setq emacs-harness-ui--pending nil emacs-harness-ui--render nil)
-                       (funcall fn))))))))
-      (setq emacs-harness-ui--pending ticket))))
+      (cl-labels
+          ((resume ()
+             (when (buffer-live-p buf)
+               (with-current-buffer buf
+                 (when (eq ticket emacs-harness-ui--pending)
+                   (cond
+                    ((and visible (not (get-buffer-window buf t)))
+                     (emacs-harness-ui-cancel-refresh))
+                    ((and visible (or (use-region-p) (bound-and-true-p isearch-mode)
+                                      (active-minibuffer-window)))
+                     (when (timerp ticket)
+                       (setq ticket #'resume emacs-harness-ui--pending ticket)
+                       (add-hook 'post-command-hook ticket)))
+                    (t (let ((fn emacs-harness-ui--render))
+                         (emacs-harness-ui-cancel-refresh)
+                         (funcall fn)))))))))
+        (setq ticket (run-at-time (or delay 0.05) nil #'resume)
+              emacs-harness-ui--pending ticket)))))
+
+(defun emacs-harness-ui-refresh-view (view render &optional mode)
+  "Coalesce RENDER in visible VIEW while it still belongs to MODE."
+  (when (and (buffer-live-p view) (get-buffer-window view t))
+    (with-current-buffer view
+      (when (or (not mode) (derived-mode-p mode))
+        (emacs-harness-ui-request-refresh render 0.1 t)))))
 
 ;;;; Ownership of asynchronous reads and presentation windows
 
@@ -570,8 +587,6 @@ LABELS is an alist keyed by command symbols.  No global keys are installed."
                       (emacs-harness-ui-prefix-menu map title labels sections))))
   map)
 
-(declare-function tabulated-list-get-id "tabulated-list" (&optional pos))
-
 (defun emacs-harness-ui-page (rows page size)
   "Return (VISIBLE PAGE COUNT) for ROWS, clamping PAGE to a valid SIZE slice."
   (let* ((count (max 1 (ceiling (length rows) size)))
@@ -600,6 +615,25 @@ NEXT and PREVIOUS move by logical items.  Never use this on a text field."
   (dolist (key '("p" "C-p" "<up>")) (define-key map (kbd key) previous))
   (dolist (key '("?" "C-c ?")) (define-key map (kbd key) #'emacs-harness-ui-choose))
   map)
+
+(define-derived-mode emacs-harness-ui-rows-mode tabulated-list-mode "Rows"
+  "Navigate selectable entries and offer actions for the current identity."
+  (setq-local emacs-harness-ui-target #'tabulated-list-get-id)
+  (hl-line-mode 1))
+
+(emacs-harness-ui-list-keys emacs-harness-ui-rows-mode-map
+                            #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
+
+(defun emacs-harness-ui-print-rows ()
+  "Keep the selected identity or its nearest surviving row."
+  (let ((id (tabulated-list-get-id)) (line (line-number-at-pos)))
+    (tabulated-list-print t)
+    (when (and tabulated-list-entries
+               (or (not (tabulated-list-get-id))
+                   (and id (not (equal id (tabulated-list-get-id))))))
+      (goto-char (point-min))
+      (forward-line (1- (min line (length tabulated-list-entries))))
+      (unless (tabulated-list-get-id) (emacs-harness-ui-previous-row)))))
 
 ;;;; Cooperative search over live buffer ranges
 

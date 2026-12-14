@@ -7,24 +7,25 @@
 ;;; Code:
 
 (require 'emacs-ade-tasks)
+(declare-function emacs-ade-restore-workspace "emacs-ade" ())
 (declare-function emacs-ade-refresh "emacs-ade" ())
 
 (defvar emacs-ade-spaces--owner nil "Persistent workspace table owner.")
 
 (defun emacs-ade-spaces--rows ()
   "Describe all saved workspaces."
-  (cons (list :all (vector (if emacs-ade--space "" "*") "All"
-                           (number-to-string (length emacs-ade--catalog))
-                           (number-to-string (length emacs-ade--tasks)) "All saved chats"))
-        (cl-loop for (name . ids) in emacs-ade--spaces
-                 collect (list name (vector (if (equal name emacs-ade--space) "*" "")
+  (cons (list :all (vector (if (emacs-ade--field :space) "" "*") "All"
+                           (number-to-string (length (emacs-ade--field :chats)))
+                           (number-to-string (length (emacs-ade--field :tasks))) "All saved chats"))
+        (cl-loop for (name . ids) in (emacs-ade--field :spaces)
+                 collect (list name (vector (if (equal name (emacs-ade--field :space)) "*" "")
                                             name (number-to-string (length ids))
                                             (number-to-string
-                                             (cl-count name emacs-ade--tasks :test #'equal
+                                             (cl-count name (emacs-ade--field :tasks) :test #'equal
                                                        :key (lambda (task) (plist-get task :space))))
                                             (mapconcat
                                              (lambda (id)
-                                               (let ((entry (cdr (assoc id emacs-ade--catalog))))
+                                               (let ((entry (cdr (assoc id (emacs-ade--field :chats)))))
                                                  (or (plist-get entry :alias)
                                                      (plist-get entry :name) "Missing")))
                                              ids ", "))))))
@@ -32,14 +33,14 @@
 (defun emacs-ade-spaces--name (name)
   "Check a new workspace NAME."
   (when (or (string-blank-p name) (string-match-p "[\n\r\t]" name)
-            (equal name "All") (assoc name emacs-ade--spaces))
+            (equal name "All") (assoc name (emacs-ade--field :spaces)))
     (user-error "Choose a unique workspace name")))
 
 (defun emacs-ade-spaces--entry (name)
   "Resolve an editable workspace NAME."
   (emacs-ade--ready)
   (when emacs-ade--restoring (user-error "Wait for restore to finish"))
-  (or (assoc name emacs-ade--spaces) (user-error "Select a named workspace")))
+  (or (assoc name (emacs-ade--field :spaces)) (user-error "Select a named workspace")))
 
 (defun emacs-ade-spaces--changed ()
   "Refresh workspace views without starting agents."
@@ -56,9 +57,9 @@
   (emacs-ade--ready)
   (when emacs-ade--restoring (user-error "Wait for restore to finish"))
   (unless (eq name :all) (emacs-ade-spaces--entry name))
-  (setq emacs-ade--space (unless (eq name :all) name))
+  (setf (emacs-ade--field :space) (unless (eq name :all) name))
   (emacs-ade-spaces--changed)
-  (message "Workspace: %s" (or emacs-ade--space "All")))
+  (message "Workspace: %s" (or (emacs-ade--field :space) "All")))
 
 (defun emacs-ade-spaces-create (name)
   "Create NAME from marked chats, or start empty."
@@ -73,7 +74,7 @@
                       marks)
       (user-error "Mark only managed ADE chats"))
     (push (cons name (mapcar (lambda (buf) (buffer-local-value 'emacs-ade--id buf)) marks))
-          emacs-ade--spaces))
+          (emacs-ade--field :spaces)))
   (emacs-ade-spaces-switch name))
 
 (defun emacs-ade-spaces-member (name)
@@ -89,12 +90,12 @@
   "Rename NAME and retain its tasks."
   (let ((entry (emacs-ade-spaces--entry name)) (new (read-string "Rename to: " name)))
     (emacs-ade-spaces--name new)
-    (when-let* ((layout (assoc name emacs-ade--layouts)))
+    (when-let* ((layout (assoc name (emacs-ade--field :layouts))))
       (setcar layout new)
       (setcdr layout (plist-put (cdr layout) :space new)))
     (setcar entry new)
-    (when (equal name emacs-ade--space) (setq emacs-ade--space new))
-    (dolist (task emacs-ade--tasks)
+    (when (equal name (emacs-ade--field :space)) (setf (emacs-ade--field :space) new))
+    (dolist (task (emacs-ade--field :tasks))
       (when (equal name (plist-get task :space)) (plist-put task :space new)))
     (emacs-ade-spaces--changed)))
 
@@ -102,10 +103,10 @@
   "Remove NAME while retaining all tasks and conversations."
   (let ((entry (emacs-ade-spaces--entry name)))
     (when (yes-or-no-p (format "Remove workspace %s and keep its chats and tasks in All? " name))
-      (setq emacs-ade--layouts (assoc-delete-all name emacs-ade--layouts)
-            emacs-ade--spaces (delq entry emacs-ade--spaces))
-      (when (equal name emacs-ade--space) (setq emacs-ade--space nil))
-      (dolist (task emacs-ade--tasks)
+      (setf (emacs-ade--field :layouts) (assoc-delete-all name (emacs-ade--field :layouts))
+            (emacs-ade--field :spaces) (delq entry (emacs-ade--field :spaces)))
+      (when (equal name (emacs-ade--field :space)) (setf (emacs-ade--field :space) nil))
+      (dolist (task (emacs-ade--field :tasks))
         (when (equal name (plist-get task :space)) (plist-put task :space nil)))
       (emacs-ade-spaces--changed))))
 

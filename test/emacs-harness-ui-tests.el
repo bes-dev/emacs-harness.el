@@ -148,5 +148,30 @@
             (should emacs-harness-ui--pending))
         (emacs-harness-ui-cancel-refresh)))))
 
+(ert-deftest harness-visible-refresh-waits-for-search-and-is-revocable ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let ((isearch-mode t) rendered)
+        (emacs-harness-ui-request-refresh (lambda () (push 'first rendered)) 0 t)
+        (sleep-for .02)
+        (let ((resume emacs-harness-ui--pending))
+          (should (functionp resume))
+          (should (memq resume (default-value 'post-command-hook)))
+          (emacs-harness-ui-refresh-view (current-buffer) (lambda () (push 'latest rendered)))
+          (should-not rendered)
+          (setq isearch-mode nil)
+          (funcall resume)
+          (should (equal '(latest) rendered))
+          (should-not (memq resume (default-value 'post-command-hook)))
+          (funcall resume)
+          (should (equal '(latest) rendered)))
+        (setq isearch-mode t)
+        (emacs-harness-ui-request-refresh #'ignore 0 t)
+        (sleep-for .02)
+        (let ((resume emacs-harness-ui--pending))
+          (fundamental-mode)
+          (should-not (memq resume (default-value 'post-command-hook))))))))
+
 (provide 'emacs-harness-ui-tests)
 ;;; emacs-harness-ui-tests.el ends here

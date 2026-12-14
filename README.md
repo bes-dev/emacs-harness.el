@@ -377,7 +377,10 @@ data flow, compatibility and the reproducible function inventory.
 | emacs-harness-ui.el | Display capabilities, adaptive panels, input and status |
 | emacs-harness-tools.el | Tool constructor and editor tools |
 | emacs-harness-live.el / emacs-harness-follow.el | Deferred actions, screening, journal and visible changes |
-| emacs-harness-chat.el / emacs-harness-markdown.el / emacs-harness-sessions.el | Interactive chat, streaming display and session management |
+| emacs-harness-chat.el / emacs-harness-sessions.el | User commands, keymaps and saved conversation selection |
+| emacs-harness-chat-session.el | Session identity, turn delivery, recovery and cancellation |
+| emacs-harness-transcript.el / emacs-harness-markdown.el | Streaming output, protected history and formatting |
+| emacs-harness-chat-state.el | Buffer-local state, draft and attachment operations |
 
 The ACP layer uses stdio. Editor tools require the agent to advertise
 `mcpCapabilities.acp`. The client answers `mcp/message` requests for
@@ -388,7 +391,7 @@ a network listener or implement every possible MCP method.
 | Command | Scope |
 |---|---|
 | `make all` | Runtime and UI compilation, checkdoc and tests without application dependencies |
-| `make modules smoke` | All four applications and independent loading in fresh processes (Emacs 30.1+) |
+| `make modules smoke` | All four applications, dependency boundaries and repeated unload/reload (Emacs 30.1+) |
 | `make MODULES="ade genie" modules smoke` | Compatible modules on Emacs 28 and 29 |
 | `make workspace` | All tests plus real elmee with a local provider, including a three-process recovery check |
 | `make lint` | Genie package checks, fetching package-lint in a temporary directory |

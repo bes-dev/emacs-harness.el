@@ -128,6 +128,22 @@
   (genie--abandon))
 
 (add-hook 'kill-emacs-hook #'genie--cleanup)
+;; Drop the former single observer when upgrading an existing Emacs.
+(when (eq emacs-harness-chat-activity-function #'genie--doing)
+  (setq emacs-harness-chat-activity-function #'ignore))
+(add-function :after emacs-harness-chat-activity-function #'genie--doing)
+
+(defun genie-unload-function ()
+  "Detach Genie without deleting chat drafts or reverting pending work."
+  (remove-function emacs-harness-chat-activity-function #'genie--doing)
+  (remove-hook 'kill-emacs-hook #'genie--cleanup)
+  (when genie--spinner-timer (cancel-timer genie--spinner-timer))
+  (setq genie--spinner-timer nil genie--working nil)
+  (when (listp global-mode-string)
+    (setq global-mode-string (remove genie--indicator global-mode-string)))
+  (when genie-trail-mode (genie-trail-mode -1))
+  (when genie--spell-agent (emacs-harness-shutdown genie--spell-agent))
+  nil)
 
 (defconst genie--in-the-open
   "I am watching this Emacs, and will go on from where you stop. Read and \
@@ -320,6 +336,7 @@ kept in its `wishes' directory, git is told what Emacs writes for itself
 there, and the first wish puts genie on \\`C-c g'.  Safe to run again:
 it only adds what is missing."
   (interactive)
+  (genie--require-idle)
   (let* ((root (genie--root))
          (home (file-equal-p root user-emacs-directory))
          (init (or (genie--init-file)
@@ -328,7 +345,7 @@ it only adds what is missing."
 `genie-config-root' to the directory your init file is in"
                                (abbreviate-file-name root))))
          (ignore (expand-file-name ".gitignore" root))
-         keys done touched)
+         keys done)
     ;; An init file elsewhere means Emacs would never read the one written
     ;; here: better said now than found out at the next start.
     (when (and user-init-file (not (genie--init-file))
@@ -342,10 +359,15 @@ it there as init.el, or set `genie-config-root' to where it is"
       (setq genie-wish-directory (expand-file-name "wishes" root)))
     (setq keys (expand-file-name "genie-keys.el" genie-wish-directory))
     (make-directory genie-wish-directory t)
-    ;; A directory of a larger repository is already kept by git.
-    (unless (genie--git-p "rev-parse" "--is-inside-work-tree")
-      (genie--git "init" "-q")
-      (push "a git repository" done))
+    (genie--history
+     'init nil
+     (lambda (created)
+       (when created (push "a git repository" done))
+       (genie--finish-setup init home keys ignore done)))))
+
+(defun genie--finish-setup (init home keys ignore done)
+  "Finish setup for INIT, HOME, KEYS and IGNORE, extending DONE."
+  (let (touched)
     (unless (file-exists-p ignore)
       (write-region genie--gitignore nil ignore nil 'silent)
       (push ignore touched)
@@ -381,10 +403,10 @@ be taken back.\n"
              (if done
                  (format "ready: %s" (string-join (nreverse done) ", "))
                "already set up")
-             (if (executable-find genie-elmee-program)
+             (if (executable-find emacs-harness-elmee-program)
                  " — C-c g g makes a wish"
                (format " — but `%s' is not on the path: install elmee, or set \
-`genie-elmee-program'" genie-elmee-program)))))
+`emacs-harness-elmee-program'" emacs-harness-elmee-program)))))
 
 (provide 'genie)
 ;;; genie.el ends here

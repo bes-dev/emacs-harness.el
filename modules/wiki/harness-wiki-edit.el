@@ -88,7 +88,7 @@
 
 (defun harness-wiki--saved ()
   "Request a fresh graph for the saved file."
-  (harness-wiki-index (harness-wiki-root)))
+  (harness-wiki-index (harness-wiki-root) nil (harness-wiki-id)))
 
 (defun harness-wiki--date ()
   "Refresh an existing updated date inside front matter."

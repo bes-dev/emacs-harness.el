@@ -10,8 +10,7 @@
   "Run BODY with independent chats A and B in disposable windows."
   (declare (indent 0))
   `(save-window-excursion
-     (let ((emacs-ade-state-file nil) (emacs-ade--space nil) (emacs-ade--spaces nil)
-           (emacs-ade--catalog nil) (emacs-ade--tasks nil) (emacs-ade--groups nil)
+     (let ((emacs-ade-state-file nil) (emacs-ade--workspace (list :version 1))
            (emacs-ade--buffers nil)
            (emacs-ade--feed nil)
            (emacs-ade--name " *workspace test*")
@@ -171,7 +170,7 @@
     (let* ((tmp (make-temp-file "ade-state" t))
            (emacs-ade-state-file (expand-file-name "workspace.eld" tmp))
            (emacs-ade--loaded emacs-ade-state-file)
-           (emacs-ade--trees nil) (emacs-ade--active-group nil)
+           (emacs-ade--workspace nil)
            (emacs-ade--marks (list a b)) sent)
       (unwind-protect
           (progn
@@ -188,14 +187,14 @@
             (emacs-harness-store-flush)
             (should-not (with-temp-buffer (insert-file-contents emacs-ade-state-file)
                                           (search-forward "SENSITIVE-DRAFT" nil t)))
-            (setq emacs-ade--catalog nil emacs-ade--groups nil emacs-ade--loaded nil)
+            (setf (emacs-ade--field :chats) nil (emacs-ade--field :groups) nil emacs-ade--loaded nil)
             (emacs-ade--load)
             (with-timeout (5 (ert-fail "No restore"))
               (while (consp emacs-ade--loaded) (accept-process-output nil .01)))
-            (should (= 2 (length (cdr (assoc "Pair" emacs-ade--groups)))))
+            (should (= 2 (length (cdr (assoc "Pair" (emacs-ade--field :groups))))))
             (should (equal '("alpha" "bravo")
                            (sort (mapcar (lambda (item) (plist-get (cdr item) :session))
-                                         emacs-ade--catalog)
+                                         (emacs-ade--field :chats))
                                  #'string-lessp)))
             (emacs-ade-compose)
             (insert "Check both")
@@ -229,7 +228,7 @@
     (should (assoc "Confirm and send to group" (emacs-harness-ui-available))))
   (with-temp-buffer
     (emacs-ade-worktrees-mode)
-    (let ((emacs-ade--trees '(("/managed" . "feature"))))
+    (let ((emacs-ade--workspace '(:trees (("/managed" . "feature")))))
       (emacs-ade-worktrees--display '(("/external" "main" nil) ("/managed" "feature" nil)))
       (goto-char (point-min))
       (should-not (assoc "Remove clean worktree" (emacs-harness-ui-available)))
@@ -239,7 +238,7 @@
 
 (ert-deftest ade-keys-project-management ()
   (ade-keys-with-chats
-    (let ((emacs-ade--preferences nil))
+    (let ((emacs-ade--workspace nil))
       (dolist (buf (list a b))
         (with-current-buffer buf
           (emacs-ade--manage buf)
@@ -527,8 +526,7 @@
 
 (ert-deftest ade-inline-visit-and-restore-keep-draft-position ()
   (ade-keys-with-chats
-    (let ((emacs-ade--layouts nil) (emacs-ade--space nil)
-          (emacs-ade--snapshot '(:focus "alpha" :docked t))
+    (let ((emacs-ade--workspace '(:snapshot (:focus "alpha" :docked t)))
           (emacs-ade-save-drafts nil))
       (setq emacs-ade--buffers (list a b) emacs-ade--id "alpha")
       (emacs-harness-chat--on-user "Earlier")
@@ -583,12 +581,12 @@
         (emacs-ade-spaces-delete "New"))
       (emacs-ade-spaces-switch :all)
       (should (equal (emacs-ade--visible) (list a b)))
-      (should (eq task (car emacs-ade--tasks)))
+      (should (eq task (car (emacs-ade--field :tasks))))
       (should-not (plist-get task :space)))))
 
 (ert-deftest ade-local-task-through-review ()
   (ade-keys-with-chats
-    (setq emacs-ade--catalog '(("alpha-id" :name "Alpha" :session "session"))
+    (setf (emacs-ade--field :chats) '(("alpha-id" :name "Alpha" :session "session"))
           emacs-ade--buffers (list a b))
     (with-current-buffer a (setq emacs-ade--id "alpha-id"))
     (should-not (emacs-ade--live nil))
@@ -649,21 +647,20 @@
     (with-current-buffer a
       (let ((emacs-ade-state-file "/tmp/unused")
             (emacs-ade-save-history nil) events)
-        (setq emacs-ade--id "alpha" emacs-ade--catalog '(("alpha")))
+        (setf emacs-ade--id "alpha" (emacs-ade--field :chats) '(("alpha")))
         (cl-letf (((symbol-function 'emacs-harness-archive-record)
                    (lambda (_ event) (push event events))))
           (emacs-ade-history-record 'working "off" "You")
           (setq emacs-ade-save-history 'groups)
           (emacs-ade-history-record 'working "ungrouped" "You")
-          (setq emacs-ade--groups '(("Pair" "alpha")))
+          (setf (emacs-ade--field :groups) '(("Pair" "alpha")))
           (emacs-ade-history-record 'ready "replay" "History")
           (emacs-ade-history-record 'done "answer" "Agent")
           (should (equal '("answer") (mapcar (lambda (item) (plist-get item :text)) events))))))))
 
 (ert-deftest ade-independent-layouts-and-comparison ()
   (ade-keys-with-chats
-    (let ((emacs-ade--layouts nil) (emacs-ade--snapshot nil)
-          (emacs-ade--spaces '(("Alpha" "a") ("Beta" "b"))) (emacs-ade--space "Alpha"))
+    (let ((emacs-ade--workspace (list :spaces '(("Alpha" "a") ("Beta" "b")) :space "Alpha")))
       (setq emacs-ade--buffers (list a b))
       (with-current-buffer a (setq emacs-ade--id "a" emacs-harness-chat--reply "First answer"))
       (with-current-buffer b (setq emacs-ade--id "b" emacs-harness-chat--reply "Second answer"))
@@ -675,7 +672,7 @@
       (emacs-ade-save-workspace t)
       (emacs-ade-checkpoint-restore (cons (selected-window) b))
       (should (eq a (window-buffer)))
-      (should (equal "b" (plist-get (cdr (assoc "Beta" emacs-ade--layouts)) :focus)))
+      (should (equal "b" (plist-get (cdr (assoc "Beta" (emacs-ade--field :layouts))) :focus)))
       (emacs-ade-spaces-switch :all)
       (setq emacs-ade--marks (list b a))
       (insert "Private draft")
@@ -699,7 +696,7 @@
       (execute-kbd-macro "[")
       (should (equal "500" (tabulated-list-get-id)))
       (emacs-ade-worktrees-mode)
-      (let ((emacs-ade--trees nil) shell status)
+      (let ((emacs-ade--workspace nil) shell status)
         (emacs-ade-worktrees--display '(("/work" "branch" nil)))
         (goto-char (point-min))
         (cl-letf (((symbol-function 'emacs-ade-files-shell) (lambda (path) (setq shell path)))
@@ -711,8 +708,8 @@
 
 (ert-deftest ade-checkpoint-replaces-group-text-before-first-restore ()
   (ade-keys-with-chats
-    (let ((emacs-ade-save-drafts t) (emacs-ade--snapshot nil)
-          (emacs-ade--layouts nil) (emacs-ade--pending-drafts nil))
+    (let ((emacs-ade-save-drafts t) (emacs-ade--workspace nil)
+          (emacs-ade--pending-drafts nil))
       (with-current-buffer a (setq emacs-ade--id "alpha"))
       (with-temp-buffer
         (emacs-ade-compose-mode)
@@ -723,17 +720,17 @@
         (insert "replacement")
         (emacs-ade-save-workspace t)
         (should (equal (mapcar (lambda (item) (plist-get item :text))
-                               (plist-get emacs-ade--snapshot :compositions))
+                               (plist-get (emacs-ade--field :snapshot) :compositions))
                        '("replacement")))
         (erase-buffer)
         (emacs-ade-save-workspace t)
-        (should-not (plist-get emacs-ade--snapshot :compositions))))))
+        (should-not (plist-get (emacs-ade--field :snapshot) :compositions))))))
 
 (ert-deftest ade-legacy-checkpoint-keeps-newest-copy-only ()
   (ade-keys-with-chats
     (let ((emacs-ade-state-file (make-temp-file "ade-legacy"))
           (emacs-ade--loaded nil) (emacs-ade--pending-drafts nil)
-          (emacs-ade--snapshot nil) (emacs-ade--after-load nil)
+          (emacs-ade--workspace nil) (emacs-ade--after-load nil)
           (emacs-ade-save-drafts t))
       (unwind-protect
           (progn

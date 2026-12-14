@@ -74,11 +74,11 @@
         (mapcar (lambda (row)
                   (let ((path (car row)))
                     (list path (vector (cond ((nth 2 row) "locked")
-                                             ((assoc path emacs-ade--trees) "managed")
+                                             ((assoc path (emacs-ade--field :trees)) "managed")
                                              (t "external"))
                                        (cadr row) (abbreviate-file-name path)))))
                 rows))
-  (tabulated-list-print t))
+  (emacs-harness-ui-print-rows))
 
 (defun emacs-ade-worktrees--request (action &optional path branch)
   "Schedule ACTION for PATH and BRANCH and update the originating view."
@@ -99,10 +99,10 @@
        (if why (message "Worktree operation failed: %s" why)
          (unless (eq action 'list)
            (if (eq action 'remove)
-               (setq emacs-ade--trees (assoc-delete-all path emacs-ade--trees))
+               (setf (emacs-ade--field :trees) (assoc-delete-all path (emacs-ade--field :trees)))
              (let ((row (cl-find-if (lambda (r) (equal (cadr r) branch)) rows)))
                (when row
-                 (setf (alist-get (car row) emacs-ade--trees nil nil #'equal) branch))))
+                 (setf (alist-get (car row) (emacs-ade--field :trees) nil nil #'equal) branch))))
            (emacs-ade--save))
          (when (buffer-live-p view)
            (with-current-buffer view
@@ -129,7 +129,7 @@
   "Remove a clean managed worktree, keeping its branch."
   (interactive)
   (let* ((path (or (tabulated-list-get-id) (user-error "Select a worktree")))
-         (branch (cdr (assoc path emacs-ade--trees)))
+         (branch (cdr (assoc path (emacs-ade--field :trees))))
          (dir (file-name-as-directory path)))
     (unless branch (user-error "Only worktrees created here can be removed"))
     (dolist (buf (buffer-list))
@@ -163,7 +163,7 @@
 
 (defvar emacs-ade-worktrees-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
+    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
     (dolist (pair '(("+" . emacs-ade-worktrees-add) ("d" . emacs-ade-worktrees-remove)
                     ("c" . emacs-ade-worktrees-chat) ("RET" . emacs-ade-worktrees-visit)))
       (define-key map (kbd (car pair)) (cdr pair)))
@@ -173,8 +173,7 @@
 (define-key emacs-ade-worktrees-mode-map "!" #'emacs-ade-worktrees-shell)
 (define-key emacs-ade-worktrees-mode-map "v" #'emacs-ade-worktrees-changes)
 (define-key emacs-ade-worktrees-mode-map "N" #'emacs-ade-worktrees-add)
-(emacs-harness-ui-list-keys emacs-ade-worktrees-mode-map #'emacs-harness-ui-next-row
-                            #'emacs-harness-ui-previous-row)
+
 
 (defun emacs-ade-worktrees--actions ()
   "List operations for the selected worktree."
@@ -192,7 +191,7 @@
                  '(("Remove clean worktree" . emacs-ade-worktrees-remove)))))
      '(("Close" . quit-window)))))
 
-(define-derived-mode emacs-ade-worktrees-mode tabulated-list-mode "Worktrees"
+(define-derived-mode emacs-ade-worktrees-mode emacs-harness-ui-rows-mode "Worktrees"
   "Manage linked worktrees without changing the branch in the main directory."
   (setq tabulated-list-format [("State" 10 t) ("Branch" 24 t) ("Path" 0 t)]
         revert-buffer-function #'emacs-ade-worktrees-refresh
@@ -201,8 +200,7 @@
          '(("?" "actions" emacs-harness-ui-choose) ("RET" "visit" emacs-ade-worktrees-visit)
            ("+" "new" emacs-ade-worktrees-add) ("c" "chat" emacs-ade-worktrees-chat)
            ("g" "refresh" revert-buffer) ("q" "back" quit-window))))
-  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
-              emacs-harness-ui-actions #'emacs-ade-worktrees--actions)
+  (setq-local emacs-harness-ui-actions #'emacs-ade-worktrees--actions)
   (tabulated-list-init-header))
 
 ;;;###autoload

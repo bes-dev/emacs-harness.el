@@ -647,10 +647,10 @@ local thread and any unsent input intact."
     (remove-hook 'emacs-harness-progress-hook #'coauthor-margin-refresh t)
     (remove-hook 'coauthor-notes-changed-hook #'coauthor--redraw t)
     (remove-hook 'post-command-hook #'force-mode-line-update t)
-    (emacs-harness-unbind)
+    (when (eq emacs-harness-owner coauthor-agent-module) (emacs-harness-unbind))
     (let (coauthor-notes) (coauthor-text-draw))
     (when-let* ((win (get-buffer-window (format "*Coauthor: %s*" (buffer-name)))))
-      (delete-window win)))))
+      (quit-window nil win)))))
 
 ;;;###autoload
 (defun coauthor-restore ()
@@ -753,6 +753,14 @@ the selection, the paragraph, the empty line or the empty page."
       (add-hook 'emacs-harness-inspect-functions #'coauthor--inspect-items nil t)
       (emacs-harness-review-register #'coauthor--reviews)
       (add-hook 'coauthor-notes-changed-hook #'emacs-harness-review-changed nil t))))
+
+(defun coauthor-unload-function ()
+  "Detach document hooks and release the shared Coauthor process."
+  (dolist (buf (buffer-list))
+    (when (and (buffer-live-p buf) (buffer-local-value 'coauthor-mode buf))
+      (with-current-buffer buf (coauthor-mode -1))))
+  (emacs-harness-shutdown coauthor-agent-module)
+  nil)
 
 (provide 'coauthor)
 ;;; coauthor.el ends here

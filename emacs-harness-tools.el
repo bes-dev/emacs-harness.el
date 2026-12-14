@@ -303,7 +303,11 @@ unfinished asynchronous work, or nil."
                         (unless (funcall active) (error "Request no longer active"))
                         (when (and allowed (not (funcall allowed name)))
                           (error "Tool unavailable for this request"))
-                        (let ((emacs-harness-live--place place))
+                        (let ((emacs-harness-live--place place)
+                              (emacs-harness-confirm-risky-function
+                               (or (and session (plist-get (emacs-harness-acp-session-handlers session)
+                                                           :confirm-risky))
+                                   emacs-harness-confirm-risky-function)))
                           (if async
                               (progn
                                 (setq cancel (funcall function args reply))

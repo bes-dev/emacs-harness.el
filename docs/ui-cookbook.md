@@ -23,7 +23,7 @@ emacs -Q -L . -l emacs-harness -f emacs-harness-ui-demo
 3. Press `q`. Resize and reopen the lab. Compare right and bottom placement. Resizing an open lab preserves its side.
 4. Run `M-x emacs-harness-ui-inspect` in your document. Compare with `emacs -Q -nw -L . -l emacs-harness -f emacs-harness-ui-inspect`. Copy the meter into a plain buffer without properties. Its label and scale remain readable.
 
-These offline commands leave elmee, project files and document text alone. Adapt the [lab](../emacs-harness-ui.el) and its [tests](../test/emacs-harness-ui-tests.el). Recipes assume `lexical-binding: t`. To visit an Info node such as `(elisp) Window Point` use `C-h i g`, the node name and `RET`. The linked manual sources work without local Info.
+These offline commands leave elmee, project files and document text alone. Adapt the [lab](../examples/emacs-harness-ui-demo.el) and its [tests](../test/emacs-harness-ui-tests.el). Recipes assume `lexical-binding: t`. To visit an Info node such as `(elisp) Window Point` use `C-h i g`, the node name and `RET`. The linked manual sources work without local Info.
 
 <a id="choose"></a>
 ## 1. Choosing a view
@@ -242,24 +242,21 @@ an agent.
 
 ```elisp
 (require 'emacs-harness-ui)
-(require 'tabulated-list)
 
 (defvar review-inbox-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
+    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
     (define-key map (kbd "RET") #'review-inbox-open)
-    (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row
-                               #'emacs-harness-ui-previous-row)))
+    map))
 
 (defun review-inbox-open ()
   (interactive)
   (message "Selected %s" (or (tabulated-list-get-id) (user-error "Select a row"))))
 
-(define-derived-mode review-inbox-mode tabulated-list-mode "Review"
+(define-derived-mode review-inbox-mode emacs-harness-ui-rows-mode "Review"
   (setq tabulated-list-format [("Item" 28 t)]
         tabulated-list-entries '(("first" ["Check references"]) ("next" ["Read conclusion"])))
-  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
-              emacs-harness-ui-actions
+  (setq-local emacs-harness-ui-actions
               (lambda ()
                 (append (when (tabulated-list-get-id)
                           '(("Open" . review-inbox-open)))
@@ -269,12 +266,16 @@ an agent.
                '(("?" "actions" emacs-harness-ui-choose)
                  ("RET" "open" review-inbox-open) ("q" "back" quit-window))))
   (tabulated-list-init-header)
-  (tabulated-list-print))
+  (emacs-harness-ui-print-rows))
 
 (pop-to-buffer "*Review inbox*")
 (review-inbox-mode)
 ```
 
+- Use `emacs-harness-ui-rows-mode` and `emacs-harness-ui-print-rows`
+  for native tables with stable row identities. Use
+  `emacs-harness-ui-refresh-view` for background refreshes that should
+  wait for selection, search and minibuffer interaction to end.
 - Install `emacs-harness-ui-list-keys` only on a read-only map. It binds
   movement, `?` and `C-c ?`. In editors bind only `C-c ?` to
   `emacs-harness-ui-choose`. Use a buffer-local
@@ -437,7 +438,7 @@ During work, the user should see **how to stop and what is happening**, even wit
 Wide window   … · RET steers · Check source · Draft · model
 ```
 
-In [chat](../emacs-harness-chat.el), `emacs-harness-chat--header` passes fields to `emacs-harness-ui-line` in priority order. Fit the primary field first and omit lower-priority fields that would break the line.
+In [the transcript renderer](../emacs-harness-transcript.el), `emacs-harness-chat--header` passes fields to `emacs-harness-ui-line` in priority order. Fit the primary field first and omit lower-priority fields that would break the line.
 
 ```elisp
 (emacs-harness-ui-format
@@ -532,7 +533,7 @@ A timer runs at the next opportunity. Idle timers may starve under continuous ty
 ❯ <input>    keep typing here
 ```
 
-In [Harness chat](../emacs-harness-chat.el) study `--insert`, `--dress` and `--clear`. Separate markers track the stream tail and input start. Choose insertion behavior at each boundary. Keep history read-only and prevent its properties from sticking to new input. Format completed lines incrementally.
+In [the transcript renderer](../emacs-harness-transcript.el) study `--insert`, `--dress` and `--clear`. Separate markers track the stream tail and input start. Choose insertion behavior at each boundary. Keep history read-only and prevent its properties from sticking to new input. Format completed lines incrementally.
 
 **Undo.** Inserting 500 history characters before input can leave numeric undo positions pointing into history. Suppressing undo recording for output alone does not move earlier entries. Test typing on both sides of an asynchronous event, then undo and redo.
 
@@ -859,4 +860,4 @@ Show the working window for five seconds, hide it and ask which object was selec
 2. [button.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/button.el), [tabulated-list.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/emacs-lisp/tabulated-list.el) and [vtable.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/emacs-lisp/vtable.el) for actions and tabular data.
 3. [compile.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/progmodes/compile.el) and [Flymake](https://www.gnu.org/software/emacs/manual/html_mono/flymake.html) for navigation between results and source.
 4. [gptel rewrite](https://github.com/karthink/gptel/blob/master/gptel-rewrite.el) and [agent-shell](https://github.com/xenodium/agent-shell) for interactive editing and conversations.
-5. The [lab](../emacs-harness-ui.el), [chat](../emacs-harness-chat.el), [edit display](../emacs-harness-follow.el) and [live actions](../emacs-harness-live.el) for local implementations.
+5. The [lab](../examples/emacs-harness-ui-demo.el), [chat](../emacs-harness-chat.el), [edit display](../emacs-harness-follow.el) and [live actions](../emacs-harness-live.el) for local implementations.

@@ -6,18 +6,13 @@
 ;; have external effects, so its recovery buffer is never sendable.
 ;;; Code:
 
-(require 'emacs-ade-state)
-(defvar emacs-ade-files--changes)
-(defvar emacs-ade-room--views)
-(defvar emacs-ade-room--draft)
-(declare-function emacs-ade-files-show "emacs-ade-files" (directory modified))
-(declare-function emacs-ade-room "emacs-ade-room" ())
+(require 'emacs-ade-room)
+(require 'emacs-ade-files)
 (declare-function emacs-ade "emacs-ade" ())
 
 (defvar emacs-ade-checkpoint--timer nil "Bounded checkpoint timer.")
 (defvar-local emacs-ade-checkpoint--key nil "Stable draft identity.")
 (defvar-local emacs-ade-checkpoint--targets nil "Managed recipients before a chat closed.")
-(defvar-local emacs-ade-checkpoint--copy nil "Original recovery record for a text-only draft.")
 
 (defun emacs-ade-checkpoint-schedule (&rest _)
   "Arrange one checkpoint after a burst of draft activity."
@@ -70,7 +65,7 @@
          (panel (get-buffer-window "*ADE project*"))
          (room (and (eq (buffer-local-value 'major-mode current) 'emacs-ade-room-mode)
                     (emacs-ade-checkpoint--members (buffer-local-value 'emacs-ade--marks current)))))
-    (list :space emacs-ade--space :focus (buffer-local-value 'emacs-ade--id current)
+    (list :space (emacs-ade--field :space) :focus (buffer-local-value 'emacs-ade--id current)
           :room room
           :sidebar (and side (get-buffer-window side) t)
           :marks (and side (emacs-ade-checkpoint--members
@@ -82,8 +77,8 @@
 
 (defun emacs-ade-checkpoint-capture ()
   "Capture the open set and one current copy of each retained draft."
-  (let ((drafts (and emacs-ade-save-drafts (copy-tree (plist-get emacs-ade--snapshot :drafts))))
-         (sessions (and emacs-ade-save-drafts (copy-tree (plist-get emacs-ade--snapshot :sessions))))
+  (let ((drafts (and emacs-ade-save-drafts (copy-tree (plist-get (emacs-ade--field :snapshot) :drafts))))
+         (sessions (and emacs-ade-save-drafts (copy-tree (plist-get (emacs-ade--field :snapshot) :sessions))))
          (groups (and emacs-ade-save-drafts emacs-ade--pending-drafts))
          ids)
     (dolist (buf emacs-ade--buffers)
@@ -141,13 +136,13 @@
 
 (defun emacs-ade-checkpoint-restore (origin)
   "Restore workspace views only if ORIGIN still owns the selection."
-  (let* ((snapshot (or (cdr (assoc (or emacs-ade--space :all) emacs-ade--layouts))
-                       emacs-ade--snapshot))
+  (let* ((snapshot (or (cdr (assoc (or (emacs-ade--field :space) :all) (emacs-ade--field :layouts)))
+                       (emacs-ade--field :snapshot)))
          (focus (emacs-ade--live (plist-get snapshot :focus)))
          (room (plist-get snapshot :room))
-         (ids (if (plist-member snapshot :marks) (plist-get snapshot :marks) (cdr (assoc emacs-ade--active-group emacs-ade--groups))))
+         (ids (if (plist-member snapshot :marks) (plist-get snapshot :marks) (cdr (assoc (emacs-ade--field :selected) (emacs-ade--field :groups)))))
          (panel (plist-get snapshot :panel)))
-    (when (and (equal emacs-ade--space (plist-get snapshot :space))
+    (when (and (equal (emacs-ade--field :space) (plist-get snapshot :space))
                (eq (selected-window) (car origin)) (eq (window-buffer) (cdr origin))
                (not (active-minibuffer-window)))
       (select-window (emacs-harness-ui-main-window))
@@ -176,10 +171,51 @@
         (emacs-ade-checkpoint--restore-draft record))
       (setq emacs-ade--pending-drafts nil))))
 
-(dolist (buf (buffer-list))
-  (with-current-buffer buf
-    (when (or emacs-ade--id (derived-mode-p 'emacs-ade-compose-mode))
-      (emacs-ade-checkpoint-watch))))
+(defun emacs-ade-save-workspace (&optional automatic)
+  "Save layout and drafts.  AUTOMATIC preserves explicitly pinned layouts."
+  (interactive)
+  (emacs-ade--ready)
+  (setf (emacs-ade--field :snapshot) (emacs-ade-checkpoint-capture))
+  (let ((key (or (emacs-ade--field :space) :all)))
+    (unless (and automatic (plist-get (cdr (assoc key (emacs-ade--field :layouts))) :pinned))
+      (setf (alist-get key (emacs-ade--field :layouts) nil nil #'equal)
+            (plist-put (emacs-ade-checkpoint-layout) :pinned (not automatic)))))
+  (emacs-ade--save))
+
+(defun emacs-ade--on-exit ()
+  "Save managed views before Harness drains its file queue."
+  (when (and (featurep 'emacs-ade) emacs-ade-state-file (equal emacs-ade--loaded emacs-ade-state-file)
+             (or (and emacs-ade-save-drafts (emacs-ade--outbox-rows))
+                 (cl-some (lambda (buf) (and (buffer-live-p buf)
+                                             (buffer-local-value 'emacs-ade--id buf)))
+                          emacs-ade--buffers)))
+    (unless (bound-and-true-p emacs-ade--restoring) (emacs-ade-save-workspace t))))
+
+(defun emacs-ade--restore-queue (ids token origin)
+  "Restore IDS for TOKEN, observing the selection in ORIGIN."
+  (when (eq token emacs-ade--restoring)
+    (if ids
+        (progn
+          (condition-case err (emacs-ade--reopen (car ids))
+            (error (message "Skipping unavailable conversation: %s" (error-message-string err))))
+          (run-at-time 0.05 nil #'emacs-ade--restore-queue (cdr ids) token origin))
+      (setq emacs-ade--restoring nil)
+      (emacs-ade-checkpoint-restore origin))))
+
+(defun emacs-ade--restore-from (origin)
+  "Restore from ORIGIN after the asynchronous state read."
+  (emacs-ade--load)
+  (if (consp emacs-ade--loaded)
+      (push (lambda () (emacs-ade--restore-from origin)) emacs-ade--after-load)
+    (emacs-ade--ready)
+    (let ((ids (if (emacs-ade--field :space) (emacs-ade--members)
+                 (or (plist-get (emacs-ade--field :snapshot) :open)
+                     (reverse (mapcar #'car (emacs-ade--field :chats)))))))
+      (when (and (emacs-ade--field :space) (null ids)) (user-error "Workspace has no chats"))
+      (unless (or ids (and emacs-ade-save-drafts (plist-get (emacs-ade--field :snapshot) :compositions)))
+        (user-error "No saved conversations"))
+      (setq emacs-ade--restoring (list 'restore))
+      (emacs-ade--restore-queue ids emacs-ade--restoring origin))))
 
 (provide 'emacs-ade-checkpoint)
 ;;; emacs-ade-checkpoint.el ends here

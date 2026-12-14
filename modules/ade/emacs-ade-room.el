@@ -6,10 +6,9 @@
 ;; messages can leave a draft.  Neither replay nor refresh sends anything.
 ;;; Code:
 
-(require 'emacs-ade-state)
+(require 'emacs-ade-outbox)
 (require 'emacs-ade-history)
 (require 'emacs-harness-ui)
-(defvar emacs-ade--feed)
 (declare-function emacs-ade--visit "emacs-ade" (item))
 (declare-function emacs-ade--item "emacs-ade" ())
 (declare-function emacs-ade--directory "emacs-ade" ())
@@ -83,20 +82,10 @@ With FORCE, rebuild labels and excerpts."
                    (when emacs-ade-room--filter
                      (concat "   ·   only " (emacs-ade-room--name emacs-ade-room--filter))))))))
 
-(defun emacs-ade-room--update ()
-  "Refresh a visible room outside active reading operations."
-  (when (and (derived-mode-p 'emacs-ade-room-mode) (get-buffer-window (current-buffer) t))
-    (if (or (use-region-p) (bound-and-true-p isearch-mode) (active-minibuffer-window))
-        (add-hook 'post-command-hook #'emacs-ade-room--update nil t)
-      (remove-hook 'post-command-hook #'emacs-ade-room--update t)
-      (emacs-ade-room-refresh))))
-
 (defun emacs-ade-room-notify ()
   "Schedule at most one update per visible room."
   (dolist (room emacs-ade-room--views)
-    (when (and (buffer-live-p room) (get-buffer-window room t))
-      (with-current-buffer room
-        (emacs-harness-ui-request-refresh #'emacs-ade-room--update 0.1)))))
+    (emacs-harness-ui-refresh-view room #'emacs-ade-room-refresh 'emacs-ade-room-mode)))
 
 (defun emacs-ade-room--forget ()
   "Unregister the current room."

@@ -28,7 +28,12 @@
 (require 'emacs-ade-review)
 (require 'emacs-ade-checkpoint)
 
-(defvar emacs-ade--feed nil "Recent bounded message excerpts.")
+;;;###autoload
+(defun emacs-ade-restore-workspace ()
+  "Reopen the saved project chats without sending a prompt.
+Use this command on startup only if opening agents is desired."
+  (interactive)
+  (emacs-ade--restore-from (cons (selected-window) (window-buffer))))
 (defvar-local emacs-ade--state nil "Current state of this view.")
 (defvar-local emacs-ade--summary "" "Latest one-line activity.")
 (defvar-local emacs-ade--since nil "Time attention first became necessary.")
@@ -46,24 +51,7 @@
     (setq emacs-ade--indicator
           (if (zerop count) "" (format " Agents[%d]" count)))
     (force-mode-line-update t))
-  (when-let* ((view (get-buffer emacs-ade--name))
-              ((get-buffer-window view t)))
-    (with-current-buffer view
-      (when (derived-mode-p 'emacs-ade-sidebar-mode)
-        (emacs-harness-ui-request-refresh #'emacs-ade--idle-refresh 0.1)))))
-
-(defun emacs-ade--idle-refresh ()
-  "Refresh only outside an active selection or search."
-  (when (get-buffer-window (current-buffer) t)
-    (if (or (bound-and-true-p isearch-mode) (use-region-p) (active-minibuffer-window))
-        (add-hook 'post-command-hook #'emacs-ade--resume nil t)
-      (emacs-ade-refresh))))
-
-(defun emacs-ade--resume ()
-  "Resume rendering after a local interaction."
-  (unless (or (bound-and-true-p isearch-mode) (use-region-p) (active-minibuffer-window))
-    (remove-hook 'post-command-hook #'emacs-ade--resume t)
-    (emacs-ade--notify)))
+  (emacs-harness-ui-refresh-view (get-buffer emacs-ade--name) #'emacs-ade-refresh 'emacs-ade-sidebar-mode))
 
 (defun emacs-ade-forget ()
   "Remove this conversation and all its excerpts."
@@ -178,9 +166,9 @@ also request it unless this view is already being read."
   "Toggle KEY for the selected project."
   (emacs-ade--ready)
   (unless (emacs-ade--item) (user-error "Select a project first"))
-  (let* ((dir (emacs-ade--directory)) (dirs (plist-get emacs-ade--preferences key)))
-    (setq emacs-ade--preferences
-          (plist-put emacs-ade--preferences key
+  (let* ((dir (emacs-ade--directory)) (dirs (plist-get (emacs-ade--field :preferences) key)))
+    (setf (emacs-ade--field :preferences)
+          (plist-put (emacs-ade--field :preferences) key
                      (if (member dir dirs) (remove dir dirs) (cons dir dirs)))))
   (emacs-ade--save)
   (emacs-ade-refresh))
@@ -198,7 +186,7 @@ also request it unless this view is already being read."
 (defun emacs-ade--update-label (buf)
   "Update the saved display metadata for BUF if managed."
   (with-current-buffer buf
-    (when-let* ((entry (assoc emacs-ade--id emacs-ade--catalog)))
+    (when-let* ((entry (assoc emacs-ade--id (emacs-ade--field :chats))))
       (setcdr entry (plist-put (cdr entry) :archived emacs-ade--archived))
       (setcdr entry (plist-put (cdr entry) :alias emacs-ade--alias))
       (emacs-ade--save)))
@@ -270,8 +258,8 @@ also request it unless this view is already being read."
   "Open a numbered group from the sidebar's group strip."
   (interactive)
   (emacs-ade--ready)
-  (unless emacs-ade--groups (user-error "No groups saved yet"))
-  (let* ((names (seq-take (mapcar #'car emacs-ade--groups) 9))
+  (unless (emacs-ade--field :groups) (user-error "No groups saved yet"))
+  (let* ((names (seq-take (mapcar #'car (emacs-ade--field :groups)) 9))
          (key (read-char-choice
                (concat (mapconcat #'identity
                                   (cl-loop for name in names for i from 1
@@ -355,17 +343,17 @@ also request it unless this view is already being read."
           (cl-remove-if-not (lambda (buf) (memq buf live)) emacs-ade--marks)
           emacs-ade--rows nil)
     (erase-buffer)
-    (when emacs-ade--space
-      (insert (propertize (concat " Workspace · " emacs-ade--space "  Z switch\n") 'face 'bold)))
+    (when (emacs-ade--field :space)
+      (insert (propertize (concat " Workspace · " (emacs-ade--field :space) "  Z switch\n") 'face 'bold)))
     (when emacs-ade--state-error (insert (propertize emacs-ade--state-error 'face 'error) "\n"))
     (when (consp emacs-ade--loaded) (insert " Loading metadata…\n"))
-    (when (or emacs-ade--catalog emacs-ade--groups)
+    (when (or (emacs-ade--field :chats) (emacs-ade--field :groups))
       (insert (format " R saved %d · L groups %d%s\n"
-                      (length emacs-ade--catalog) (length emacs-ade--groups)
-                      (if emacs-ade--active-group (concat " · " emacs-ade--active-group) ""))))
-    (when (and (not emacs-ade--group) emacs-ade--groups)
+                      (length (emacs-ade--field :chats)) (length (emacs-ade--field :groups))
+                      (if (emacs-ade--field :selected) (concat " · " (emacs-ade--field :selected)) ""))))
+    (when (and (not emacs-ade--group) (emacs-ade--field :groups))
       (insert (propertize (concat " Groups · " (mapconcat #'identity
-                                                   (cl-loop for group in emacs-ade--groups for i from 1
+                                                   (cl-loop for group in (emacs-ade--field :groups) for i from 1
                                                             collect (format "%d %s" i (car group)))
                                                    " · ") "\n")
                           'face 'shadow)))
@@ -384,12 +372,12 @@ also request it unless this view is already being read."
               (push buf archived)
             (let ((dir (buffer-local-value 'default-directory buf)))
               (push buf (alist-get dir dirs nil nil #'equal)))))
-        (let ((pins (plist-get emacs-ade--preferences :pinned)))
+        (let ((pins (plist-get (emacs-ade--field :preferences) :pinned)))
           (setq dirs (nreverse dirs))
           (dolist (entry (append (delq nil (mapcar (lambda (dir) (assoc dir dirs)) pins))
                                  (seq-remove (lambda (p) (member (car p) pins)) dirs)))
             (let* ((dir (car entry)) (members (reverse (cdr entry)))
-                   (fold (member dir (plist-get emacs-ade--preferences :folded)))
+                   (fold (member dir (plist-get (emacs-ade--field :preferences) :folded)))
                    (start (point)))
               (insert "\n" (propertize
                             (format " %s %s%s  %d\n" (if fold "▸" "▾")
@@ -558,7 +546,7 @@ also request it unless this view is already being read."
              (cl-loop for (mark preview) in hits
                       when (marker-buffer mark)
                       collect (list mark (vector (buffer-name (marker-buffer mark)) preview))))
-       (tabulated-list-print t)
+       (emacs-harness-ui-print-rows)
        (setq header-line-format
              (emacs-harness-ui-format
               (format " %d%s matches · %s" (length tabulated-list-entries)
@@ -566,19 +554,18 @@ also request it unless this view is already being read."
 
 (defvar emacs-ade-search-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
-    (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
+    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
+
     (define-key map (kbd "RET") #'emacs-ade-search-visit)
     (define-key map "/" #'emacs-ade-search)
     map)
   "Keys for transcript results.")
 
-(define-derived-mode emacs-ade-search-mode tabulated-list-mode "Messages"
+(define-derived-mode emacs-ade-search-mode emacs-harness-ui-rows-mode "Messages"
   "Visit matches across live conversations."
   (setq tabulated-list-format [("Conversation" 24 t) ("Message" 0 nil)]
         revert-buffer-function #'emacs-ade-search-refresh)
-  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
-              emacs-harness-ui-actions
+  (setq-local emacs-harness-ui-actions
               (lambda ()
                 (append (when (tabulated-list-get-id) '(("Visit" . emacs-ade-search-visit)))
                         '(("Search" . emacs-ade-search) ("Refresh" . revert-buffer)
@@ -716,14 +703,14 @@ also request it unless this view is already being read."
          ("Save group" . emacs-ade-save-group)))
      (when (or emacs-ade--marks emacs-ade--group)
        '(("Toggle group" . emacs-ade-group)))
-     (when emacs-ade--groups
+     (when (emacs-ade--field :groups)
        '(("Numbered group" . emacs-ade-group-number)
          ("Load group" . emacs-ade-load-group)
          ("Delete group" . emacs-ade-delete-group)))
-     (when emacs-ade--catalog
+     (when (emacs-ade--field :chats)
        '(("Resume saved chat" . emacs-ade-restore)
          ("Forget saved chat" . emacs-ade-forget-chat)))
-     (when emacs-ade--snapshot '(("Restore workspace" . emacs-ade-restore-workspace)))
+     (when (emacs-ade--field :snapshot) '(("Restore workspace" . emacs-ade-restore-workspace)))
      (when (emacs-ade--waiting) '(("Longest waiting" . emacs-ade-next-attention)))
      '(("New chat" . emacs-ade-new)
        ("Search" . emacs-ade-find)
@@ -910,16 +897,30 @@ On wide frames also inspect the current project's files."
     (_ (emacs-ade-report state summary author position)
        (when (memq state '(done failed)) (emacs-ade--record)))))
 
+(defconst emacs-ade--subscriptions
+  '((emacs-ade-managed-hook . emacs-ade-checkpoint-watch)
+    (emacs-ade-managed-hook . emacs-ade-checkpoint-schedule)
+    (emacs-ade-compose-mode-hook . emacs-ade-checkpoint-watch)
+    (emacs-ade-delivery-change-hook . emacs-ade-checkpoint-schedule)
+    (kill-emacs-hook . emacs-ade--on-exit)
+    (emacs-harness-activity-hook . emacs-ade--event)
+    (emacs-harness-review-change-hook . emacs-ade-review-notify)
+    (emacs-ade-state-change-hook . emacs-ade--notify))
+  "Global hooks owned by the ADE entry feature.")
+
 (defun emacs-ade-connect ()
   "Subscribe to current and future Harness views without opening any agent."
-  (add-hook 'emacs-harness-activity-hook #'emacs-ade--event)
-  (add-hook 'emacs-ade-state-change-hook #'emacs-ade--notify)
+  (dolist (entry emacs-ade--subscriptions)
+    (add-hook (car entry) (cdr entry)))
+  (emacs-ade-tasks-register)
   (unless emacs-harness-view-function (setq emacs-harness-view-function #'emacs-ade))
   (unless emacs-harness-find-function (setq emacs-harness-find-function #'emacs-ade-find))
   (unless emacs-harness-task-create-function
     (setq emacs-harness-task-create-function #'emacs-ade-tasks-create))
   (dolist (buf (reverse (buffer-list)))
     (with-current-buffer buf
+      (when (or emacs-ade--id (derived-mode-p 'emacs-ade-compose-mode))
+        (emacs-ade-checkpoint-watch))
       (when (and emacs-harness-latest (not (memq buf emacs-ade--buffers)))
         (emacs-ade-report (car emacs-harness-latest) (cdr emacs-harness-latest))))))
 
@@ -930,21 +931,27 @@ On wide frames also inspect the current project's files."
     (setq emacs-ade-checkpoint--timer nil))
   (emacs-ade--on-exit)
   (setq emacs-ade--restoring nil)
-  (remove-hook 'emacs-harness-activity-hook #'emacs-ade--event)
-  (remove-hook 'emacs-ade-state-change-hook #'emacs-ade--notify)
+  (dolist (entry emacs-ade--subscriptions)
+    (remove-hook (car entry) (cdr entry)))
+  (dolist (owner (list emacs-ade-tasks--owner emacs-ade-review--owner emacs-ade-spaces--owner))
+    (when (buffer-live-p owner) (kill-buffer owner)))
   (when (eq emacs-harness-view-function #'emacs-ade) (setq emacs-harness-view-function nil))
   (when (eq emacs-harness-find-function #'emacs-ade-find) (setq emacs-harness-find-function nil))
   (when (eq emacs-harness-task-create-function #'emacs-ade-tasks-create)
     (setq emacs-harness-task-create-function nil))
   (when-let* ((side (get-buffer emacs-ade--name)))
     (with-current-buffer side (emacs-harness-ui-cancel-refresh)))
-  (dolist (buf emacs-ade--buffers)
+  (dolist (buf (buffer-list))
     (when (buffer-live-p buf)
       (with-current-buffer buf
+        (when (or emacs-ade--id (derived-mode-p 'emacs-ade-compose-mode))
+          (remove-hook 'after-change-functions #'emacs-ade-checkpoint-schedule t)
+          (remove-hook 'emacs-harness-chat-draft-change-hook #'emacs-ade-checkpoint-schedule t)
+          (remove-hook 'kill-buffer-hook #'emacs-ade-checkpoint-schedule t))
         (when emacs-ade--snooze (cancel-timer emacs-ade--snooze))
         (remove-hook 'kill-buffer-hook #'emacs-ade-forget t)
         (remove-hook 'change-major-mode-hook #'emacs-ade-forget t))))
-  (setq emacs-ade--buffers nil))
+  (setq emacs-ade--feed nil emacs-ade--buffers nil emacs-ade--after-load nil))
 
 (emacs-ade-connect)
 

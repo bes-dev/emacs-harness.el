@@ -186,6 +186,11 @@ and never dispatches anything on its own.
 
 ## Persistence
 
+A single versioned workspace record contains durable data. Restoring it
+does not restore process handles or execute callbacks. The outbox and
+layout code subscribe to workspace events. Existing v1 files need no
+conversion.
+
 Metadata lives in `user-emacs-directory/emacs-ade/workspace.eld` by
 default. Set `emacs-ade-state-file` to nil before loading ADE for an
 ephemeral workspace. The file is local plain data with private permissions.

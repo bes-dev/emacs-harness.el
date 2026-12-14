@@ -32,7 +32,7 @@
 
 (defvar emacs-harness-sessions-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
+    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
     (define-key map (kbd "RET") #'emacs-harness-sessions-open)
     (define-key map "N" #'emacs-harness-sessions-new)
     (define-key map "r" #'emacs-harness-sessions-rename)
@@ -40,9 +40,8 @@
     map)
   "Keymap for `emacs-harness-sessions-mode'.")
 
-(emacs-harness-ui-list-keys emacs-harness-sessions-mode-map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
 
-(define-derived-mode emacs-harness-sessions-mode tabulated-list-mode "emacs-harness-sessions"
+(define-derived-mode emacs-harness-sessions-mode emacs-harness-ui-rows-mode "emacs-harness-sessions"
   "The conversations kept for one directory, newest first.
 \\<emacs-harness-sessions-mode-map>\\[emacs-harness-sessions-open] returns to the one at \
 point, \\[emacs-harness-sessions-new] starts a new one,
@@ -54,7 +53,6 @@ one, \\[revert-buffer] reads the list again."
                  ("RET" "open" emacs-harness-sessions-open)
                  ("N" "new" emacs-harness-sessions-new)
                  ("r" "rename" emacs-harness-sessions-rename) ("q" "back" quit-window)))
-              emacs-harness-ui-target #'tabulated-list-get-id
               emacs-harness-ui-actions
               (lambda ()
                 (append (when (tabulated-list-get-id)
@@ -106,7 +104,7 @@ one, \\[revert-buffer] reads the list again."
                                        (or (plist-get session :title)
                                            "(nothing asked yet)"))))))
                     sessions))
-             (tabulated-list-print t))))))))
+             (emacs-harness-ui-print-rows))))))))
 
 ;;;###autoload
 (defun emacs-harness-sessions ()

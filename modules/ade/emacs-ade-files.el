@@ -60,7 +60,7 @@
                                           (if (> emacs-ade-files--pages 1)
                                               (format " [ %d/%d ]" (1+ emacs-ade-files--page)
                                                       emacs-ade-files--pages) "")))
-    (tabulated-list-print t)
+    (emacs-harness-ui-print-rows)
     (force-mode-line-update)))
 
 (defun emacs-ade-files-refresh (&rest _)
@@ -121,13 +121,13 @@
 
 (defvar emacs-ade-files-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
+    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
     (define-key map (kbd "RET") #'emacs-ade-files-visit)
     (define-key map (kbd "TAB") #'emacs-ade-files-toggle)
     (define-key map "/" #'emacs-ade-files-find)
     (define-key map "s" #'emacs-ade-files-find)
     (define-key map "d" #'emacs-ade-files-diff)
-    (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row))
+    map)
   "Keys for project files.")
 
 (defun emacs-ade-files-page ()
@@ -143,12 +143,11 @@
 (define-key emacs-ade-files-mode-map "]" #'emacs-ade-files-page)
 (define-key emacs-ade-files-mode-map "!" #'emacs-ade-files-shell)
 
-(define-derived-mode emacs-ade-files-mode tabulated-list-mode "Project"
+(define-derived-mode emacs-ade-files-mode emacs-harness-ui-rows-mode "Project"
   "Inspect local files and Git changes."
   (setq tabulated-list-format [("XY" 3 t) ("Path" 0 t)]
         revert-buffer-function #'emacs-ade-files-refresh)
-  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
-              emacs-harness-ui-actions
+  (setq-local emacs-harness-ui-actions
               (lambda ()
                 (append (when (tabulated-list-get-id)
                           '(("Visit" . emacs-ade-files-visit) ("Diff" . emacs-ade-files-diff)))

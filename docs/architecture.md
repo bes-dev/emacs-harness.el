@@ -11,9 +11,12 @@ load path. [Example](../examples/harness-example.el) uses a buffer queue.
 ```mermaid
 flowchart TD
   User[Keyboard command] --> App[Application or external consumer]
-  App --> Chat[Chat buffer]
+  App --> Chat[Chat commands]
+  Chat --> Turns[Chat session]
+  Turns --> Render[Transcript]
+  Render --> State[Buffer-local state]
   App --> Queue[Document queue or one-shot request]
-  Chat --> Session[ACP session]
+  Turns --> Session[ACP session]
   Queue --> Session
   Session --> Agent[Agent process]
   Agent -->|deltas and outcomes| Session
@@ -48,14 +51,14 @@ establish that a command is dead.
 |---|---|
 | Agent | `acp` owns processes, framing, requests and session generations. Optional `worker.py` batches adjacent compatible text updates. |
 | Module | `emacs-harness.el` binds a document, queues turns, supports one-shot calls and releases sessions. `events` publishes local activity. |
-| Conversation | `chat` owns the transcript, draft, attachment set and in-flight turn. `markdown` decorates completed lines. `sessions` lists and selects saved conversations. `delivery` settles one attempt. |
+| Conversation | `chat` provides the interaction layer. `chat-session` owns turn and session lifetimes. `transcript` renders output. `chat-state` holds the draft, attachments and buffer-local fields. `markdown` decorates completed lines. `sessions` lists and selects saved conversations. `delivery` settles one attempt. |
 | Editor | `tools` declares MCP capabilities. `live` tracks origin, consent and undo. `follow` highlights reported changes. |
 | Views | `ui` owns placement, key hints, input protection, cancellation and coalescing. `table` owns stable rows and paging. `graph` navigates edges. `inspect` and `review` query local providers. |
 | Local data | `jobs` isolates work and serializes writes. `archive` pages immutable segments. `anchor` resolves passages. `task` checks prerequisites and transitions. |
-| ADE | `emacs-ade` observes activity and owns the sidebar. `state` owns the catalog and delivery outbox. `checkpoint` saves drafts and layouts. `spaces` filters views. `room` merges events. `history` reads retained messages. `tasks` coordinates assignments. `review` aggregates decisions. `files` and `worktrees` run Git operations. |
-| Genie | `genie` dispatches wishes. `live` and `chat` preserve compatibility. `pipeline` manages review and Git. `validate` and `packages` check configuration. `wish` tracks reversible effects. `lamp` presents them. `spell` handles one-off commands. `trail` and `habits` summarize user actions. |
+| ADE | `emacs-ade` observes activity and owns the sidebar. `state` owns the v1 workspace record. `outbox` owns addressed drafts and delivery. `checkpoint` saves drafts and layouts. `spaces` filters views. `room` merges events. `history` reads retained messages. `tasks` coordinates assignments. `review` aggregates decisions. `files` and `worktrees` run Git operations. |
+| Genie | `genie` dispatches wishes. `live` and `chat` bind Genie policy. `pipeline` coordinates review. `git` runs history transactions without loading the chat UI. `validate` and `packages` check configuration. `wish` tracks reversible effects. `lamp` presents them. `spell` handles one-off commands. `trail` and `habits` summarize user actions. |
 | Coauthor | `coauthor` routes commands. `notes` owns threads and persistence. `text` tracks source passages. `margin` renders cards and replies. `agent` owns scoped requests and tools. |
-| Wiki | `harness-wiki` owns views and the graph. `index` scans and searches. `edit` handles local pages. `move` validates reviewed moves. `chat` exposes saved content and optional review. |
+| Wiki | `harness-wiki` owns views and requests. `graph` reconciles links and backlinks. `index` scans and searches. `edit` handles local pages. `move` validates reviewed moves. `chat` exposes saved content and optional review. |
 
 ## Contracts checked during simplification
 
@@ -89,6 +92,27 @@ lifetimes. See [the fresh-process test](../modules/ade/test/provider-lifetime.el
 Use buffer-local cleanup for document resources and feature unload hooks
 for global registrations. Avoid a second dependency container.
 
+## Dependency and lifecycle checks
+
+`make smoke` uses [clean-process assertions](../test/architecture.el) for
+the chat layers, ADE state, Git worker and Wiki graph. The public entry
+point remains `emacs-harness-chat`. An ACP callback captures the identity
+of its session. A late reply cannot mutate a new conversation in the same
+buffer. A module shutdown first detaches only its own buffers.
+
+[Application lifetime checks](../test/lifetime.el) exercise repeated loads,
+observer restoration, timer cleanup and cancellation of pending Wiki reads.
+A feature owns its registrations. Removing a feature does not imply
+recursive removal of other libraries or user buffers. Accepted Git writes
+retain their transaction owner until the worker settles.
+
+Wiki stores both resolved edges and readers of unresolved names. A saved
+page invalidates its own outgoing links and readers of changed names.
+Old and new targets receive updated diagnostics. Each published snapshot
+shares untouched page values with its predecessor. Explicit refresh still
+walks the vault in a worker. Publishing the snapshot copies hash tables
+and updates sorted views in Emacs.
+
 ## Trust and responsiveness
 
 Full chat tools can evaluate Lisp and observe editor state. Confirmation
@@ -99,7 +123,9 @@ reads exclude unsaved overlays. Refactoring checks saved files again
 before applying a move. Multi-file rollback cannot guarantee crash safety.
 
 Process filters schedule bounded work. UI refreshes coalesce by owner.
-Batch workers handle heavy reads and Git jobs. Large result decoding,
+Batch workers handle heavy reads, transcript path verification and Git
+jobs. A file link becomes active only after verification and a match
+against the original text. Large result decoding,
 graph assembly, user Lisp, GC and some file operations still run on the
 editor thread. Paging limits rendering cost. Chat folding retains history
 in memory. See [measurements](ui-cookbook.md#repeatable-load-checks).

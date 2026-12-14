@@ -21,4 +21,5 @@ Resolve this skill through symlinks. The checkout is three directories above thi
    - [Genie](../../../modules/genie/README.md) for validation, reversible actions and Git review.
    - [Coauthor](../../../modules/coauthor/README.md) for anchored proposals, draft input and explicit review.
    - [Wiki](../../../modules/wiki/README.md) for asynchronous indexing, local navigation, read-only chat tools and optional module composition.
+   Preserve the dependency boundaries in `test/architecture.el`. Use the shared row mode for native tables. Check provider teardown in `test/lifetime.el`. Compare incremental Wiki updates against a clean build after link or metadata changes.
 6. Run targeted ERT cases and the consumer Makefile. From the checkout root run `make modules smoke` on Emacs 30.1+, or `make MODULES="ade genie" modules smoke` on 28–29. With elmee and Python available run `make workspace` against disposable providers. Report tested versions, failures and any untested GUI or live-provider assumptions.

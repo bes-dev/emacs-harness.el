@@ -18,12 +18,12 @@
 
 (defun emacs-ade-tasks--item (id)
   "Resolve ID in the current workspace."
-  (or (emacs-harness-task-find emacs-ade--tasks id) (user-error "Task no longer available")))
+  (or (emacs-harness-task-find (emacs-ade--field :tasks) id) (user-error "Task no longer available")))
 
 (defun emacs-ade-tasks--label (task &optional index)
   "Return a human-readable state for TASK using optional INDEX."
   (if (and (eq 'open (plist-get task :state))
-           (emacs-harness-task-blocked-p emacs-ade--tasks task index))
+           (emacs-harness-task-blocked-p (emacs-ade--field :tasks) task index))
       "Blocked"
     (capitalize (symbol-name (plist-get task :state)))))
 
@@ -36,10 +36,7 @@
 
 (defun emacs-ade-tasks--plan-update ()
   "Coalesce progress events without saving private agent plans."
-  (when (buffer-live-p emacs-ade-tasks--owner)
-    (with-current-buffer emacs-ade-tasks--owner
-      (when (emacs-harness-table-visible-p "Tasks")
-        (emacs-harness-ui-request-refresh (lambda () (emacs-harness-table-update "Tasks")) 0.15)))))
+  (emacs-harness-ui-refresh-view emacs-ade-tasks--view #'emacs-harness-table-refresh 'emacs-harness-table-mode))
 
 (defun emacs-ade-tasks-preview (id)
   "Show prerequisites and the current agent plan of ID."
@@ -59,13 +56,13 @@
 
 (defun emacs-ade-tasks--rows ()
   "Describe current tasks without opening their sources."
-  (cl-loop with index = (emacs-harness-task-index emacs-ade--tasks)
+  (cl-loop with index = (emacs-harness-task-index (emacs-ade--field :tasks))
            with owners = (let ((table (make-hash-table :test #'equal)))
-                           (dolist (entry emacs-ade--catalog table)
+                           (dolist (entry (emacs-ade--field :chats) table)
                              (puthash (car entry) (cdr entry) table)))
-           for task in emacs-ade--tasks
+           for task in (emacs-ade--field :tasks)
            for owner = (gethash (plist-get task :owner) owners)
-           when (or (null emacs-ade--space) (equal (plist-get task :space) emacs-ade--space))
+           when (or (null (emacs-ade--field :space)) (equal (plist-get task :space) (emacs-ade--field :space)))
            collect (list (plist-get task :id)
                          (vector (if-let* ((plan (emacs-ade-tasks--plan task)))
                                      (format "▶ %d/%d"
@@ -87,7 +84,7 @@
 (defun emacs-ade-tasks--locate (id)
   "Select ID on its board, including when visited from global review."
   (let ((space (plist-get (emacs-ade-tasks--item id) :space)))
-    (when (and emacs-ade--space (not (equal space emacs-ade--space)))
+    (when (and (emacs-ade--field :space) (not (equal space (emacs-ade--field :space))))
       (emacs-ade-spaces-switch (or space :all))))
   (emacs-ade-tasks)
   (emacs-harness-table-locate id))
@@ -97,19 +94,19 @@
   (emacs-harness-graph-open
    "Dependencies" id
    (lambda (key)
-     (let ((task (emacs-harness-task-find emacs-ade--tasks key)))
+     (let ((task (emacs-harness-task-find (emacs-ade--field :tasks) key)))
        (if task (format "[%s] %s" (emacs-ade-tasks--label task) (plist-get task :title))
          "[Removed]")))
    (lambda (key reverse)
      (if reverse
-         (cl-loop for task in emacs-ade--tasks
+         (cl-loop for task in (emacs-ade--field :tasks)
                   when (member key (plist-get task :needs)) collect (plist-get task :id))
-       (plist-get (emacs-harness-task-find emacs-ade--tasks key) :needs)))
+       (plist-get (emacs-harness-task-find (emacs-ade--field :tasks) key) :needs)))
    '("Needs" "Needed by")
    #'emacs-ade-tasks--locate
    (lambda ()
-     (cl-loop for task in emacs-ade--tasks for key = (plist-get task :id)
-              when (or (null emacs-ade--space) (equal (plist-get task :space) emacs-ade--space))
+     (cl-loop for task in (emacs-ade--field :tasks) for key = (plist-get task :id)
+              when (or (null (emacs-ade--field :space)) (equal (plist-get task :space) (emacs-ade--field :space)))
               collect (cons (format "%s [%s]" (plist-get task :title) (substring key 0 8)) key)))))
 
 (defun emacs-ade-tasks--changed ()
@@ -130,8 +127,8 @@
       (push (lambda () (emacs-ade-tasks-create title source)) emacs-ade--after-load)
     (emacs-ade--ready)
     (let ((task (emacs-harness-task title source)))
-      (setq task (plist-put task :space emacs-ade--space))
-      (push task emacs-ade--tasks)
+      (setq task (plist-put task :space (emacs-ade--field :space)))
+      (push task (emacs-ade--field :tasks))
       (emacs-ade-tasks--changed)
       (message "Task added locally")
       task)))
@@ -144,17 +141,17 @@
   "Assign ID to an existing managed chat."
   (let* ((task (emacs-ade-tasks--item id))
          (owner (emacs-ade--pick-chat)))
-    (when (and emacs-ade--space (not (member owner (emacs-ade--members))))
+    (when (and (emacs-ade--field :space) (not (member owner (emacs-ade--members))))
       (user-error "Add this chat to the workspace first"))
     (unless (eq (plist-get task :state) 'open) (user-error "Reopen before assigning"))
     (plist-put task :owner owner)
-    (plist-put task :session (plist-get (cdr (assoc owner emacs-ade--catalog)) :session))
+    (plist-put task :session (plist-get (cdr (assoc owner (emacs-ade--field :chats))) :session))
     (emacs-ade-tasks--changed)))
 
 (defun emacs-ade-tasks-dependency (id)
   "Add or remove a prerequisite of ID."
   (let* ((task (emacs-ade-tasks--item id))
-         (items (cl-loop for entry in emacs-ade--tasks
+         (items (cl-loop for entry in (emacs-ade--field :tasks)
                          when (and (not (eq task entry))
                                    (equal (plist-get task :space) (plist-get entry :space)))
                          collect (cons (format "%s %s [%s]"
@@ -165,12 +162,12 @@
                                        entry))))
     (unless items (user-error "Create another task first"))
     (emacs-harness-task-depends
-     emacs-ade--tasks task (cdr (assoc (completing-read "Prerequisite: " items nil t) items)))
+     (emacs-ade--field :tasks) task (cdr (assoc (completing-read "Prerequisite: " items nil t) items)))
     (emacs-ade-tasks--changed)))
 
 (defun emacs-ade-tasks-transition (id state)
   "Move ID to STATE and save."
-  (emacs-harness-task-transition emacs-ade--tasks (emacs-ade-tasks--item id) state)
+  (emacs-harness-task-transition (emacs-ade--field :tasks) (emacs-ade-tasks--item id) state)
   (emacs-ade-tasks--changed))
 
 (defun emacs-ade-tasks-send (id)
@@ -180,7 +177,7 @@
          (chat (emacs-ade--live (plist-get task :owner)))
          (file emacs-ade-state-file))
     (unless (eq (plist-get task :state) 'open) (user-error "Only open tasks can be sent"))
-    (when (emacs-harness-task-blocked-p emacs-ade--tasks task) (user-error "Task is blocked"))
+    (when (emacs-harness-task-blocked-p (emacs-ade--field :tasks) task) (user-error "Task is blocked"))
     (unless (memq chat (emacs-ade--visible))
       (user-error "Assign an open managed chat in this workspace first"))
     (let ((target (emacs-ade--recipient chat)))
@@ -205,7 +202,7 @@
                (with-current-buffer chat
                  (remove-hook 'emacs-harness-chat-plan-hook #'emacs-ade-tasks--plan-update t)))
              (when (and (equal file emacs-ade-state-file)
-                        (eq task (emacs-harness-task-find emacs-ade--tasks id))
+                        (eq task (emacs-harness-task-find (emacs-ade--field :tasks) id))
                         (eq (plist-get task :state) 'running))
                (let ((outcome (emacs-harness-delivery-state result)))
                  (emacs-ade-tasks-transition id (if (eq outcome 'done) 'review outcome)))))))))))
@@ -224,15 +221,15 @@
   "Delete ID only if no task still references it."
   (let ((task (emacs-ade-tasks--item id)))
     (when (eq 'running (plist-get task :state)) (user-error "Task is running"))
-    (when (cl-some (lambda (other) (member id (plist-get other :needs))) emacs-ade--tasks)
+    (when (cl-some (lambda (other) (member id (plist-get other :needs))) (emacs-ade--field :tasks))
       (user-error "Remove dependent links first"))
     (when (yes-or-no-p (format "Delete local task “%s”? " (plist-get task :title)))
-      (setq emacs-ade--tasks (delq task emacs-ade--tasks))
+      (setf (emacs-ade--field :tasks) (delq task (emacs-ade--field :tasks)))
       (emacs-ade-tasks--changed))))
 
 (defun emacs-ade-tasks--reviews ()
   "List tasks needing human verification."
-  (cl-loop for task in emacs-ade--tasks
+  (cl-loop for task in (emacs-ade--field :tasks)
            when (memq (plist-get task :state) '(review failed cancelled unknown))
            collect (let ((id (plist-get task :id)))
                      (emacs-harness-review-item
@@ -280,6 +277,5 @@
              t)))
     (set-buffer (window-buffer))))
 
-(emacs-ade-tasks-register)
 (provide 'emacs-ade-tasks)
 ;;; emacs-ade-tasks.el ends here

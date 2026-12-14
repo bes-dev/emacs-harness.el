@@ -49,6 +49,7 @@
 (require 'diff-mode)
 (require 'package)
 (require 'genie-wish)
+(require 'genie-git)
 (require 'genie-live)
 (require 'genie-validate)
 (require 'genie-packages)
@@ -87,16 +88,12 @@ the features and keybindings each wish added.  Open it with `genie-manual'."
 New turns start from `idle' or `reviewing' (a refinement); `thinking'
 covers an agent turn in flight; `validating' the async batch check.")
 (defvar genie--wish nil "Wish text of the pending turn(s), used as commit message.")
-(defvar genie--pre nil "Commit capturing the pre-wish worktree (restore point).")
-(defvar genie--pre-untracked nil "Files already untracked before the wish.")
-(defvar genie--changed nil "Files changed by the pending wish.")
-(defvar genie--created nil "Files newly created by the pending wish.")
 (defvar genie--verdict nil "Validation result (OK . DETAIL), or nil when unknown.")
 (defvar genie--cautions nil
   "What the pending change does that could slow Emacs down, for a person to weigh.")
 (defvar genie--repairs 0 "Repair turns spent on the change under validation.")
 (defvar genie--validation nil
-  "The process checking the pending change, or nil.
+  "The current validation process, cancel closure, token or nil.
 A verdict from any other is for a change that is no longer pending.")
 
 ;;;; What genie is busy with
@@ -163,8 +160,6 @@ after validation, not when its agent stops talking."
       (genie--busy (if own 'turn chat)
                    (and what (truncate-string-to-width what 44 nil nil "…"))))))
 
-(setq emacs-harness-chat-activity-function #'genie--doing)
-
 ;;;; The state machine
 
 (defun genie--set-state (state)
@@ -191,10 +186,6 @@ after validation, not when its agent stops talking."
 
 ;;;; Git plumbing
 
-(defun genie--root ()
-  "Return `genie-config-root' as an expanded directory name."
-  (file-name-as-directory (expand-file-name genie-config-root)))
-
 (defun genie--init-file ()
   "Return the init file of the configuration, or nil if it has none.
 That is init.el in the root, or the file Emacs was started from when it
@@ -205,97 +196,11 @@ is kept there under another name."
                 (file-in-directory-p user-init-file (genie--root)))
            user-init-file))))
 
-(defun genie--git-status (&rest args)
-  "Run git ARGS in the config root; return its exit status and its output."
-  (with-temp-buffer
-    (let ((default-directory (genie--root)))
-      (cons (apply #'call-process "git" nil t nil args)
-            (string-trim (buffer-string))))))
-
-(defun genie--git (&rest args)
-  "Run git ARGS in the config root; return trimmed output, signal on failure."
-  (pcase-let ((`(,status . ,output) (apply #'genie--git-status args)))
-    (unless (eql status 0)
-      (error "Genie: git %s failed — %s" (car args) output))
-    output))
-
-(defun genie--git-p (&rest args)
-  "Return non-nil when git ARGS, run in the config root, succeeds."
-  (eql (car (apply #'genie--git-status args)) 0))
-
-(defun genie--lines (&rest args)
-  "Return the lines git ARGS prints, run in the config root."
-  (split-string (apply #'genie--git args) "\n" t))
-
-(defun genie--changed-since (commit &rest more)
-  "Return the files that differ from COMMIT, relative to the config root.
-MORE is passed to git.  Relative, and only what is under the root: the
-configuration may be one directory of a larger repository."
-  (apply #'genie--lines "diff" "--relative" "--name-only" commit more))
-
-(defun genie--untracked ()
-  "Return the list of untracked files in the config root."
-  (genie--lines "ls-files" "--others" "--exclude-standard"))
-
 (defun genie--wish-file-p (file)
   "Return non-nil when FILE, relative to the root, is a wish file."
   (and (string-suffix-p ".el" file)
        (file-in-directory-p (expand-file-name file (genie--root))
                             genie-wish-directory)))
-
-(defvar genie--worker-touched nil "Explicit file list from the active editor for a batch check.")
-(defvar genie--worker-notice nil "Notice returned by a batch check.")
-
-(defun genie--own (files)
-  "Return those of the new FILES, relative to the root, that are the agent's.
-Its to commit, and its to delete when the change is taken back.  That
-is a file where wishes are kept, the manual, or one an editing tool of
-the agent said it wrote.  Anything else that appeared meanwhile — a
-package Emacs installed, a file it auto-saved, something you made — is
-not, and is left alone."
-  (let* ((root (genie--root))
-         (wishes (file-relative-name (file-name-as-directory genie-wish-directory)
-                                     root))
-         (chat (get-buffer genie-buffer))
-         ;; By the file it is, not by how its name was spelled: the agent
-         ;; knows the directory by its true name.
-         (touched (mapcar #'file-truename (if chat (emacs-harness-chat-touched chat) genie--worker-touched))))
-    (cl-remove-if-not
-     (lambda (file)
-       (or (string-prefix-p wishes file)
-           (equal file genie-manual-file)
-           (and touched
-                (member (file-truename (expand-file-name file root)) touched))))
-     files)))
-
-(defun genie--snapshot ()
-  "Capture the pre-wish worktree as the restore point everything measures from."
-  ;; A file that was copied or touched looks changed to an index that has not
-  ;; looked again, and `git stash create' then fails with nothing to say.
-  (genie--git-p "update-index" "-q" "--refresh")
-  (let ((stash (genie--git "stash" "create" "genie pre-wish")))
-    (setq genie--pre (if (string-empty-p stash) "HEAD" stash)
-          genie--pre-untracked (genie--untracked)
-          genie--created nil)))
-
-(defun genie--detect-changes ()
-  "Record in `genie--changed' and `genie--created' what changed since the snapshot.
-Files the agent created are staged, which is what puts them in the diff
-and lets the commit name them."
-  (let* ((appeared (cl-set-difference (genie--untracked) genie--pre-untracked
-                                      :test #'equal))
-         (new (genie--own appeared)))
-    ;; A file the agent made with a shell command looks like any other
-    ;; that appeared, and is left as it is; say so rather than nothing.
-    (when-let* ((others (cl-set-difference appeared new :test #'equal)))
-      (genie--emit (format "%d new file(s) here are not committed, since nothing says they are the agent's: %s\n"
-                           (length others)
-                           (string-join (seq-take others 3) ", "))))
-    (when new
-      (apply #'genie--git "add" "--" new)
-      (setq genie--created (cl-union genie--created new :test #'equal)))
-    (setq genie--changed
-          (cl-union (genie--changed-since genie--pre) new :test #'equal))))
 
 (defvar genie-async-history (not noninteractive)
   "Use isolated Git jobs in interactive sessions, or when testing explicitly.")
@@ -303,46 +208,6 @@ and lets the commit name them."
 (defvar genie--history-job nil "Identity of the current serialized transaction.")
 (defvar genie--history-error nil "Last failure in the current Git transaction.")
 (defvar genie--review-signature nil "Digest of the last diff offered for review.")
-
-(defun genie--history-worker (job)
-  "Perform the Git portion of JOB in a separate Emacs."
-  (pcase-let ((`(,root ,action ,pre ,changed ,created ,digest ,args) job))
-    (let ((genie-config-root root)
-          (genie--pre pre) (genie--changed changed) (genie--created created)
-          (default-directory root))
-      (when (and digest (memq action '(apply restore)))
-        (unless (equal digest
-                       (secure-hash
-                        'sha256
-                        (apply #'genie--git "diff" "--no-color" "--no-ext-diff"
-                               "--no-textconv" "--relative" pre "--" changed)))
-          (user-error "Files changed during review.  Run genie-diff again")))
-      (pcase action
-        ('snapshot
-         (when (genie--git-p "check-ignore" "-q" (car args))
-           (user-error "Git ignores the wishes directory"))
-         (unless (cadr args)
-           (genie--snapshot)
-           (list genie--pre genie--pre-untracked)))
-        ('detect
-         (pcase-let ((`(,genie--pre-untracked ,genie-wish-directory
-                                            ,genie-manual-file ,genie--worker-touched) args)
-                     (genie--worker-notice nil))
-           (cl-letf (((symbol-function 'genie--emit)
-                      (lambda (text &rest _) (setq genie--worker-notice text))))
-             (genie--detect-changes))
-           (list genie--changed genie--created genie--worker-notice)))
-        ('commit (apply #'genie--commit-now args))
-        ('apply
-         (apply #'genie--git "commit" "-m" (car args) "--" changed)
-         (genie--prune-pre-refs)
-         (unless (equal pre "HEAD")
-           (genie--git "update-ref" (genie--pre-ref) pre))
-         (genie--git "rev-parse" "HEAD"))
-        ('restore (genie--restore-worktree) t)
-        ('inspect (genie--undo-plan (car args)))
-        ('undo (genie--drop-confirmed (car args)))
-        (_ (error "Unknown history operation"))))))
 
 (defun genie--history (action args success &optional failure)
   "Run ACTION with ARGS and call SUCCESS when the operation settles.
@@ -357,7 +222,7 @@ Route a worker refusal to FAILURE when supplied."
       (setq genie--history-job job genie--history-error nil)
       (genie--set-state 'writing)
       (emacs-harness-job
-       "genie-pipeline" 'genie--history-worker job
+       "genie-git" 'genie--history-worker job
        (lambda (value why)
          (emacs-harness-live-when-free
           (lambda ()
@@ -388,17 +253,8 @@ Route a worker refusal to FAILURE when supplied."
    (lambda (committed)
      (when committed
        (push (cons 'wish (car (split-string (format "genie: %s" subject) "\n")))
-             genie--journal)
+             emacs-harness-journal)
        t))))
-
-(defun genie--commit-now (subject files)
-  "Commit FILES of the configuration as \"genie: SUBJECT\", for undo to find.
-Return non-nil if there was anything to commit."
-  (let ((subject (format "genie: %s" subject)))
-    (apply #'genie--git-status "add" "-A" "--" files)
-    (unless (apply #'genie--git-p "diff" "--cached" "--quiet" "--" files)
-      (apply #'genie--git "commit" "-q" "-m" subject "--" files)
-      t)))
 
 ;;;; The agent session
 
@@ -510,7 +366,7 @@ pipeline: a snapshot before, change detection and validation after."
     ;; A wish is judged by what Emacs becomes, not by reading its Lisp:
     ;; the files of the configuration are not put on the screen.
     (with-current-buffer chat
-      (setq-local genie-follow-seconds nil))
+      (setq-local emacs-harness-follow-seconds nil))
     chat))
 
 (defun genie--abandon ()
@@ -519,8 +375,8 @@ pipeline: a snapshot before, change detection and validation after."
   ;; verdict must find nobody waiting.
   (let ((checking genie--validation))
     (setq genie--validation nil)
-    (when (process-live-p checking)
-      (delete-process checking)))
+    (cond ((functionp checking) (funcall checking))
+          ((and (processp checking) (process-live-p checking)) (delete-process checking))))
   (when genie--changed
     (message "🧞 the pending change is left in the files: git shows it"))
   (genie--reset)
@@ -616,6 +472,19 @@ Not from where this is called, which is the agent's process filter:
 what follows runs git, may load files and may ask a question."
   (emacs-harness-live-when-free (lambda () (genie--finish-turn stop))))
 
+(defun genie--detect-changes (&optional done)
+  "Collect the changed set and call DONE after the Git job finishes.
+Batch callers without a continuation inspect their fixture synchronously."
+  (let* ((chat (get-buffer genie-buffer))
+         (args (list genie--pre-untracked genie-wish-directory genie-manual-file
+                     (and chat (emacs-harness-chat-touched chat))))
+         (accept (lambda (result)
+                   (setq genie--changed (nth 0 result) genie--created (nth 1 result))
+                   (when (nth 2 result) (genie--emit (nth 2 result)))
+                   (when done (funcall done)))))
+    (if done (genie--history 'detect args accept)
+      (funcall accept (genie--git-detect (nth 3 args))))))
+
 (defun genie--finish-turn (&optional stop)
   "End the turn in flight: detect what it changed, then validate and review.
 STOP is why the turn ended; anything but a normal end means the agent
@@ -625,14 +494,7 @@ in flight, so late or duplicate agent events cannot re-run the pipeline."
   (when (eq genie--state 'thinking)
     (if (not genie-async-history)
         (genie--after-detection stop nil)
-      (let ((chat (get-buffer genie-buffer)))
-        (genie--history
-         'detect (list genie--pre-untracked genie-wish-directory genie-manual-file
-                       (and chat (emacs-harness-chat-touched chat)))
-         (lambda (result)
-           (setq genie--changed (nth 0 result) genie--created (nth 1 result))
-           (when (nth 2 result) (genie--emit (nth 2 result)))
-           (genie--after-detection stop t)))))))
+      (genie--detect-changes (lambda () (genie--after-detection stop t))))))
 
 (defun genie--after-detection (stop detected)
   "Continue a turn after STOP with DETECTED results or detect in batch."
@@ -681,33 +543,46 @@ half-changed: M-x genie-diff shows them, M-x genie-reject restores them"
                 (error-message-string err))))))
 
 (defun genie--validate ()
-  "Check the pending change, then act on the verdict.
-A wish that could not be taken back fails before anything is loaded."
+  "Inspect files outside the event loop, then check live names and startup."
   (let* ((root (genie--root))
-         (files (mapcar (lambda (file) (expand-file-name file root))
-                        genie--changed))
-         (wishes (cl-remove-if-not
-                  #'file-exists-p
-                  (mapcar (lambda (file) (expand-file-name file root))
-                          (cl-remove-if-not #'genie--wish-file-p
-                                            genie--changed))))
-         (problems (mapcan #'genie-validate-reversible wishes))
-         process)
-    (setq genie--cautions (genie-validate-heavy files))
-    (if problems
-        (genie--judged (cons nil (string-join problems "\n  ")))
-      (setq process
-            (genie-validate-starts
-             (or (genie--init-file) (expand-file-name "init.el" root)) files
-             (lambda (verdict)
-               ;; A verdict on a change that is no longer the pending one
-               ;; is nobody's; and what it leads to — loading files, asking
-               ;; — does not belong in a sentinel.
-               (when (eq process genie--validation)
-                 (emacs-harness-live-when-free
-                  (lambda () (genie--judged verdict)))))
-             wishes))
-      (setq genie--validation process))))
+         (files (mapcar (lambda (file) (expand-file-name file root)) genie--changed))
+         (wishes (cl-loop for file in genie--changed
+                          for path = (expand-file-name file root)
+                          when (and (genie--wish-file-p file) (file-exists-p path)) collect path))
+         (request (list files wishes (eq genie-validate 'parens)))
+         (token (list 'scan)))
+    (setq genie--validation token)
+    (cl-labels
+        ((finish (verdict)
+           (emacs-harness-live-when-free
+            (lambda ()
+              (when (eq token genie--validation)
+                (if (equal root (genie--root)) (genie--judged verdict)
+                  (setq genie--validation nil)
+                  (genie--set-state 'reviewing)
+                  (message "Genie: configuration changed. Review %s" root))))))
+         (scanned (result why)
+           (when (eq token genie--validation)
+             (pcase-let* ((`(,problems ,names ,cautions ,parens) result)
+                          (conflicts (cl-loop for (name . file) in names
+                                              append (genie-validate-name name file)))
+                          (errors (append problems conflicts)))
+               (setq genie--cautions cautions)
+               (cond
+                (why (finish (cons nil why)))
+                ((not (equal root (genie--root))) (finish '(nil . "Configuration changed")))
+                (errors (finish (cons nil (string-join errors "\n  "))))
+                (parens (finish parens))
+                (t
+                 (let ((process (genie-validate-starts
+                                 (or (genie--init-file) (expand-file-name "init.el" root))
+                                 files #'finish wishes)))
+                   (when (processp process) (setq token process genie--validation process)))))))))
+      (if (not genie-async-history)
+          (scanned (genie-validate-scan request) nil)
+        (let ((cancel (emacs-harness-job "genie-validate" 'genie-validate-scan request #'scanned)))
+          (when (and (consp token) (eq token genie--validation))
+            (setq token cancel genie--validation cancel)))))))
 
 (defun genie--judged (verdict)
   "Act on VERDICT, (OK . DETAIL), for the change that was being checked."
@@ -961,11 +836,18 @@ definitions — and one that fails to load offers a restart."
   "Show (or re-show) the diff of the pending change set."
   (interactive)
   (genie--require-ready)               ; errors only while a turn is in flight
+  (if (and (null genie--changed) (eq genie--state 'reviewing))
+      (if genie-async-history
+          (genie--detect-changes #'genie--present-diff)
+        (genie--detect-changes)
+        (genie--present-diff))
+    (genie--present-diff)))
+
+(defun genie--present-diff ()
+  "Display the detected change set or end an empty review."
   (unless genie--changed
-    (when (eq genie--state 'reviewing) (genie--detect-changes))
-    (unless genie--changed
-      (genie--set-state 'idle)
-      (user-error "Genie: no pending changes")))
+    (genie--set-state 'idle)
+    (user-error "Genie: no pending changes"))
   (genie--set-state 'reviewing)
   (genie--show-diff t))
 
@@ -985,7 +867,7 @@ definitions — and one that fails to load offers a restart."
     (genie--history
      'apply (list subject)
      (lambda (_sha)
-       (push (cons 'wish (car (split-string subject "\n"))) genie--journal)
+       (push (cons 'wish (car (split-string subject "\n"))) emacs-harness-journal)
        (genie--applied)))))
 
 (defun genie--applied ()
@@ -1010,33 +892,6 @@ definitions — and one that fails to load offers a restart."
                (truncate-string-to-width wish 60 nil nil "…")
                (string-join files " · ") caution))))
 
-(defun genie--pre-ref ()
-  "Return the name under which the worktree before HEAD's wish is kept."
-  (concat "refs/genie/pre/" (genie--git "rev-parse" "HEAD")))
-
-(defun genie--pre-refs ()
-  "Return every kept pre-wish worktree, as the names of their refs."
-  (genie--lines "for-each-ref" "--format=%(refname)" "refs/genie/pre"))
-
-(defun genie--prune-pre-refs ()
-  "Forget the pre-wish worktrees of commits that are no longer in history."
-  (dolist (ref (genie--pre-refs))
-    (unless (genie--git-p "merge-base" "--is-ancestor"
-                          (file-name-nondirectory ref) "HEAD")
-      (genie--git-status "update-ref" "-d" ref))))
-
-(defun genie--restore-worktree ()
-  "Put every file the pending change touched back as it was before it."
-  (when-let* ((tracked (cl-set-difference genie--changed genie--created
-                                          :test #'equal)))
-    ;; --worktree only: restoring via checkout would stage the files, and a
-    ;; non-clean index later blocks the drop in `genie-undo'.
-    (apply #'genie--git "restore" "--source" genie--pre "--worktree"
-           "--" tracked))
-  (dolist (file genie--created)
-    (genie--git "restore" "--staged" "--" file)
-    (ignore-errors (delete-file (expand-file-name file (genie--root))))))
-
 (defun genie-reject ()
   "Discard the pending wish: restore every touched file to its pre-wish state."
   (interactive)
@@ -1051,49 +906,6 @@ definitions — and one that fails to load offers a restart."
      (message "🧞 wish rejected — config restored"))))
 
 ;;;; Undo — one `genie-undo' for every kind of change
-
-(defun genie--undo-plan (subject)
-  "Inspect HEAD for undo, optionally requiring journal SUBJECT."
-  (let ((head (genie--git "log" "-1" "--format=%s"))
-        (sha (genie--git "rev-parse" "HEAD")))
-    (unless (string-prefix-p "genie: " head)
-      (if subject (user-error "Genie: HEAD is not a genie commit (%s)" head)
-        (user-error "Genie: nothing to undo — the session journal is empty and HEAD is not a genie commit")))
-    (when (and subject (not (equal head subject)))
-      (user-error "Genie: HEAD moved since that wish (now at: %s)" head))
-    (let* ((before (genie--pre-ref))
-           (saved (genie--git-p "rev-parse" "--verify" "-q" before))
-           (rewritten (and (not saved)
-                           (cl-remove-if
-                            (lambda (ref)
-                              (genie--git-p "merge-base" "--is-ancestor"
-                                            (file-name-nondirectory ref) "HEAD"))
-                            (genie--pre-refs))))
-           (files (genie--changed-since "HEAD~" "--no-renames" "HEAD"))
-           (overlap (cl-intersection (genie--changed-since "HEAD") files :test #'equal)))
-      (unless files (user-error "No changed files in this configuration"))
-      (list :sha sha :subject head :before before :rewritten rewritten
-            :parent (genie--git "rev-parse" "HEAD~")
-            :source (genie--git "rev-parse" (if saved before "HEAD~"))
-            :files files :overlap overlap
-            :changes (secure-hash 'sha256
-                                  (apply #'genie--git "diff" "--no-ext-diff"
-                                         "--binary" "HEAD" "--" files))))))
-
-(defun genie--drop-confirmed (plan)
-  "Apply the previously confirmed PLAN, refusing stale decisions."
-  (unless (equal plan (genie--undo-plan (plist-get plan :subject)))
-    (user-error "History or edits changed while waiting.  Review again"))
-  (let ((files (plist-get plan :files))
-        (parent (plist-get plan :parent)))
-    ;; Restore only this commit's paths.  Never reset the entire index.
-    (apply #'genie--git "restore" "--source" (plist-get plan :source)
-           "--worktree" "--" files)
-    (apply #'genie--git "restore" "--source" parent "--staged" "--" files)
-    (genie--git "update-ref" "-m" "genie undo" "HEAD" parent (plist-get plan :sha))
-    (genie--git-status "update-ref" "-d" (plist-get plan :before))
-    (genie--prune-pre-refs)
-    files))
 
 (defun genie--undo-wish (subject &optional entry)
   "Inspect the last wish with SUBJECT and retire journal ENTRY on success."
@@ -1115,7 +927,7 @@ definitions — and one that fails to load offers a restart."
        (genie--history
         'undo (list plan)
         (lambda (files)
-          (when entry (setq genie--journal (delq entry genie--journal)))
+          (when entry (setq emacs-harness-journal (delq entry emacs-harness-journal)))
           (message "🧞 dropped: %s" head)
           (genie--refresh files)))))))
 
@@ -1131,9 +943,9 @@ offers to drop HEAD if it is a genie commit.  `genie-journal' previews
 the stack."
   (interactive)
   (genie--require-idle)
-  (let ((entry (car genie--journal)))
+  (let ((entry (car emacs-harness-journal)))
     (pcase entry
-      (`(cast . ,_) (emacs-harness-live-undo entry) (pop genie--journal))
+      (`(cast . ,_) (emacs-harness-live-undo entry) (pop emacs-harness-journal))
       (`(wish . ,subject) (genie--undo-wish subject entry))
       (_ (genie--undo-wish nil)))))
 
@@ -1141,7 +953,7 @@ the stack."
 (defun genie-journal ()
   "Show what `genie-undo' would undo, newest first."
   (interactive)
-  (if (null genie--journal)
+  (if (null emacs-harness-journal)
       (message "🧞 journal empty — undo would offer the last genie commit")
     (message "%s"
              (mapconcat
@@ -1152,7 +964,7 @@ the stack."
                    (format "cast  %s in %s" name
                            (if (buffer-live-p buf) (buffer-name buf)
                              "a dead buffer")))))
-              genie--journal "\n"))))
+              emacs-harness-journal "\n"))))
 
 (provide 'genie-pipeline)
 ;;; genie-pipeline.el ends here

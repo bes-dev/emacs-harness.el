@@ -177,6 +177,16 @@ say what they are."
                 (string-match-p "\\`\\(?:cl-\\)?def\\|define"
                                 (symbol-name head))))))
 
+(defun genie-validate-name (name file)
+  "Check NAME against definitions live in this editor outside FILE."
+  (when (and (symbolp name) (fboundp name)
+             (not (equal (symbol-file name 'defun) file)))
+    (list (format "`%s' is already a function here: redefining it cannot \
+be taken back — give yours another name, or use `genie-advice'" name))))
+
+(defvar genie-validate--check-name #'genie-validate-name
+  "Report a live conflict or collect names for a later check.")
+
 (defun genie-validate--at-top (form &optional file)
   "Return what FORM, at the top level of the wish FILE, should not be doing."
   (pcase form
@@ -193,10 +203,7 @@ say what they are."
     ;; and one that nothing remembers the way back from.
     (`(,(or 'defun 'defalias 'defmacro 'cl-defun 'fset)
        ,(or `(quote ,name) name) . ,_)
-     (when (and (symbolp name) (fboundp name)
-                (not (equal (symbol-file name 'defun) file)))
-       (list (format "`%s' is already a function here: redefining it cannot \
-be taken back — give yours another name, or use `genie-advice'" name))))
+     (funcall genie-validate--check-name name file))
     (`(,(and head (guard (genie-validate--defines-p head))) . ,_) nil)
     (`(,head . ,_)
      (list (format "`%s' at the top level runs whenever the file loads and \
@@ -286,6 +293,18 @@ That is what could not be taken back, and what would never take effect."
                                             (file-name-nondirectory file)
                                             (line-number-at-pos)
                                             (error-message-string err)))))))))))
+
+(defun genie-validate-scan (request)
+  "Read changed Lisp files from REQUEST, deferring live names to the editor."
+  (pcase-let ((`(,files ,wishes ,parens) request)
+              (definitions nil))
+    (let ((genie-validate--check-name
+           (lambda (name file)
+             (when (symbolp name) (push (cons name file) definitions))
+             nil)))
+      (list (mapcan #'genie-validate-reversible wishes)
+            definitions (genie-validate-heavy files)
+            (when parens (genie-validate--parens files))))))
 
 (defun genie-validate--like-here ()
   "Return a form to make a batch Emacs resemble this one before init.el.

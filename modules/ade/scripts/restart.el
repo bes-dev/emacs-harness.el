@@ -40,14 +40,14 @@
   (ade-test-wait)
   (with-timeout (6 (error "Restore timeout"))
     (while emacs-ade--restoring (accept-process-output nil .01)))
-  (cl-assert (equal emacs-ade--space "Project"))
+  (cl-assert (equal (emacs-ade--field :space) "Project"))
   (cl-assert (= (length (emacs-ade--visible)) 2))
-  (cl-assert (equal (plist-get (car emacs-ade--tasks) :space) "Project"))
-  (cl-assert (eq 'unknown (plist-get (car emacs-ade--tasks) :state)))
-  (cl-assert (= 2 (length (cdr (assoc "Pair" emacs-ade--groups)))))
+  (cl-assert (equal (plist-get (car (emacs-ade--field :tasks)) :space) "Project"))
+  (cl-assert (eq 'unknown (plist-get (car (emacs-ade--field :tasks)) :state)))
+  (cl-assert (= 2 (length (cdr (assoc "Pair" (emacs-ade--field :groups))))))
   (let (finished)
     (emacs-harness-archive-page
-     (emacs-ade-history-directory) (cdr (assoc "Pair" emacs-ade--groups)) "" nil
+     (emacs-ade-history-directory) (cdr (assoc "Pair" (emacs-ade--field :groups))) "" nil
      (lambda (page why)
        (cl-assert (not why))
        (cl-assert (= 4 (length (car page))))
@@ -71,7 +71,7 @@
       (while (or emacs-ade-checkpoint--timer
                  (emacs-harness-store-pending-p emacs-ade-state-file))
         (accept-process-output nil .02)))
-    (cl-assert (equal (cdar (plist-get emacs-ade--snapshot :drafts)) "Do not send again"))
+    (cl-assert (equal (cdar (plist-get (emacs-ade--field :snapshot) :drafts)) "Do not send again"))
     (write-region "ready" nil (expand-file-name "checkpoint-ready" "~/") nil 'silent)
     (while t (accept-process-output nil .1)))
   (cl-assert (cl-some (lambda (row)
@@ -82,7 +82,7 @@
   (dolist (buf emacs-ade--buffers)
     (with-current-buffer buf
       (cl-assert (equal (emacs-harness-chat-id)
-                        (plist-get (cdr (assoc emacs-ade--id emacs-ade--catalog)) :session)))
+                        (plist-get (cdr (assoc emacs-ade--id (emacs-ade--field :chats))) :session)))
       (cl-assert (string-match-p "Fixture complete" (buffer-string)))))
   (emacs-ade-history)
   (with-timeout (6 (error "History timeout"))

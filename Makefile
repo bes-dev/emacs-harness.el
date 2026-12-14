@@ -1,6 +1,7 @@
 EMACS ?= emacs
 FILES = emacs-harness-task.el emacs-harness-archive.el emacs-harness-review.el emacs-harness-delivery.el emacs-harness-anchor.el emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
-        emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-ui.el emacs-harness-table.el emacs-harness-graph.el emacs-harness-inspect.el emacs-harness-events.el emacs-harness-jobs.el emacs-harness-chat.el \
+        emacs-harness-tools.el emacs-harness-ui.el emacs-harness-jobs.el emacs-harness-markdown.el emacs-harness-table.el emacs-harness-graph.el emacs-harness-inspect.el emacs-harness-events.el \
+        emacs-harness-chat-state.el emacs-harness-transcript.el emacs-harness-chat-session.el emacs-harness-chat.el \
         emacs-harness-sessions.el emacs-harness.el
 
 .PHONY: all compile checkdoc test clean
@@ -26,6 +27,8 @@ modules: all
 	done
 
 smoke:
+	HARNESS_MODULES="$(MODULES)" $(EMACS) -Q --batch -L . -l test/architecture.el
+	HARNESS_MODULES="$(MODULES)" $(EMACS) -Q --batch -L . -l test/lifetime.el
 	$(EMACS) -Q --batch -L . -l examples/harness-example.el --eval '(dolist (f (quote (emacs-harness-chat emacs-harness-tools emacs-harness-ui emacs-ade coauthor genie harness-wiki))) (when (featurep f) (error "Eager dependency %s" f)))'
 	@set -e; for module in $(MODULES); do \
 	  $(EMACS) -Q --batch -L . -l emacs-harness --eval "(emacs-harness-use '$$module)"; \

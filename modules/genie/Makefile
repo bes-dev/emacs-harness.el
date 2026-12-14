@@ -1,6 +1,6 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
-FILES  = genie-wish.el genie-live.el genie-chat.el genie-validate.el genie-packages.el \
+FILES  = genie-wish.el genie-git.el genie-live.el genie-chat.el genie-validate.el genie-packages.el \
          genie-trail.el genie-pipeline.el genie-spell.el genie-habits.el genie-lamp.el genie.el
 
 .PHONY: all compile checkdoc test lint clean

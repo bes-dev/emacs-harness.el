@@ -33,6 +33,8 @@
 
 (require 'cl-lib)
 (require 'button)
+(require 'emacs-harness-ui)
+(require 'emacs-harness-jobs)
 
 (defface emacs-harness-markdown-heading '((t :inherit bold :height 1.1))
   "Face for a heading."
@@ -61,7 +63,10 @@ Nil leaves such links as plain text.")
 (define-button-type 'emacs-harness-markdown-file
   'follow-link t 'help-echo "Open this file"
   'action (lambda (button)
-            (find-file-other-window (button-get button 'file))
+            (let ((file (button-get button 'file)))
+              (unless (and (not (file-remote-p file)) (file-exists-p file))
+                (user-error "Local path unavailable: %s" file))
+              (find-file-other-window file))
             (when-let* ((line (button-get button 'line)))
               (goto-char (point-min))
               (forward-line (1- line)))))
@@ -84,6 +89,46 @@ Nil leaves such links as plain text.")
   (goto-char beg)
   (while (re-search-forward regexp end t)
     (save-match-data (funcall function))))
+
+(defvar-local emacs-harness-markdown--paths nil "File links awaiting verification.")
+(defvar-local emacs-harness-markdown--checking nil "Cancel the current path check.")
+
+(defun emacs-harness-markdown-reset ()
+  "Cancel pending link verification."
+  (when (functionp emacs-harness-markdown--checking)
+    (funcall emacs-harness-markdown--checking))
+  (setq emacs-harness-markdown--checking nil emacs-harness-markdown--paths nil))
+
+(defun emacs-harness-markdown--existing (paths)
+  "Return the local PATHS that still exist in a worker."
+  (cl-remove-if-not (lambda (path) (and (not (file-remote-p path)) (file-exists-p path))) paths))
+
+(defun emacs-harness-markdown--verify ()
+  "Check one batch of paths and decorate only the original text."
+  (when (and emacs-harness-markdown--paths (not emacs-harness-markdown--checking))
+    (let ((view (current-buffer)) (batch emacs-harness-markdown--paths)
+          (token (list 'checking)))
+      (setq emacs-harness-markdown--paths nil emacs-harness-markdown--checking token)
+      (let ((cancel
+             (emacs-harness-job
+              "emacs-harness-markdown" 'emacs-harness-markdown--existing
+              (delete-dups (mapcar #'car batch))
+              (lambda (paths _why)
+                (when (and (buffer-live-p view)
+                           (eq token (buffer-local-value 'emacs-harness-markdown--checking view)))
+                  (with-current-buffer view
+                    (setq emacs-harness-markdown--checking nil)
+                    (save-restriction
+                      (widen)
+                      (with-silent-modifications
+                        (pcase-dolist (`(,file ,beg ,end ,line ,text) batch)
+                          (when (and (member file paths) (< beg end)
+                                     (equal text (buffer-substring-no-properties beg end)))
+                            (make-text-button beg end 'type 'emacs-harness-markdown-file
+                                              'file file 'line line)))))
+                    (emacs-harness-markdown--verify)))))))
+        (when (eq token emacs-harness-markdown--checking)
+          (setq token cancel emacs-harness-markdown--checking cancel))))))
 
 (defun emacs-harness-markdown--inline (beg end directory)
   "Dress what stands within the line from BEG to END.
@@ -136,11 +181,15 @@ Paths are looked up against DIRECTORY."
    "\\(?:^\\|[ \t(`\"']\\)\\(\\(?:~\\|\\.\\{0,2\\}\\)?/[^ \t\n`\"'()<>:,;]+\\)\\(?::\\([0-9]+\\)\\)?"
    (lambda ()
      (let ((file (expand-file-name (match-string-no-properties 1) directory)))
-       (when (and (not (file-remote-p file)) (file-exists-p file))
-         (make-text-button (match-beginning 1) (or (match-end 2) (match-end 1))
-                           'type 'emacs-harness-markdown-file 'file file
-                           'line (and (match-string 2)
-                                      (string-to-number (match-string 2)))))))))
+       (unless (file-remote-p file)
+         (let ((start (match-beginning 1)) (stop (or (match-end 2) (match-end 1))))
+           (push (list file (copy-marker start t) (copy-marker stop)
+                       (and (match-string 2) (string-to-number (match-string 2)))
+                       (buffer-substring-no-properties start stop))
+                 emacs-harness-markdown--paths)
+           (add-hook 'kill-buffer-hook #'emacs-harness-markdown-reset nil t)
+           (add-hook 'change-major-mode-hook #'emacs-harness-markdown-reset nil t)
+           (emacs-harness-ui-request-refresh #'emacs-harness-markdown--verify)))))))
 
 (defun emacs-harness-markdown-line (beg end fence directory prefix)
   "Dress the line of markdown from BEG to END; return whether a fence is open.
@@ -150,43 +199,43 @@ it are indented with, which a block's side rule is added to.  The text
 is not changed: marks are hidden, and faces and buttons are laid over."
   (save-excursion
     (goto-char beg)
-    (let ((ruled (concat prefix (propertize "│ " 'face 'emacs-harness-markdown-rule))))
+    (cond
+     ((looking-at "[ \t]*```\\(.*\\)$")
+      ;; The fence itself is not for reading.  One that names a language
+      ;; shows the name, small, above the block; any other is not shown.
+      (if (or fence (string-empty-p (match-string 1)))
+          (emacs-harness-markdown--hide beg (min (1+ end) (point-max)))
+        (put-text-property beg end 'display
+                           (propertize (match-string 1)
+                                       'face 'emacs-harness-markdown-rule)))
+      (not fence))
+     (fence
+      (let ((ruled (concat prefix (propertize "│ " 'face 'emacs-harness-markdown-rule))))
+        (add-text-properties beg (min (1+ end) (point-max))
+                             (list 'line-prefix ruled 'wrap-prefix ruled)))
+      (add-face-text-property beg end 'emacs-harness-markdown-block)
+      t)
+     (t
       (cond
-       ((looking-at "[ \t]*```\\(.*\\)$")
-        ;; The fence itself is not for reading.  One that names a language
-        ;; shows the name, small, above the block; any other is not shown.
-        (if (or fence (string-empty-p (match-string 1)))
-            (emacs-harness-markdown--hide beg (min (1+ end) (point-max)))
-          (put-text-property beg end 'display
-                             (propertize (match-string 1)
-                                         'face 'emacs-harness-markdown-rule)))
-        (not fence))
-       (fence
-        (add-text-properties
-         beg (min (1+ end) (point-max))
-         (list 'line-prefix ruled 'wrap-prefix ruled))
-        (add-face-text-property beg end 'emacs-harness-markdown-block)
-        t)
-       (t
-        (cond
-         ((looking-at "\\(#+ +\\)\\(.*\\)$")
-          (emacs-harness-markdown--hide (match-beginning 1) (match-end 1))
-          (add-face-text-property (match-beginning 2) (match-end 2)
-                                  'emacs-harness-markdown-heading))
-         ((looking-at "[ \t]*\\([-*]\\) ")
-          (put-text-property (match-beginning 1) (match-end 1) 'display
-                             (propertize "•" 'face 'emacs-harness-markdown-rule)))
-         ((looking-at "\\(> ?\\)\\(.*\\)$")
-          (put-text-property (match-beginning 1) (match-end 1) 'display
-                             (propertize "▎ " 'face 'emacs-harness-markdown-rule))
-          (add-face-text-property (match-beginning 2) (match-end 2)
-                                  'emacs-harness-markdown-quote))
-         ((looking-at "\\(?:-\\{3,\\}\\|\\*\\{3,\\}\\|_\\{3,\\}\\)[ \t]*$")
-          (put-text-property beg end 'display
-                             (propertize (make-string 24 ?─)
-                                         'face 'emacs-harness-markdown-rule))))
-        (emacs-harness-markdown--inline beg end directory)
-        nil)))))
+       ((looking-at "\\(#+ +\\)\\(.*\\)$")
+        (emacs-harness-markdown--hide (match-beginning 1) (match-end 1))
+        (add-face-text-property (match-beginning 2) (match-end 2)
+                                'emacs-harness-markdown-heading))
+       ((looking-at "[ \t]*\\([-*]\\) ")
+        (put-text-property (match-beginning 1) (match-end 1) 'display
+                           (propertize "•" 'face 'emacs-harness-markdown-rule)))
+       ((looking-at "\\(> ?\\)\\(.*\\)$")
+        (put-text-property (match-beginning 1) (match-end 1) 'display
+                           (propertize "▎ " 'face 'emacs-harness-markdown-rule))
+        (add-face-text-property (match-beginning 2) (match-end 2)
+                                'emacs-harness-markdown-quote))
+       ((looking-at "\\(?:-\\{3,\\}\\|\\*\\{3,\\}\\|_\\{3,\\}\\)[ \t]*$")
+        (put-text-property beg end 'display
+                           (propertize (make-string 24 ?─)
+                                       'face 'emacs-harness-markdown-rule))))
+      (when (save-excursion (re-search-forward "[*/[`]" end t))
+        (emacs-harness-markdown--inline beg end directory))
+      nil))))
 
 (provide 'emacs-harness-markdown)
 ;;; emacs-harness-markdown.el ends here

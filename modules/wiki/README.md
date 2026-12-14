@@ -141,7 +141,14 @@ Capture creates missing directories and leaves a new page unsaved. On save, an e
 
 ## Data flow
 
-A batch Emacs reads files and runs searches. The editor assembles an in-memory graph from plain metadata. A save schedules a refresh. The worker enumerates files, reuses unchanged metadata by file stamp and reparses edited or unsaved pages. The editor rebuilds relationships across the updated index. Use `g` after external changes. Search ranks title, ID, tags, aliases, description and body and returns up to 80 results. Each root has its own overview, history and conversation.
+A single save reads the saved page in a worker. The graph updates outgoing
+links, readers of changed names and diagnostics for the affected targets.
+Aliases, ambiguous basenames, deleted pages and previously missing targets
+are included. Overlapping refreshes coalesce. Use `g` after external edits
+to scan file stamps and reconcile additions, changes and deletions.
+Changing agenda rules triggers a fresh index.
+
+Search ranks title, ID, tags, aliases, description and body and returns up to 80 results. Each root has its own overview, history and conversation.
 
 Root index and log, projects, resources and raw sources are in scope. Top-level chat and archive directories, dotfiles and symlink components are outside the index. Raw chunks contribute IDs only. Open raw files read-only through the wiki. Search covers source maps. This is a local trusted-files workflow, without filesystem sandboxing.
 

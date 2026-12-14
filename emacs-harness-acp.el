@@ -333,8 +333,12 @@ second kind, and they are the ones left waiting if nobody tells them."
   "Give busy agents a fair share of a single time budget."
   (let ((deadline (+ (float-time) 0.003)))
     (unwind-protect
-        (while (and emacs-harness-acp--ready (< (float-time) deadline))
-          (emacs-harness-acp--drain (pop emacs-harness-acp--ready) deadline))
+        (when emacs-harness-acp--ready
+          ;; Always advance one agent, then yield to pending input.
+          (emacs-harness-acp--drain (pop emacs-harness-acp--ready) deadline)
+          (while (and emacs-harness-acp--ready (< (float-time) deadline)
+                      (not (input-pending-p)))
+            (emacs-harness-acp--drain (pop emacs-harness-acp--ready) deadline)))
       (setq emacs-harness-acp--timer nil)
       (emacs-harness-acp--schedule))))
 

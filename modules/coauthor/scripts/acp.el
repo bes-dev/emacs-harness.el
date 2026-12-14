@@ -35,7 +35,7 @@
 (when-let* ((path (getenv "GENIE_PATH")))
   (add-to-list 'load-path path)
   (require 'genie)
-  (let ((genie-elmee-args '("-m" "ollama/stub"))
+  (let ((emacs-harness-elmee-args '("-m" "ollama/stub"))
         (transient-mark-mode t))
     (with-temp-buffer
       (insert "Origin-selection outside")
@@ -44,8 +44,8 @@
       (let ((chat (genie-chat-open default-directory :name " *Genie integration*")))
         (unwind-protect
             (progn
-              (genie-chat-submit chat "Use the editor context")
-              (while (genie-chat-busy-p chat) (accept-process-output nil .05))
+              (emacs-harness-chat-submit chat "Use the editor context")
+              (while (emacs-harness-chat-busy-p chat) (accept-process-output nil .05))
               (unless (equal (emacs-harness-chat-reply chat) "Editor context received")
                 (error "Genie context failed %S" (emacs-harness-chat-reply chat))))
           (kill-buffer chat)))))

@@ -47,7 +47,7 @@
 
 (defvar genie-lamp-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
+    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
     (define-key map (kbd "RET") #'genie-lamp-visit)
     (define-key map "t" #'genie-lamp-toggle)
     (define-key map "e" #'genie-lamp-effects)
@@ -58,9 +58,8 @@
 
 (define-key genie-lamp-mode-map (kbd "SPC") #'genie-lamp-effects)
 (define-key genie-lamp-mode-map "N" #'genie)
-(emacs-harness-ui-list-keys genie-lamp-mode-map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
 
-(define-derived-mode genie-lamp-mode tabulated-list-mode "genie-lamp"
+(define-derived-mode genie-lamp-mode emacs-harness-ui-rows-mode "genie-lamp"
   "The wishes this Emacs was granted.
 \\<genie-lamp-mode-map>\\[genie-lamp-toggle] switches the wish at point off \
 or back on, \\[genie-lamp-effects] shows what it changed,
@@ -73,7 +72,6 @@ good, \\[genie] makes a new one."
                  ("e" "effects" genie-lamp-effects) ("N" "new" genie) ("q" "back" quit-window)))
               emacs-harness-ui-sections
               '(("Wishes" genie genie-lamp-visit genie-lamp-toggle genie-lamp-effects genie-lamp-forget))
-              emacs-harness-ui-target #'tabulated-list-get-id
               emacs-harness-ui-actions
               (lambda ()
                 (append (when (tabulated-list-get-id)
@@ -116,7 +114,7 @@ good, \\[genie] makes a new one."
   (with-current-buffer (get-buffer-create "*genie lamp*")
     (genie-lamp-mode)
     (genie-lamp--fill)
-    (tabulated-list-print t)
+    (emacs-harness-ui-print-rows)
     (pop-to-buffer (current-buffer))
     (unless tabulated-list-entries (message "No wishes yet.  N creates one, ? shows actions"))))
 

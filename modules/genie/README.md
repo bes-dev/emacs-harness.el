@@ -184,7 +184,7 @@ free, does the option exist, is there already a command for this.
   you as a diff before it is applied**, with what it uses named (unless you
   dropped `risky-code` from `genie-confirm`).
 - **Risky calls are named** — processes, the network, file deletion, Emacs's
-  own lifetime (`genie-risky-functions`) — and with `risky-code` in
+  own lifetime (`emacs-harness-risky-functions`) — and with `risky-code` in
   `genie-confirm` they are asked about first. This is a courtesy, not a
   sandbox: it reads the code for names, and code can reach those functions
   without naming them.
@@ -253,7 +253,7 @@ with `compile`, a search with `rgrep`, a directory in Dired — so what it
 leaves is a buffer you go on from, `next-error` and all. The window you
 are in stays yours. Each edit it makes to a file is brought to the screen
 in another window, at the place that changed, with the new lines lit;
-after `genie-follow-seconds` the light goes out and a window that was
+after `emacs-harness-follow-seconds` the light goes out and a window that was
 opened only to show it closes. (A wish is judged by what Emacs becomes:
 the files of the configuration are not put on the screen.) `M-x genie-trail-mode` puts the steps of
 the turn along the top of the frame, in the tab bar, the finished ones
@@ -306,7 +306,7 @@ In any chat:
   marked when it ends, with the reason if it failed.
 - **Links.** Paths in an answer open on `RET`/click, as do URLs and
   `[text](links)`; `[[wikilinks]]` open the page of that name under
-  `genie-chat-wiki-roots`.
+  `emacs-harness-chat-wiki-roots`.
 - **Signing in.** A model that needs an account says so; `M-x genie-login`
   runs elmee's browser sign-in.
 
@@ -315,7 +315,7 @@ In any chat:
 You need Emacs 28.1 or later, git, and **[elmee](https://github.com/bes-dev/elmee)**
 on `PATH` — a fast agent in Rust that genie drives over the
 [Agent Client Protocol](https://agentclientprotocol.com). Pass it a model with
-`genie-elmee-args`, e.g. `'("-m" "ollama/qwen3-coder:latest")`, or switch
+`emacs-harness-elmee-args`, e.g. `'("-m" "ollama/qwen3-coder:latest")`, or switch
 inside a chat with `C-c C-m`.
 
 Install [Emacs Harness](../../README.md#install) once. This checkout
@@ -370,11 +370,11 @@ hunks, then `a` or `r` to apply or reject the **whole wish**.
 | `genie-validate` | `'batch` | `'batch` / `'parens` / `nil` |
 | `genie-validate-timeout` | `120` | Seconds before validation is killed (package installs are slow) |
 | `genie-repair-attempts` | `2` | Times a refused change goes back to the genie |
-| `genie-risky-functions` | processes, network, deletion… | What conjured code must ask before calling |
+| `emacs-harness-risky-functions` | processes, network, deletion… | What conjured code must ask before calling |
 | `genie-manual-file` | `"GENIE.md"` | The manual the genie keeps, relative to the root |
-| `genie-elmee-program`, `genie-elmee-args` | | elmee invocation |
-| `genie-chat-show-thoughts` | `nil` | Write a model's reasoning into the chat |
-| `genie-chat-wiki-roots` | `nil` | Where a `[[wikilink]]` in an answer is looked up |
+| `emacs-harness-elmee-program`, `emacs-harness-elmee-args` | | elmee invocation |
+| `emacs-harness-chat-show-thoughts` | `nil` | Write a model's reasoning into the chat |
+| `emacs-harness-chat-wiki-roots` | `nil` | Where a `[[wikilink]]` in an answer is looked up |
 
 ## The pieces
 
@@ -384,12 +384,13 @@ One file, one job; each usable without the ones below it.
 |---|---|
 | `genie-wish.el` | Wishes that can be taken back: the effects, switching, loading. Depends on nothing. |
 | Emacs Harness | ACP, live editor tools, change highlighting, project chat, Markdown and session browser. |
-| `genie-live.el` | Genie confirmation policy and compatibility options. |
-| `genie-chat.el` | Genie names for the shared chat commands. |
+| `genie-live.el` | Genie confirmation policy. |
+| `genie-chat.el` | Chat setup and the project, login and session commands. |
 | `genie-validate.el` | Whether a change may be applied: can it be taken back, does the config start, does it name what exists. |
 | `genie-packages.el` | A package installed into a running Emacs: what it replaces is loaded again, so it works at once and its dependents compile against it. |
 | `genie-trail.el` | The steps of the agent's turn, along the top of the frame. |
-| `genie-pipeline.el` | A change to the configuration, start to finish: the turn, the review, the commit, making it live, undo. |
+| `genie-pipeline.el` | Turn, validation, review and application coordination. |
+| `genie-git.el` | Git snapshots, detection, commit, rollback and undo in a worker. |
 | `genie-spell.el` | Cantrips, spells and registers. |
 | `genie-habits.el` | What recurs in how you worked, read from the histories Emacs already keeps, and `genie-reflect`, which asks the genie what to change because of it. |
 | `genie-lamp.el` | The list of wishes. |
@@ -397,14 +398,22 @@ One file, one job; each usable without the ones below it.
 
 For new modules use `emacs-harness-module`, `emacs-harness-submit`,
 `emacs-harness-once` or `emacs-harness-chat-open`. The transport API moved
-from `genie-acp-*` to `emacs-harness-acp-*`. Genie commands and user options
-keep their names. The project chat major mode is now `emacs-harness-chat-mode`.
+from `genie-acp-*` to `emacs-harness-acp-*`. Use `emacs-harness-chat-*` and
+`emacs-harness-sessions-*` for shared operations. The entry commands
+`genie-ask`, `genie-login`, `genie-sessions` and `genie-chat-open` remain.
+
+Older configurations should replace the `genie-` prefix with
+`emacs-harness-` for `elmee-program`, `elmee-args`, `chat-show-thoughts`,
+`chat-wiki-roots`, `follow-seconds` and `risky-functions`. Genie retains
+its own wish options. Its approval setting applies to its spells and
+configuration chat. Loading Genie leaves other sessions' policies alone.
 
 ## Development
 
 From this directory use `make all`. Interactive work runs snapshot,
-change detection, review diff, commit, restore and undo jobs outside the
-editor. One Git transaction runs at a time. Review failure leaves a
+change detection, review diff, static file checks, commit, restore and
+undo jobs outside the editor. Checks for existing function definitions
+run in the live editor. One Git transaction runs at a time. Review failure leaves a
 visible error. Undo checks HEAD and touched files again after approval
 and preserves unrelated staged changes. Batch calls can set
 `genie-async-history` to t to exercise the asynchronous path. Live Lisp

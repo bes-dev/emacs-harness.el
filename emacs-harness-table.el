@@ -56,8 +56,7 @@
   "Read rows from the live owner without moving focus."
   (unless (buffer-live-p emacs-harness-table-owner) (user-error "Source closed"))
   (let ((fn emacs-harness-table--source)
-        (id (tabulated-list-get-id))
-        (line (line-number-at-pos)))
+        (id (tabulated-list-get-id)))
     (let* ((rows (with-current-buffer emacs-harness-table-owner (funcall fn)))
            (size emacs-harness-table-page-size)
            (i (and id (not emacs-harness-table--jumping)
@@ -66,14 +65,8 @@
       (setq emacs-harness-table--count (length rows)
             emacs-harness-table--page (cadr page)
             tabulated-list-entries (car page)))
-    (tabulated-list-print t)
-    (cl-incf emacs-harness-table--revision)
-    (when (and tabulated-list-entries
-               (or (not (tabulated-list-get-id))
-                   (and id (not (equal id (tabulated-list-get-id))))))
-      (goto-char (point-min))
-      (forward-line (1- (min line (length tabulated-list-entries))))
-      (unless (tabulated-list-get-id) (emacs-harness-ui-previous-row)))))
+    (emacs-harness-ui-print-rows)
+    (cl-incf emacs-harness-table--revision)))
 
 (defun emacs-harness-table-visible-p (name)
   "Return non-nil if this owner's table NAME is visible."
@@ -105,18 +98,16 @@
                    (= revision emacs-harness-table--revision))
           (emacs-harness-table-refresh))))))
 
-(define-derived-mode emacs-harness-table-mode tabulated-list-mode "Harness table"
+(define-derived-mode emacs-harness-table-mode emacs-harness-ui-rows-mode "Harness table"
   "Inspect rows and use the local action panel."
-  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
-              revert-buffer-function #'emacs-harness-table-refresh
+  (setq-local revert-buffer-function #'emacs-harness-table-refresh
               emacs-harness-ui-actions
               (lambda ()
                 (append (and (tabulated-list-get-id) emacs-harness-table--actions)
                         (when (> emacs-harness-table--count emacs-harness-table-page-size)
                           (list (cons "Previous page" (key-binding "[")) (cons "Next page" (key-binding "]"))))
                         emacs-harness-table--general
-                        '(("Refresh" . revert-buffer) ("Close" . quit-window)))))
-  (hl-line-mode 1))
+                        '(("Refresh" . revert-buffer) ("Close" . quit-window))))))
 
 (defun emacs-harness-table-open (name columns source actions &optional same-window)
   "Open an owned read-only table NAME with COLUMNS and rows from SOURCE.
@@ -138,7 +129,6 @@ use the selected window.  Use unique stable IDs without secrets."
             tabulated-list-format (copy-tree columns t))
       (let ((map (make-sparse-keymap)) hints)
         (set-keymap-parent map emacs-harness-table-mode-map)
-        (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
         (define-key map "[" (lambda () (interactive) (emacs-harness-table-page -1)))
         (define-key map "]" (lambda () (interactive) (emacs-harness-table-page 1)))
         (dolist (action actions)

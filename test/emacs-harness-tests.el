@@ -563,5 +563,18 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
                         :type 'user-error)
         (kill-buffer chat)))))
 
+(ert-deftest harness-done-may-release-owner ()
+  (with-temp-buffer
+    (let ((owner (emacs-harness-module :name "outside")))
+      (emacs-harness-bind owner)
+      (setq emacs-harness-text "answer"
+            emacs-harness-job
+            (emacs-harness--make-turn :what "Probe"
+                                      :done (lambda (_) (emacs-harness-shutdown owner))))
+      (emacs-harness--finish t)
+      (should-not emacs-harness-owner)
+      (should-not emacs-harness-latest)
+      (should-not emacs-harness-job))))
+
 (provide 'emacs-harness-tests)
 ;;; emacs-harness-tests.el ends here

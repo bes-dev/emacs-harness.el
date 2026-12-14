@@ -120,12 +120,13 @@ An older spell whose name a newer one reused is labeled NAME<2>, NAME<3>…"
 
 (defun genie--learn-spell (answer &optional cast-now)
   "Extract the conjured command from ANSWER, screen it, eval it, arm it.
-Risky calls (see `genie-risky-functions') need confirmation before
+Risky calls (see `emacs-harness-risky-functions') need confirmation before
 anything is evaluated.  With CAST-NOW (a cantrip), immediately invoke
 the command where it was asked from."
   (condition-case err
       (let ((code (string-trim (genie--extract-elisp answer))))
-        (emacs-harness-live-screen code)
+        (let ((emacs-harness-confirm-risky-function #'genie--confirm-code))
+          (emacs-harness-live-screen code))
         (let* ((fn (genie--eval-spell code))
                (entry (list fn (symbol-function fn) code)))
           (push entry genie--spells)
@@ -147,11 +148,11 @@ A spell is one function written from one request, so its agent carries
 no tools, no history and a one-line prompt: what reaches the model is
 the request and little else, which is what makes a cantrip quick on a
 local model."
-  (append (list genie-elmee-program "--acp" "--no-session" "--tools" ""
+  (append (list emacs-harness-elmee-program "--acp" "--no-session" "--tools" ""
                 "--system-prompt"
                 (format "You write Emacs Lisp for Emacs %s. Reply with code \
 only." emacs-version))
-          genie-elmee-args))
+          emacs-harness-elmee-args))
 
 (defun genie--spell-require-ready ()
   "Signal unless a spell may be conjured now: one at a time."
@@ -233,7 +234,7 @@ natural reading of the request.")
       (emacs-harness-live-at
        target
        (lambda ()
-         (let ((journal genie--journal) (said (current-message)))
+         (let ((journal emacs-harness-journal) (said (current-message)))
            (genie--cast entry)
            ;; Whatever the cantrip itself said keeps the echo area; genie
            ;; only adds the undo hint, and only when there is an effect.
@@ -241,7 +242,7 @@ natural reading of the request.")
                     (if (equal (current-message) said)
                         (format "🧞 %s" name) ; it said nothing of its own
                       (current-message))
-                    (if (eq genie--journal journal)
+                    (if (eq emacs-harness-journal journal)
                         ""              ; nothing to undo
                       " — M-x genie-undo reverts it"))))))))
 
