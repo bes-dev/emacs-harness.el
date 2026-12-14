@@ -116,7 +116,7 @@
           (when emacs-harness-task-create-function '(("Create local task" . harness-wiki-task)))
           (unless (or buffer-read-only (string-prefix-p "raw/" (harness-wiki-id)))
             '(("Insert link" . harness-wiki-insert-link) ("Toggle task" . harness-wiki-toggle-task)
-              ("Review" . harness-wiki-review)))))
+              ("Local note" . harness-wiki-annotate) ("Review" . harness-wiki-review)))))
 
 (define-key harness-wiki-page-mode-map (kbd "C-c ?") #'emacs-harness-ui-choose)
 

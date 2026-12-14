@@ -13,6 +13,33 @@
 
 (defvar-local emacs-harness-table-owner nil "Source buffer of this view.")
 (defvar-local emacs-harness-table--source nil "Function producing tabulated entries.")
+(defvar emacs-harness-table--jumping nil "Explicit navigation overrides automatic row tracking.")
+(defvar-local emacs-harness-table--page 0 "Current zero-based table page.")
+(defvar-local emacs-harness-table--count 0 "Total rows in the current snapshot.")
+(defconst emacs-harness-table-page-size 250 "Maximum rendered rows per table page.")
+
+(defun emacs-harness-table-page (step)
+  "Move STEP pages, preserving the local owner and actions."
+  (let ((to (+ emacs-harness-table--page step)))
+    (unless (and (>= to 0) (< (* to emacs-harness-table-page-size) emacs-harness-table--count))
+      (user-error "No more pages"))
+    (setq emacs-harness-table--page to)
+    (goto-char (point-min))
+    (let ((emacs-harness-table--jumping t)) (emacs-harness-table-refresh))
+    (goto-char (point-min))))
+
+(defun emacs-harness-table-locate (id)
+  "Visit ID even if the row is outside the rendered page."
+  (let* ((fn emacs-harness-table--source)
+         (rows (with-current-buffer emacs-harness-table-owner (funcall fn)))
+         (i (cl-position id rows :key #'car :test #'equal)))
+    (unless i (user-error "Row no longer available"))
+    (setq emacs-harness-table--page (/ i emacs-harness-table-page-size))
+    (let ((emacs-harness-table--jumping t)) (emacs-harness-table-refresh))
+    (goto-char (point-min))
+    (while (and (not (eobp)) (not (equal id (tabulated-list-get-id)))) (forward-line 1))))
+
+(defvar-local emacs-harness-table--revision 0 "Number of completed refreshes in this view.")
 (defvar-local emacs-harness-table--actions nil "Bound row actions for this view.")
 (defvar-local emacs-harness-table--general nil "Commands available even with no rows.")
 (defvar-local emacs-harness-table--views nil "Tables opened by this buffer.")
@@ -28,10 +55,25 @@
 (defun emacs-harness-table-refresh (&rest _)
   "Read rows from the live owner without moving focus."
   (unless (buffer-live-p emacs-harness-table-owner) (user-error "Source closed"))
-  (let ((fn emacs-harness-table--source))
-    (setq tabulated-list-entries (with-current-buffer emacs-harness-table-owner (funcall fn)))
+  (let ((fn emacs-harness-table--source)
+        (id (tabulated-list-get-id))
+        (line (line-number-at-pos)))
+    (let* ((rows (with-current-buffer emacs-harness-table-owner (funcall fn)))
+           (size emacs-harness-table-page-size)
+           (i (and id (not emacs-harness-table--jumping)
+                   (> (length rows) size) (cl-position id rows :key #'car :test #'equal)))
+           (page (emacs-harness-ui-page rows (if i (/ i size) emacs-harness-table--page) size)))
+      (setq emacs-harness-table--count (length rows)
+            emacs-harness-table--page (cadr page)
+            tabulated-list-entries (car page)))
     (tabulated-list-print t)
-    (unless (or (tabulated-list-get-id) (null tabulated-list-entries)) (goto-char (point-min)))))
+    (cl-incf emacs-harness-table--revision)
+    (when (and tabulated-list-entries
+               (or (not (tabulated-list-get-id))
+                   (and id (not (equal id (tabulated-list-get-id))))))
+      (goto-char (point-min))
+      (forward-line (1- (min line (length tabulated-list-entries))))
+      (unless (tabulated-list-get-id) (emacs-harness-ui-previous-row)))))
 
 (defun emacs-harness-table-visible-p (name)
   "Return non-nil if this owner's table NAME is visible."
@@ -50,6 +92,7 @@
 (defun emacs-harness-table--run (fn general)
   "Run FN after checking row identity, or pass nil for GENERAL commands."
   (let ((id (unless general (or (tabulated-list-get-id) (user-error "Choose a row"))))
+        (revision emacs-harness-table--revision)
         (source emacs-harness-table--source)
         (view (current-buffer)))
     (unless (buffer-live-p emacs-harness-table-owner) (user-error "Source closed"))
@@ -57,7 +100,10 @@
       (unless (or general (assoc id (funcall source))) (user-error "Row changed.  Press g to refresh"))
       (funcall fn id))
     (when (buffer-live-p view)
-      (with-current-buffer view (emacs-harness-table-refresh)))))
+      (with-current-buffer view
+        (when (and (eq source emacs-harness-table--source)
+                   (= revision emacs-harness-table--revision))
+          (emacs-harness-table-refresh))))))
 
 (define-derived-mode emacs-harness-table-mode tabulated-list-mode "Harness table"
   "Inspect rows and use the local action panel."
@@ -66,6 +112,8 @@
               emacs-harness-ui-actions
               (lambda ()
                 (append (and (tabulated-list-get-id) emacs-harness-table--actions)
+                        (when (> emacs-harness-table--count emacs-harness-table-page-size)
+                          (list (cons "Previous page" (key-binding "[")) (cons "Next page" (key-binding "]"))))
                         emacs-harness-table--general
                         '(("Refresh" . revert-buffer) ("Close" . quit-window)))))
   (hl-line-mode 1))
@@ -91,6 +139,8 @@ use the selected window.  Use unique stable IDs without secrets."
       (let ((map (make-sparse-keymap)) hints)
         (set-keymap-parent map emacs-harness-table-mode-map)
         (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
+        (define-key map "[" (lambda () (interactive) (emacs-harness-table-page -1)))
+        (define-key map "]" (lambda () (interactive) (emacs-harness-table-page 1)))
         (dolist (action actions)
           (let* ((key (nth 0 action)) (label (nth 1 action)) (fn (nth 2 action))
                  (general (eq (nth 3 action) 'always))
@@ -102,9 +152,12 @@ use the selected window.  Use unique stable IDs without secrets."
         (use-local-map map)
         (setq emacs-harness-table--actions (nreverse emacs-harness-table--actions)
               mode-line-format
-              (emacs-harness-ui-bar
-               (append '(("?" "actions" emacs-harness-ui-choose))
-                       (nreverse hints) '(("g" "refresh" revert-buffer) ("q" "back" quit-window))))))
+              (list '(:eval (when (> emacs-harness-table--count emacs-harness-table-page-size)
+                              (format " [ %d/%d ] " (1+ emacs-harness-table--page)
+                                      (ceiling emacs-harness-table--count emacs-harness-table-page-size))))
+                    (emacs-harness-ui-bar
+                     (append '(("?" "actions" emacs-harness-ui-choose))
+                       (nreverse hints) '(("g" "refresh" revert-buffer) ("q" "back" quit-window)))))))
       (tabulated-list-init-header)
       (emacs-harness-table-refresh))
     (if same-window (pop-to-buffer-same-window view) (pop-to-buffer view))

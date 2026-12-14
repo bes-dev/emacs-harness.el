@@ -9,6 +9,7 @@
 ;;; Code:
 
 (require 'emacs-ade-state)
+(require 'emacs-ade-files)
 (require 'tabulated-list)
 
 (declare-function emacs-ade-new "emacs-ade" (directory name))
@@ -133,7 +134,7 @@
     (unless branch (user-error "Only worktrees created here can be removed"))
     (dolist (buf (buffer-list))
       (with-current-buffer buf
-        (when (and (or buffer-file-name (derived-mode-p 'emacs-harness-chat-mode))
+        (when (and (or buffer-file-name (derived-mode-p 'emacs-harness-chat-mode 'shell-mode))
                    (string-prefix-p dir (expand-file-name (or buffer-file-name default-directory))))
           (user-error "Close %s before removing the worktree" (buffer-name)))))
     (when (yes-or-no-p (format "Remove clean worktree %s and keep branch %s? " path branch))
@@ -149,6 +150,17 @@
   (interactive "sChat name: ")
   (emacs-ade-new (or (tabulated-list-get-id) (user-error "Select a worktree")) name))
 
+(defun emacs-ade-worktrees-shell ()
+  "Open a shell in the selected worktree."
+  (interactive)
+  (emacs-ade-files-shell (or (tabulated-list-get-id) (user-error "Select a worktree"))))
+
+(defun emacs-ade-worktrees-changes ()
+  "Show Git status and diffs in the selected worktree."
+  (interactive)
+  (emacs-ade-files-show (file-name-as-directory
+                         (or (tabulated-list-get-id) (user-error "Select a worktree"))) t))
+
 (defvar emacs-ade-worktrees-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
@@ -159,6 +171,8 @@
     map)
   "Keymap for linked worktrees.")
 
+(define-key emacs-ade-worktrees-mode-map "!" #'emacs-ade-worktrees-shell)
+(define-key emacs-ade-worktrees-mode-map "v" #'emacs-ade-worktrees-changes)
 (define-key emacs-ade-worktrees-mode-map "N" #'emacs-ade-worktrees-add)
 (emacs-harness-ui-list-keys emacs-ade-worktrees-mode-map #'emacs-harness-ui-next-row
                             #'emacs-harness-ui-previous-row)
@@ -169,7 +183,9 @@
     (append
      (when path
        '(("Visit directory" . emacs-ade-worktrees-visit)
-         ("New chat here" . emacs-ade-worktrees-chat)))
+         ("New chat here" . emacs-ade-worktrees-chat)
+         ("Changes and diffs" . emacs-ade-worktrees-changes)
+         ("Worktree shell" . emacs-ade-worktrees-shell)))
      (unless emacs-ade-worktrees--busy
        (append '(("Add worktree" . emacs-ade-worktrees-add)
                  ("Refresh" . revert-buffer))

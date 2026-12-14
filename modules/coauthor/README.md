@@ -50,6 +50,10 @@ The margin opens on the right, or below the text on narrower frames.
 
 ### Local notes
 
+In Wiki press `C` on a page entry or `C-c k C` in an article to start a
+local note. Clearing a local edit and hiding it preserves the empty edit
+when resumed. The saved note stays unchanged until submission.
+
 Press `c` in the overview, type and press `C-c C-c` to save locally. Press
 `e` to edit your last message or `C-u e` to choose an earlier one. When a
 thread contains only agent messages, `e` adds your own annotation. Both

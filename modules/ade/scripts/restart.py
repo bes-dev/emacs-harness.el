@@ -30,6 +30,10 @@ class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         calls.append(req["messages"])
+        if "Interrupt this turn" in str(calls[-1]):
+            (Path(home) / "provider-received").touch()
+            time.sleep(8)
+            return
         self.send({"choices": [{"message": {"role": "assistant", "content": "Fixture complete"}}],
                    "usage": {"prompt_tokens": 8, "completion_tokens": 2}})
 
@@ -61,9 +65,10 @@ if __name__ == "__main__":
                 assert not path.stat().st_mode & 0o077
                 assert "NO-ATTACHMENT" not in path.read_text()
             if phase == "restore":
-                assert "Explicit follow-up" in str(calls[-1])
+                assert "Explicit follow-up" in str(calls[2])
+                assert "Interrupt this turn" in str(calls[-1])
                 assert "NO-SOURCE" not in str(calls[-1])
-            assert len(calls) == (3 if phase == "restore" else 2), (phase, len(calls))
+            assert len(calls) == (4 if phase == "restore" else 2), (phase, len(calls))
             assert all("Do not send" not in str(turn) for turn in calls)
             print(phase, "total provider requests:", len(calls))
         server.shutdown()

@@ -71,6 +71,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 (defvar-local emacs-ade--archived nil "Whether this live chat is archived.")
 (defvar-local emacs-ade--alias nil "Optional workspace label for this chat.")
 
+(defvar emacs-ade--layouts nil "Saved panel layouts keyed by workspace.")
 (defvar emacs-ade--snapshot nil "Ordered list of open chat IDs and selection.")
 (defvar emacs-ade--after-load nil "Commands to run after the first metadata read.")
 
@@ -104,6 +105,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                    emacs-ade--trees (plist-get data :trees)
                    emacs-ade--preferences (plist-get data :preferences)
                    emacs-ade--active-group (plist-get data :selected)
+                   emacs-ade--layouts (plist-get data :layouts)
                    emacs-ade--snapshot (plist-get data :snapshot)
                    emacs-ade--loaded file
                    emacs-ade--state-error nil))
@@ -127,7 +129,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
     (emacs-harness-store-write
      emacs-ade-state-file
      (copy-tree (list :version 1 :chats emacs-ade--catalog :groups emacs-ade--groups
-                      :spaces emacs-ade--spaces :space emacs-ade--space
+                      :spaces emacs-ade--spaces :space emacs-ade--space :layouts emacs-ade--layouts
                       :tasks emacs-ade--tasks :trees emacs-ade--trees :snapshot emacs-ade--snapshot
                       :selected emacs-ade--active-group :preferences emacs-ade--preferences))
      (lambda (_ok why)
@@ -545,12 +547,19 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                     (emacs-harness-ui-format (concat " C-c ? actions · C-c C-c send · C-c C-k hide · " names)))))
     (pop-to-buffer buf)))
 
-(defun emacs-ade-save-workspace ()
-  "Save open chat order, active group, focused chat and optional draft text."
+(defun emacs-ade-save-workspace (&optional automatic)
+  "Save layout and drafts.  AUTOMATIC preserves explicitly pinned layouts."
   (interactive)
   (emacs-ade--ready)
   (require 'emacs-ade-checkpoint)
   (setq emacs-ade--snapshot (emacs-ade-checkpoint-capture))
+  (let ((layout (list :space emacs-ade--space)))
+    (dolist (key '(:focus :docked :marks :feed :room :sidebar :panel))
+      (setq layout (plist-put layout key (plist-get emacs-ade--snapshot key))))
+    (let ((key (or emacs-ade--space :all)))
+      (unless (and automatic (plist-get (cdr (assoc key emacs-ade--layouts)) :pinned))
+        (setf (alist-get key emacs-ade--layouts nil nil #'equal)
+              (plist-put layout :pinned (not automatic))))))
   (emacs-ade--save))
 
 (defun emacs-ade--on-exit ()
@@ -560,7 +569,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                  (cl-some (lambda (buf) (and (buffer-live-p buf)
                                              (buffer-local-value 'emacs-ade--id buf)))
                           emacs-ade--buffers)))
-    (unless (bound-and-true-p emacs-ade--restoring) (emacs-ade-save-workspace))))
+    (unless (bound-and-true-p emacs-ade--restoring) (emacs-ade-save-workspace t))))
 
 (defvar emacs-ade--restoring nil "Token identifying the current restore.")
 

@@ -40,10 +40,10 @@
   (let* ((entry (emacs-harness-review-resolve key))
          (detail (emacs-harness-review-item-detail entry))
          (text (if (functionp detail) (with-current-buffer (car key) (funcall detail)) detail)))
-    (with-help-window "*Review details*"
-      (princ (format "%s · %s\n\n%s\n\n%s" (emacs-harness-review-item-kind entry)
+    (emacs-harness-ui-preview "Review"
+      (format "%s · %s\n\n%s\n\n%s" (emacs-harness-review-item-kind entry)
                      (buffer-name (car key)) (emacs-harness-review-item-title entry)
-                     (or text "Open the source for details."))))))
+                     (or text "Open the source for details.")))))
 
 (defun emacs-ade-review-filter (&optional _)
   "Choose which kinds of decisions to show."

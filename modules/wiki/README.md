@@ -31,6 +31,39 @@ On a branch, `o` visits the first matching reference in the linking page,
 including a source declaration. A cycle is marked ↻ and a repeated
 branch is marked ↩. Use `q` to leave the graph.
 
+## Preview, filter and annotate
+
+Use `SPC` on a page row or graph branch for a local preview. Branch
+previews show the linking page around its first matching reference.
+Return with `q`. Use `C` on a page row or `C-c k C` in an editable page
+to write a local Coauthor note. Entering the note starts no agent.
+
+Use `Q` in the overview to combine indexed filters. All terms must match.
+Plain terms search title, page ID and description. Use `/` for full text.
+
+| Query | Result |
+|---|---|
+| `path:projects/demo/ has:task` | Pages with open tasks in a project |
+| `tag:travel kind:article` | Articles tagged travel |
+| `links:resources/demo/guide` | References to an exact page ID |
+| `has:question is:changed` | Changed pages with open questions |
+
+## Moving a saved article
+
+In the overview press `M` on an article. Enter a root-relative ID
+without `.md` in an existing project or resource directory. Review the
+file list and link counts. Close affected pages and save pending Wiki
+edits before confirming with `C-c C-c`. Press `q` to leave the preview.
+
+A worker checks the plan again before writing. It updates resolved Wiki
+links, preserving labels and fragments. Ambiguous links, read-only
+references, hard links and conflicting destinations block the move.
+The operation handles links recognized by this index. External references,
+ordinary Markdown URLs, independent task source records and private note
+stores are outside its scope. Use a clean, backed-up vault without
+concurrent writers. A normal write failure triggers rollback. A process
+crash during a multi-file move may require recovery from backup.
+
 ## Local edits and tasks
 
 Refresh the overview with `g` or search with `/` to include unsaved
@@ -108,7 +141,7 @@ Capture creates missing directories and leaves a new page unsaved. On save, an e
 
 ## Data flow
 
-A batch Emacs reads files and runs searches. The editor assembles an in-memory graph from plain metadata. A save schedules a refresh. Use `g` after external changes. Search ranks title, ID, tags, aliases, description and body and returns up to 80 results. Each root has its own overview, history and conversation.
+A batch Emacs reads files and runs searches. The editor assembles an in-memory graph from plain metadata. A save schedules a refresh. The worker enumerates files, reuses unchanged metadata by file stamp and reparses edited or unsaved pages. The editor rebuilds relationships across the updated index. Use `g` after external changes. Search ranks title, ID, tags, aliases, description and body and returns up to 80 results. Each root has its own overview, history and conversation.
 
 Root index and log, projects, resources and raw sources are in scope. Top-level chat and archive directories, dotfiles and symlink components are outside the index. Raw chunks contribute IDs only. Open raw files read-only through the wiki. Search covers source maps. This is a local trusted-files workflow, without filesystem sandboxing.
 

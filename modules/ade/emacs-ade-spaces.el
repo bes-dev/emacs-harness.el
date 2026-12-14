@@ -90,6 +90,9 @@
   "Rename NAME and retain its tasks."
   (let ((entry (emacs-ade-spaces--entry name)) (new (read-string "Rename to: " name)))
     (emacs-ade-spaces--name new)
+    (when-let* ((layout (assoc name emacs-ade--layouts)))
+      (setcar layout new)
+      (setcdr layout (plist-put (cdr layout) :space new)))
     (setcar entry new)
     (when (equal name emacs-ade--space) (setq emacs-ade--space new))
     (dolist (task emacs-ade--tasks)
@@ -100,7 +103,8 @@
   "Remove NAME while retaining all tasks and conversations."
   (let ((entry (emacs-ade-spaces--entry name)))
     (when (yes-or-no-p (format "Remove workspace %s and keep its chats and tasks in All? " name))
-      (setq emacs-ade--spaces (delq entry emacs-ade--spaces))
+      (setq emacs-ade--layouts (assoc-delete-all name emacs-ade--layouts)
+            emacs-ade--spaces (delq entry emacs-ade--spaces))
       (when (equal name emacs-ade--space) (setq emacs-ade--space nil))
       (dolist (task emacs-ade--tasks)
         (when (equal name (plist-get task :space)) (plist-put task :space nil)))
@@ -125,6 +129,8 @@
      #'emacs-ade-spaces--rows
      (list '("RET" "Switch" emacs-ade-spaces-switch)
            (list "N" "New from marks" (lambda (_) (call-interactively #'emacs-ade-spaces-create)) t)
+           (list "r" "Switch and restore"
+                 (lambda (name) (emacs-ade-spaces-switch name) (emacs-ade-restore-workspace)))
            '("m" "Toggle chat" emacs-ade-spaces-member)
            '("R" "Rename" emacs-ade-spaces-rename)
            '("D" "Delete" emacs-ade-spaces-delete))

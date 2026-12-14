@@ -41,16 +41,20 @@ and reverse relations.  Each direction has its own row budget."
           (walk (list root) "" 1))))
     (nreverse rows)))
 
-(defun emacs-harness-graph-open (name root label edges directions visit choices &optional edge-visit)
+(defun emacs-harness-graph-open (name root label edges directions visit choices &optional edge-visit edge-preview)
   "Open an owned graph NAME at ROOT.
 LABEL maps an ID to text.  EDGES and DIRECTIONS follow
 `emacs-harness-graph-rows'.  VISIT opens one ID.  CHOICES returns
 a completion alist of unique labels and IDs on demand.  EDGE-VISIT
-receives the original source and destination of the selected edge."
+and EDGE-PREVIEW receive the source and destination of the edge."
   (let ((depth 2) past future view)
     (cl-labels
         ((draw ()
            (emacs-harness-graph-rows root label edges directions depth))
+         (on-edge (fn row)
+           (unless (caddr row) (user-error "Select a branch"))
+           (if (car row) (funcall fn (cadr row) (caddr row))
+             (funcall fn (caddr row) (cadr row))))
          (reset ()
            (with-current-buffer view (goto-char (point-min))))
          (focus (id)
@@ -64,10 +68,10 @@ receives the original source and destination of the selected edge."
              (append
               (when edge-visit
                 (list (list "o" "Open reference"
-                            (lambda (row)
-                              (unless (caddr row) (user-error "Select a branch"))
-                              (if (car row) (funcall edge-visit (cadr row) (caddr row))
-                                (funcall edge-visit (caddr row) (cadr row)))))))
+                            (lambda (row) (on-edge edge-visit row)))))
+              (when edge-preview
+                (list (list "SPC" "Preview reference"
+                            (lambda (row) (on-edge edge-preview row)))))
               (list
                (list "RET" "Open" (lambda (row) (funcall visit (cadr row))))
                (list "TAB" "Focus" (lambda (row) (focus (cadr row))))

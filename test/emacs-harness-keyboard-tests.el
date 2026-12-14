@@ -600,5 +600,69 @@
       (should (equal "unfinished" (buffer-string)))
       (erase-buffer))))
 
+(ert-deftest harness-draft-survives-narrowed-editor ()
+  (harness-keys-with-chats
+    (insert "begin-middle-end")
+    (emacs-harness-chat-toggle-input)
+    (set-buffer (window-buffer))
+    (narrow-to-region 7 13)
+    (goto-char 10)
+    (should (equal "begin-middle-end" (with-current-buffer a (emacs-harness-chat-input-text))))
+    (should-error (with-current-buffer a (emacs-harness-chat-send)) :type 'user-error)
+    (emacs-harness-chat-toggle-input)
+    (with-current-buffer a
+      (should (equal "begin-middle-end" (emacs-harness-chat-input-text)))
+      (should (= 9 (- (point) emacs-harness-chat--input))))))
+
+(ert-deftest harness-paged-table-selection-and-refresh-cost ()
+  (harness-keys-with-chats
+    (let ((rows (cl-loop for i from 1 to 670 collect (list i (vector (number-to-string i)))))
+          (reads 0))
+      (emacs-harness-table-open
+       "Large" [("Row" 0 nil)] (lambda () (cl-incf reads) rows)
+       (list (list "d" "Dismiss"
+                   (lambda (id)
+                     (setq rows (assq-delete-all id rows))
+                     (emacs-harness-table-update "Large")))) t)
+      (should (= 250 (length tabulated-list-entries)))
+      (execute-kbd-macro "]")
+      (should (= 251 (tabulated-list-get-id)))
+      (emacs-harness-table-locate 643)
+      (should (= 643 (tabulated-list-get-id)))
+      (setq reads 0)
+      (execute-kbd-macro "d")
+      (should (= 2 reads))
+      (should (= 644 (tabulated-list-get-id))))))
+
+(ert-deftest harness-long-history-retains-text-and-cursor ()
+  (harness-keys-with-chats
+    (dotimes (i 290) (emacs-harness-chat--on-user (format "item %d" i)))
+    (goto-char (point-max))
+    (insert "local")
+    (emacs-harness-chat--window-history)
+    (should (invisible-p (point-min)))
+    (should (equal (emacs-harness-chat-input-text) "local"))
+    (emacs-harness-chat-history-size)
+    (should-not (invisible-p (point-min)))
+    (should (string-match-p "item 0" (buffer-string)))))
+
+(ert-deftest harness-menu-section-jump-and-preview-return ()
+  (harness-keys-with-chats
+    (let ((origin (selected-window)))
+      (insert "Kept")
+      (execute-kbd-macro (kbd "C-c ?"))
+      (let ((first (point)))
+        (execute-kbd-macro (kbd "M-n"))
+        (should (> (point) first))
+        (execute-kbd-macro (kbd "M-p"))
+        (should (= (point) first)))
+      (execute-kbd-macro "q")
+      (should (eq (selected-window) origin))
+      (emacs-harness-ui-preview "Test" "100% local")
+      (should buffer-read-only)
+      (execute-kbd-macro (kbd "C-g"))
+      (should (eq (selected-window) origin))
+      (should (equal "Kept" (emacs-harness-chat-input-text))))))
+
 (provide 'emacs-harness-keyboard-tests)
 ;;; emacs-harness-keyboard-tests.el ends here

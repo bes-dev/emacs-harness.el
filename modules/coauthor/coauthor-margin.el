@@ -75,7 +75,9 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
                           coauthor-margin-view)))))
   (setq line-prefix " "
         wrap-prefix " "
-        header-line-format '(:eval (emacs-harness-ui-format (or (coauthor-margin--status) "")))
+        header-line-format '(:eval (emacs-harness-ui-trail (when (buffer-live-p coauthor-notes-doc)
+                                                            (buffer-name coauthor-notes-doc))
+                                                          (or (coauthor-margin--status) "")))
         mode-line-format '(:eval (emacs-harness-ui-format (or (coauthor-margin--keys) "")))))
 
 (defun coauthor-margin-buffer ()
@@ -393,7 +395,8 @@ A view of one note ends where its field starts."
   (when (and coauthor-margin--editing coauthor-margin--field)
     (setq coauthor-margin--drafts (assoc-delete-all coauthor-margin--editing
                                                     coauthor-margin--drafts))
-    (unless (string-empty-p (coauthor-margin-field))
+    (when (or (eq (car-safe coauthor-margin--editing) 'edit)
+              (< coauthor-margin--field (point-max)))
       (push (list coauthor-margin--editing
                   (buffer-substring-no-properties coauthor-margin--field (point-max))
                   (max 0 (- (point) coauthor-margin--field)))
@@ -497,6 +500,7 @@ A view of one note ends where its field starts."
                      (start (and target (text-property-any (point-min) (point-max)
                                                            'coauthor-note target)))
                      (to (cond
+                          ((and typing (eq place 'field)) (+ field typing))
                           ((and page (eq place 'field))
                            (if (and (not saved) (eq (car-safe key) 'edit)) (point-max)
                              (+ coauthor-margin--field (or (nth 2 saved) 0))))

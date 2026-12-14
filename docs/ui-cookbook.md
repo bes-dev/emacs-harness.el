@@ -639,6 +639,26 @@ In `*scratch*` evaluate
 Type, hide and evaluate again. The draft survives in memory. Recovery after restart requires an explicit persistence decision.
 
 <a id="applications"></a>
+### Preview and focus
+
+For short local content call `emacs-harness-ui-preview` with a title and
+plain text. Use `emacs-harness-ui-trail` for header breadcrumbs. It drops
+ancestors first on narrow screens. Use `emacs-harness-ui-heading` for
+command groups. The action panel supports direct keys, `M-n/M-p`
+between groups, arrow navigation and completion with `/`.
+
+`emacs-harness-ui-panel-plan` chooses a side with sufficient remaining
+width, a bottom panel with enough source rows, or nil for normal display
+rules. Use `emacs-harness-ui-display` to apply the policy. Before displaying
+asynchronous content verify the source window, buffer, selection, and
+minibuffer. Loading a preview must never move a reader who has left.
+
+`emacs-harness-ui-page` clamps a page number after deletion. Owned tables
+render 250 entries at once. Actions still resolve IDs from the complete
+source. Use `emacs-harness-table-locate` for a deep link. Sorting applies
+within the rendered page. For large data sets, use a worker cursor like
+the history archive to avoid building the entire source on every action.
+
 ### Directed graphs
 
 Call `emacs-harness-graph-open` from a stable owner buffer. Supply a
@@ -783,6 +803,24 @@ cat "$out/result"
 For GUI remove `-nw` and optionally add `-geometry 148x32`. Theme, font, height, load and scheduling matter. Run `M-x profiler-start`, repeat a consistent scenario, then `M-x profiler-report` and `M-x profiler-stop`. Separate JSON parsing, model updates, string construction, buffer edits and redisplay. Check `M-x list-timers` after closing. See [GNU profiling](https://www.gnu.org/software/emacs/manual/html_node/elisp/Profiling.html).
 
 <a id="review"></a>
+### Repeatable load checks
+
+Run `make latency` in the checkout. Two isolated PTYs inject 120 keys
+during concurrent synthetic ACP replies. The test verifies draft,
+selection and reply integrity. CI fails if p95 exceeds 100 ms. This
+guard catches large regressions. Use repeated runs on the same host for
+smaller comparisons. It measures PTY write to the post-insertion hook.
+It excludes model latency and physical display scan-out.
+
+Run `make soak` for a two-hour batch profile. Override `HARNESS_SECONDS`
+and `HARNESS_INTERVAL` for shorter workloads. Set `HARNESS_REPORT` to a
+fresh CSV path to append samples every ten seconds. Four synthetic chats
+exercise Markdown output, transcript folding and draft preservation.
+Each chat resets after 250 turns. Compare RSS at similar transcript sizes
+and track cumulative GC time. This test excludes network activity, GUI
+redisplay and real user documents. RSS includes allocator high-water
+effects. A larger RSS alone does not establish a leak.
+
 ## 9. Release checklist
 
 Show the working window for five seconds, hide it and ask which object was selected, what the agent was doing, how to stop it and how to return.

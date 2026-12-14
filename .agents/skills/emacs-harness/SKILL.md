@@ -15,6 +15,7 @@ Resolve this skill through symlinks. The checkout is three directories above thi
    For docked editors, context disclosures and review rows use the contracts in [Compose, inspect and review](../../../docs/ui-cookbook.md#47-compose-inspect-and-review). Test both inline and docked input, including a late reply while another draft is active.
    For [durable drafts, history and tasks](../../../docs/ui-cookbook.md#durable-drafts-history-and-tasks), keep user text opt-in, separate local sources from prompts and verify interrupted delivery with `python3 modules/ade/scripts/restart.py`.
    For [directed graphs](../../../docs/ui-cookbook.md#directed-graphs) use `emacs-harness-graph-open`. Test navigation in `scripts/task-flow.el` and preserve background delivery when changing ADE workspace views.
+   Use the [preview and focus contract](../../../docs/ui-cookbook.md#preview-and-focus) for new views. Run `make latency` for input changes and [profile long sessions](../../../docs/ui-cookbook.md#repeatable-load-checks) when changing transcript retention.
 5. Follow the closest complete consumer.
    - [ADE](../../../modules/ade/README.md) and [workshop](../../../modules/ade/docs/agent-workspaces.md) for multi-agent attention, worktrees, recovery and PTY measurements.
    - [Genie](../../../modules/genie/README.md) for validation, reversible actions and Git review.

@@ -24,6 +24,7 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 |---|---|
 | o | Toggle workspace layout |
 | z | Manage named workspaces |
+| s | Save the current layout for this workspace |
 | j | Open the task board |
 | h | Search retained messages |
 | P | Customize storage settings |
@@ -105,13 +106,15 @@ Plain digits still visit individual conversations.
 Use `C-c h f` or `C-c h d` directly from a project buffer. A batch worker
 reads the Git root, tracked files and untracked paths. Outside Git the
 inspector lists the current directory's non-hidden entries.
-`TAB` switches views. The table shows up to 500 paths. `/` searches the
+`TAB` switches views. Use `[` and `]` for pages of 500 paths. `/` searches the
 full in-memory path index. `g` requests a new snapshot. `RET` visits a file
 in the main area. `d` runs a read-only Git diff against HEAD. Open untracked
 files directly. Git sees saved contents only. A new request supersedes a
-pending read and never reopens a closed view.
+pending read and never reopens a closed view. Press `!` in the file list to open a project shell.
 
 ## Reading several conversations
+
+Press `m` on two or more chats and `=` to read their latest replies together locally. No drafts or prompts are sent. Close the preview with `q`.
 
 Press `m` on each conversation and `T` to open a room in the main window.
 With no marks the room uses live, unarchived chats in the current directory.
@@ -255,8 +258,14 @@ saved chats.
 The sidebar, numbered shortcuts, cycling, attention, live search and task
 board follow this selection. The review queue, outbox, history, saved
 groups, worktrees and draft storage are shared. Opening a task from global
-review can select its workspace. Workspaces share a local state file and
-the most recent layout snapshot. They provide no security isolation.
+review can select its workspace. Workspaces share a local state file and provide no security isolation.
+
+Save each layout with `C-c h s`. This pins the focused managed chat,
+input style, sidebar, marks, room and project panel separately from draft
+checkpoints. Subsequent automatic saves leave a pinned layout intact.
+Use `r` on a workspace to switch and restore it, or `C-c h r` for the
+current one. Available space determines panel placement. Exact window
+sizes and arbitrary third-party windows are outside the saved layout.
 
 ### Task board
 
@@ -269,6 +278,7 @@ capture, assignment, navigation or completion.
 |---|---|
 | b | Toggle a prerequisite in the same workspace. Cycles are rejected |
 | G | Explore prerequisites and dependent tasks |
+| SPC | Preview prerequisites and the active ACP plan |
 | a | Assign a saved conversation |
 | s | Confirm sending the title to that exact idle session |
 | RET | Visit the live chat or the source of an unassigned task |
@@ -278,6 +288,10 @@ capture, assignment, navigation or completion.
 In the graph, `n/p` select nodes, `TAB` centers a branch, `l/r` go back
 and forward, `+/-` change depth and `j` jumps to a task. Return selects
 the task on the board.
+
+The Ready column counts completed prerequisites. While a task runs, an
+agent publishing ACP plans supplies the completed and total step counts.
+The board keeps plan text in the live conversation only.
 
 An answer enters **Review** in `C-c h v`. Inspect the chat before marking
 the task done. If a running task survives a restart its status becomes
@@ -292,6 +306,8 @@ Select the main repository as the starting location when managing
 other trees. `+` creates a new branch at HEAD and a linked worktree in
 a new directory. `C-u +` attaches an existing local branch. `RET` opens
 Dired, `c` opens a chat in that worktree, and `g` refreshes the list.
+Press `!` for a shell rooted there, or `v` for changes followed by `d`
+on a tracked file for its diff. Close worktree shells before removal.
 
 `d` requires confirmation and only removes a managed, clean linked tree
 on its recorded branch. The worker checks for locked worktrees, tracked

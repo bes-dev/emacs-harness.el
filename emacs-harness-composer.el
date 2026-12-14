@@ -25,8 +25,10 @@
   "Return the current draft once."
   (when (and emacs-harness-composer--release (buffer-live-p emacs-harness-composer-owner))
     (let ((fn emacs-harness-composer--release)
-          (text (buffer-substring-no-properties (point-min) (point-max)))
-          (offset (- (point) (point-min))))
+          (text (save-restriction
+                  (widen)
+                  (buffer-substring-no-properties (point-min) (point-max))))
+          (offset (1- (point))))
       (setq emacs-harness-composer--release nil)
       (with-current-buffer emacs-harness-composer-owner (funcall fn text offset)))))
 

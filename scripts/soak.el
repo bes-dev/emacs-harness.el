@@ -1,0 +1,42 @@
+;;; soak.el --- Offline chat lifetime and GC probe -*- lexical-binding: t; no-byte-compile: t; -*-
+;; SPDX-License-Identifier: MIT
+;; Run with emacs -Q --batch -L . -l scripts/soak.el
+(require 'emacs-harness-chat)
+(unless noninteractive (error "Use a disposable batch Emacs"))
+(let* ((seconds (string-to-number (or (getenv "HARNESS_SECONDS") "7200")))
+       (interval (string-to-number (or (getenv "HARNESS_INTERVAL") "0.5")))
+       (start (float-time)) (next 0) (turns 0)
+       (emacs-harness-chat-activity-function #'ignore)
+       (buffers (cl-loop repeat 4 collect (generate-new-buffer " *soak*"))))
+  (dolist (buf buffers)
+    (with-current-buffer buf
+      (emacs-harness-chat-mode)
+      (setq emacs-harness-chat--finish #'ignore)
+      (emacs-harness-chat--clear)
+      (insert "unfinished")))
+  (cl-flet ((sample (line)
+              (if-let* ((log (getenv "HARNESS_REPORT")))
+                  (write-region line nil log t 'silent)
+                (princ line))))
+    (sample "seconds,turns,gcs,gc_seconds,rss_kib,chars\n")
+  (while (< (- (float-time) start) seconds)
+    (dolist (buf buffers)
+      (with-current-buffer buf
+        (when (and (> turns 0) (zerop (% turns 250)))
+          (emacs-harness-chat--clear)
+          (insert "unfinished"))
+        (setq emacs-harness-chat--busy (current-time)
+              emacs-harness-chat--pen nil emacs-harness-chat--answer nil)
+        (emacs-harness-chat--on-user "Explain the example")
+        (dotimes (_ 8) (emacs-harness-chat--on-text "A **short** paragraph with a link and some text.\n"))
+        (emacs-harness-chat--finish-turn "end_turn")
+        (cl-assert (equal (emacs-harness-chat-input-text) "unfinished"))))
+    (cl-incf turns)
+    (when (>= (float-time) next)
+      (setq next (+ (float-time) 10))
+      (sample (format "%.1f,%d,%d,%.3f,%s,%d\n" (- (float-time) start) (* 4 turns)
+                     gcs-done gc-elapsed
+                     (string-trim (car (process-lines "ps" "-o" "rss=" "-p"
+                                                      (number-to-string (emacs-pid)))))
+                     (apply #'+ (mapcar #'buffer-size buffers)))))
+    (sleep-for interval))))

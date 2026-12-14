@@ -39,6 +39,7 @@
   "Optional interactive sync command explicitly provided by the user."
   :type '(choice (const nil) function))
 
+(autoload 'harness-wiki-move "harness-wiki-move" nil t)
 (autoload 'harness-wiki-chat "harness-wiki-chat" nil t)
 (autoload 'harness-wiki-discuss "harness-wiki-chat" nil t)
 (autoload 'harness-wiki-ingest "harness-wiki-chat" nil t)
@@ -167,22 +168,42 @@
              (read-string "Local task: " (if (string-blank-p (or text "")) id text))
              (list 'wiki root id line text))))
 
+(defvar harness-wiki--headings (make-hash-table :test #'equal)
+  "Agenda configuration used for each completed index.")
+
+(defun harness-wiki--reuse (pages rows)
+  "Merge unchanged PAGES with worker ROWS without changing the prior snapshot."
+  (mapcar (lambda (row)
+            (if (plist-get row :reuse)
+                (plist-put (copy-sequence (gethash (plist-get row :id) pages))
+                           :changed (plist-get row :changed))
+              row))
+          rows))
+
 (defun harness-wiki-index (root &optional callback)
   "Refresh ROOT in the background.  Call CALLBACK with the graph and failure."
   (let ((pending (gethash root harness-wiki--requests)))
     (if pending
         (progn (when callback (push callback (cdr pending))) (setcar pending t))
-      (let ((ticket (cons nil (and callback (list callback)))))
+      (let* ((ticket (cons nil (and callback (list callback))))
+             (headings (copy-tree harness-wiki-agenda-headings))
+             (old (gethash root harness-wiki--graphs))
+             (pages (and old (equal headings (gethash root harness-wiki--headings))
+                         (harness-wiki-graph-pages old)))
+             (stamps (when pages
+                       (cl-loop for id being the hash-keys of pages using (hash-values page)
+                                when (plist-get page :stamp) collect (cons id (plist-get page :stamp))))))
         (puthash root ticket harness-wiki--requests)
         (emacs-harness-job
          "harness-wiki-index" 'harness-wiki-index-job
-         (list 'index root harness-wiki-agenda-headings nil (harness-wiki--snapshots root))
+         (list 'index root headings nil (harness-wiki--snapshots root) stamps)
          (lambda (rows why)
            (when (eq ticket (gethash root harness-wiki--requests))
              (remhash root harness-wiki--requests)
-             (let* ((graph (unless why (harness-wiki--build root rows)))
+             (let* ((graph (unless why (harness-wiki--build root (harness-wiki--reuse pages rows))))
                     (view (get-buffer (harness-wiki--name root))))
-               (when graph (puthash root graph harness-wiki--graphs))
+               (when graph (puthash root graph harness-wiki--graphs)
+                 (puthash root headings harness-wiki--headings))
                (when (and view (not (car ticket)))
                  (with-current-buffer view
                    (when (and graph (emacs-harness-table-visible-p "Links"))
@@ -320,11 +341,19 @@
   (and harness-wiki--intent (= (point) (nth 1 harness-wiki--intent))
        (= (buffer-chars-modified-tick) (nth 2 harness-wiki--intent))))
 
+(defvar-local harness-wiki--rendered nil "Last route rendered in this buffer.")
+
 (defun harness-wiki--render (&optional focus)
   "Render the current route and preserve FOCUS or the selected entry."
   (let ((resume (harness-wiki--untouched-p))
         (current (or focus (harness-wiki--target))) (inhibit-read-only t)
-        (graph (harness-wiki-current t)) (view harness-wiki--view))
+        (graph (harness-wiki-current t)) (view harness-wiki--view)
+        (folded (when (eq harness-wiki--view harness-wiki--rendered)
+                  (delq nil (mapcar (lambda (ov) (when (overlay-buffer ov) (overlay-get ov 'section)))
+                                   harness-wiki--folds))))
+        (heading (and (eq harness-wiki--view harness-wiki--rendered)
+                      (get-text-property (line-beginning-position) 'wiki-heading))))
+    (setq harness-wiki--rendered view)
     (mapc #'delete-overlay harness-wiki--folds)
     (setq harness-wiki--folds nil)
     (erase-buffer)
@@ -343,6 +372,8 @@
         (`(project ,project) (harness-wiki--project-view graph project))
         (`(related ,id) (harness-wiki--nearby id))
         (`(list ,label ,ids) (harness-wiki--pages label ids))
+        (`(filter ,query)
+         (harness-wiki--pages (concat "Filter · " query) (harness-wiki-query-ids query)))
         (`(search ,terms ,hits)
          (harness-wiki--heading (concat "Search · " terms) (length hits))
          (unless hits (insert "    No results. Press / to try another query.\n"))
@@ -354,9 +385,11 @@
                                 (concat id " · " (or (plist-get hit :snippet) "")))))))))
     (goto-char (point-min))
     (let (first found)
-      (while (and (not (eobp)) (not found))
-        (let ((target (harness-wiki--target)))
-          (when target
+      (while (and (not (eobp)) (or folded (not found)))
+        (let ((target (harness-wiki--target)) (section (get-text-property (point) 'wiki-heading)))
+          (when (and section (member section folded)) (harness-wiki-toggle))
+          (when (and heading (equal section heading)) (setq found (point)))
+          (when (and target (not (invisible-p (point))))
             (unless first (setq first (point)))
             (when (equal current target) (setq found (point)))))
         (forward-line 1))
@@ -490,6 +523,7 @@
         (progn (delete-overlay ov) (setq harness-wiki--folds (delq ov harness-wiki--folds)))
       (when (< beg end)
         (let ((fold (make-overlay beg end)))
+          (overlay-put fold 'section (get-text-property (point) 'wiki-heading))
           (overlay-put fold 'invisible t)
           (overlay-put fold 'isearch-open-invisible #'delete-overlay)
           (push fold harness-wiki--folds))))))
@@ -513,8 +547,8 @@
           (when (length= ids 1) (push (car ids) links))))
       (delete-dups (nreverse links)))))
 
-(defun harness-wiki--reference (from to)
-  "Visit the first reference in FROM that resolves to TO."
+(defun harness-wiki--reference (from to &optional preview)
+  "Visit or PREVIEW the first reference in FROM that resolves to TO."
   (let* ((page (harness-wiki-page from))
          (link (cl-find-if (lambda (entry)
                              (equal (harness-wiki-targets (car entry)) (list to)))
@@ -524,7 +558,11 @@
                                       (list to)))
                              (plist-get page :sources))))
     (unless (or link source) (user-error "Reference changed.  Refresh the index"))
-    (harness-wiki-goto from (or (cdr link) 1) (or (car link) source))))
+    (if preview
+        (let ((root (harness-wiki-root)))
+          (with-current-buffer (window-buffer)
+            (harness-wiki--preview-at root from (or (cdr link) 1))))
+      (harness-wiki-goto from (or (cdr link) 1) (or (car link) source)))))
 
 (defun harness-wiki-links ()
   "Explore the directed link graph around the page at point."
@@ -541,7 +579,7 @@
          (lambda ()
            (mapcar (lambda (key) (cons key key))
                    (hash-table-keys (harness-wiki-graph-pages (harness-wiki-current)))))
-         #'harness-wiki--reference)))
+         #'harness-wiki--reference (lambda (from to) (harness-wiki--reference from to t)))))
       (set-buffer (window-buffer))))
 
 (defun harness-wiki-related ()
@@ -641,6 +679,83 @@
        (unless why (harness-wiki--route (list 'search terms hits)))
        (force-mode-line-update)))))
 
+(defun harness-wiki--match (page term)
+  "Check a PAGE against a single query TERM."
+  (let* ((id (plist-get page :id))
+         (parts (split-string term ":"))
+         (value (string-join (cdr parts) ":")))
+    (if (not (cdr parts))
+        (string-match-p (regexp-quote term)
+                        (format "%s %s %s" id (plist-get page :title) (plist-get page :description)))
+      (pcase (car parts)
+        ("tag" (member value (plist-get page :tags)))
+        ("path" (string-prefix-p value id))
+        ("kind" (equal value (symbol-name (plist-get page :tier))))
+        ("has" (cl-some (lambda (item) (equal (symbol-name (car item)) value))
+                        (plist-get page :agenda)))
+        ("links" (member value (harness-wiki--edges id nil)))
+        ("is" (and (equal value "changed") (plist-get page :changed)))
+        (_ (user-error "Unknown filter %s" (car parts)))))))
+
+(defun harness-wiki-query-ids (query)
+  "Return indexed pages satisfying every term in QUERY."
+  (let ((terms (split-string query nil t)) ids)
+    (maphash
+     (lambda (id page)
+       (when (and (not (eq (plist-get page :tier) 'source))
+                  (cl-every (lambda (term) (harness-wiki--match page term)) terms))
+         (push id ids)))
+     (harness-wiki-graph-pages (harness-wiki-current)))
+    (sort ids #'string<)))
+
+(defun harness-wiki-query (query)
+  "Filter the local index with QUERY over metadata and agenda."
+  (interactive "sFilter (tag: path: has: kind: links: is:changed): ")
+  (when (string-blank-p query) (user-error "Enter a filter"))
+  (harness-wiki--show (list 'filter query)))
+
+(defun harness-wiki-preview ()
+  "Preview the selected page around its target line without visiting it."
+  (interactive)
+  (when harness-wiki--query (harness-wiki-cancel))
+  (harness-wiki--preview-at (harness-wiki-root) (harness-wiki-id)
+                            (or (nth 2 (harness-wiki--target)) 1)))
+
+(defun harness-wiki--preview-at (root id line)
+  "Preview ID from ROOT near LINE if the selected entry has not changed."
+  (let* ((target (funcall emacs-harness-ui-target)) (start (max 1 (- line 4)))
+         (window (selected-window)) (view (current-buffer))
+         (buf (find-buffer-visiting (harness-wiki-index-safe root id))))
+    (if buf
+        (emacs-harness-ui-preview
+         id (with-current-buffer buf
+              (save-restriction
+                (widen)
+                (save-excursion
+                  (goto-char (point-min)) (forward-line (1- start))
+                  (buffer-substring-no-properties (point) (min (+ (point) 12000) (point-max)))))))
+      (emacs-harness-ui-read-latest
+       (lambda (done)
+         (emacs-harness-job "harness-wiki-index" 'harness-wiki-index-job
+                            (list 'read root (list id start) nil) done))
+       (lambda (body why)
+         (when (and (eq (selected-window) window) (eq (window-buffer) view)
+                    (not (active-minibuffer-window)) (equal target (funcall emacs-harness-ui-target)))
+           (if why (message "%s" why) (emacs-harness-ui-preview id body))))))))
+
+(declare-function coauthor-local-note "coauthor" ())
+
+(defun harness-wiki-annotate ()
+  "Start a local Coauthor note on the selected Wiki passage."
+  (interactive)
+  (let ((id (harness-wiki-id)) (target (harness-wiki--target)))
+    (when (string-prefix-p "raw/" id) (user-error "Source material is read-only"))
+    (when target (harness-wiki-goto id (nth 2 target) (nth 3 target)))
+    (unless (and (bound-and-true-p harness-wiki-page-mode) (not buffer-read-only))
+      (user-error "Visit an editable page"))
+    (emacs-harness-use 'coauthor)
+    (coauthor-local-note)))
+
 (defun harness-wiki-sync ()
   "Invoke the configured external synchronization command."
   (interactive)
@@ -653,7 +768,7 @@
           (when harness-wiki--past '(("Back" . harness-wiki-back)))
           (when harness-wiki--future '(("Forward" . harness-wiki-forward)))
           (when (harness-wiki--target) '(("Open" . harness-wiki-visit)))
-          '(("Home" . harness-wiki) ("Browse tag" . harness-wiki-tag)
+          '(("Filter pages" . harness-wiki-query) ("Home" . harness-wiki) ("Browse tag" . harness-wiki-tag)
             ("Refresh" . harness-wiki-refresh) ("Close" . quit-window)
             ("Find page" . harness-wiki-jump) ("Search" . harness-wiki-search)
             ("Agenda" . harness-wiki-agenda) ("Link health" . harness-wiki-health)
@@ -662,7 +777,8 @@
           (when (and emacs-harness-task-create-function (eq (car-safe (harness-wiki--target)) 'page))
             '(("Create local task" . harness-wiki-task)))
           (when (eq (car-safe (harness-wiki--target)) 'page)
-            '(("Link graph" . harness-wiki-links) ("Connections" . harness-wiki-related)
+            '(("Move article" . harness-wiki-move) ("Preview" . harness-wiki-preview) ("Local note" . harness-wiki-annotate)
+              ("Link graph" . harness-wiki-links) ("Connections" . harness-wiki-related)
               ("Ask about page" . harness-wiki-discuss) ("Diff" . harness-wiki-diff)
               ("History" . harness-wiki-history)))))
 
@@ -683,6 +799,10 @@
   "k" #'harness-wiki-chat "D" #'harness-wiki-discuss
   "?" #'emacs-harness-ui-choose "C-c ?" #'emacs-harness-ui-choose)
 
+(define-key harness-wiki-mode-map "M" #'harness-wiki-move)
+(define-key harness-wiki-mode-map "Q" #'harness-wiki-query)
+(define-key harness-wiki-mode-map "C" #'harness-wiki-annotate)
+(define-key harness-wiki-mode-map (kbd "SPC") #'harness-wiki-preview)
 (define-key harness-wiki-mode-map "G" #'harness-wiki-links)
 (define-key harness-wiki-mode-map "J" #'harness-wiki-task)
 (define-key harness-wiki-mode-map "s" #'harness-wiki-search)
@@ -702,10 +822,10 @@
               emacs-harness-ui-target #'harness-wiki--target
               truncate-lines t
               header-line-format
-              '(:eval (emacs-harness-ui-format
-                       (format " Wiki  /  %s    %s"
-                               (capitalize (symbol-name (car harness-wiki--view)))
-                               (or harness-wiki--status "j page   / search   ? actions"))))
+              '(:eval (emacs-harness-ui-trail
+                       "Wiki" (capitalize (symbol-name (car harness-wiki--view)))
+                       (and (stringp (cadr harness-wiki--view)) (cadr harness-wiki--view))
+                       harness-wiki--status))
               mode-line-format
               (emacs-harness-ui-bar
                '(("?" "actions" emacs-harness-ui-choose)
@@ -724,11 +844,14 @@
   "s" #'harness-wiki-sync "v" #'harness-wiki-changes "!" #'harness-wiki-health
   "l" #'harness-wiki-insert-link "o" #'harness-wiki-follow "T" #'harness-wiki-toc)
 
+(define-key harness-wiki-map "Q" #'harness-wiki-query)
+(define-key harness-wiki-map "C" #'harness-wiki-annotate)
 (define-key harness-wiki-map "G" #'harness-wiki-links)
 (define-key harness-wiki-map "J" #'harness-wiki-task)
 (emacs-harness-ui-prefix
  harness-wiki-map "Wiki"
- '((harness-wiki-links . "Link graph") (harness-wiki-task . "Create local task") (harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
+ '((harness-wiki-query . "Filter pages") (harness-wiki-annotate . "Local note")
+   (harness-wiki-links . "Link graph") (harness-wiki-task . "Create local task") (harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
    (harness-wiki-search . "Search contents") (harness-wiki-agenda . "Agenda")
    (harness-wiki-tag . "Browse tag") (harness-wiki-related . "Connections")
    (harness-wiki-capture . "Capture evidence") (harness-wiki-article . "New article")

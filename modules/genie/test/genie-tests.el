@@ -2164,6 +2164,22 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
       (should (eq (key-binding (kbd "C-n")) #'diff-hunk-next))
       (should (eq (key-binding (kbd "C-c ?")) #'emacs-harness-ui-choose)))))
 
+(ert-deftest genie-lamp-rechecks-file-after-confirmation ()
+  (genie-tests--with-repo
+    (genie-tests--write "wishes/five.el" "(genie-wish five \"Five.\" (ignore))\n")
+    (genie--refresh '("wishes/five.el"))
+    (with-temp-buffer
+      (genie-lamp-mode)
+      (genie-lamp--fill)
+      (tabulated-list-print)
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'yes-or-no-p)
+                 (lambda (_) (genie-tests--write "wishes/five.el" ";; changed\n") t)))
+        (should-error (genie-lamp-forget) :type 'user-error))
+      (should (equal ";; changed\n" (genie-tests--read "wishes/five.el")))
+      (let ((genie-wish--all nil))
+        (should-error (genie-lamp--wish) :type 'user-error)))))
+
 (provide 'genie-tests)
 (ert-deftest genie-keyboard-review-real-hunks ()
   "Review a real two-hunk change without the completion stealing focus."

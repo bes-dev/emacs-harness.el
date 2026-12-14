@@ -92,6 +92,8 @@ def run(args, folder):
         print(json.dumps(dict(data, width=args.width, peers=args.peers, per_peer=args.count,
                               p50_ms=round(delays[59], 2), p95_ms=round(delays[113], 2),
                               max_ms=round(delays[-1], 2))))
+        if args.max_p95_ms is not None and delays[113] > args.max_p95_ms:
+            raise RuntimeError(f"Input p95 {delays[113]:.1f} ms exceeds {args.max_p95_ms} ms")
     finally:
         os.close(fd)
         if os.waitpid(pid, os.WNOHANG)[0] == 0:
@@ -107,6 +109,7 @@ if __name__ == "__main__":
         peer()
     else:
         parser = argparse.ArgumentParser()
+        parser.add_argument("--max-p95-ms", type=float)
         parser.add_argument("--dock", action="store_true")
         parser.add_argument("--worker", action="store_true")
         parser.add_argument("--ade", type=Path)

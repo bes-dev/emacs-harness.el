@@ -85,6 +85,8 @@ directory reference. Nothing is submitted until you send it.
 | C-c i | Inspect local context and available tools |
 | C-c C-a | Review the next message’s attachments. RET previews, d detaches |
 | C-c C-u | Recover a previous draft with its original attachments |
+| C-c C-z | Resume a disconnected session without sending a prompt |
+| C-c C-v | Toggle the earlier part of a long transcript |
 | C-a | Start of the current input line, respecting the prompt |
 | C-c C-l / C-c C-y | Switch buffers (ADE sidebar if loaded) / answer a question |
 | C-c C-j | Toggle between the draft cursor and the latest message |
@@ -147,6 +149,15 @@ Use `C-c C-a` to inspect explicitly attached blocks. A file link previews
 the address only. The agent's existing conversation, instructions and tools
 remain separate from these attachments.
 
+If the transport has stalled, `C-u C-c C-z` asks before restarting the
+chat's process. Check the conversation for work already performed. A
+disconnect can leave delivery unknown. Recovery depends on the provider
+retaining the session. Reconnect never submits another prompt.
+
+During long sessions the most recent 240 message blocks stay visible at
+the tail. Older text stays in memory for search and can be revealed with
+`C-c C-v`. Widen a narrowed draft with `C-x n w` before sending.
+
 ### Workspaces and graph navigation
 
 Use `C-c h z` with ADE's optional prefix to organize chats and tasks into
@@ -166,6 +177,13 @@ confirmation. See the [module recipe](docs/ui-cookbook.md#durable-drafts-history
 for the shared APIs.
 
 ## Keyboard conventions
+
+Use `M-n` and `M-p` to navigate command groups in the action panel.
+`SPC` previews a selection in Wiki, Genie Lamp, ADE review and task lists.
+Return with `q` or `C-g`. In paged tables, `[` and `]` change pages.
+
+[Performance checks](docs/ui-cookbook.md#repeatable-load-checks) include
+`make latency` for terminal input and `make soak` for sustained workloads.
 
 Press `?` in a read-only list or `C-c ?` in a conversation, group draft,
 Wiki article or Coauthor margin. A read-only panel groups commands by

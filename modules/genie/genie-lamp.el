@@ -60,6 +60,7 @@
     map)
   "Keymap for `genie-lamp-mode'.")
 
+(define-key genie-lamp-mode-map (kbd "SPC") #'genie-lamp-effects)
 (define-key genie-lamp-mode-map "N" #'genie)
 (emacs-harness-ui-list-keys genie-lamp-mode-map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
 
@@ -91,9 +92,12 @@ good, \\[genie] makes a new one."
   (add-hook 'tabulated-list-revert-hook #'genie-lamp--fill nil t)
   (tabulated-list-init-header))
 
+(defvar-local genie-lamp--snapshot nil "Wishes represented by the displayed rows.")
+
 (defun genie-lamp--fill ()
   "Read the wishes into the list."
-  (setq tabulated-list-entries
+  (setq genie-lamp--snapshot (genie-wish-list)
+        tabulated-list-entries
         (mapcar
          (lambda (wish)
            (list (plist-get wish :name)
@@ -107,7 +111,7 @@ good, \\[genie] makes a new one."
                           (if-let* ((why (plist-get wish :error)))
                               (propertize (format "  — %s" why) 'face 'error)
                             "")))))
-         (genie-wish-list))))
+         genie-lamp--snapshot)))
 
 ;;;###autoload
 (defun genie-lamp ()
@@ -117,13 +121,18 @@ good, \\[genie] makes a new one."
     (genie-lamp-mode)
     (genie-lamp--fill)
     (tabulated-list-print t)
-    (pop-to-buffer (current-buffer)))
-  (message "t switches off or on · e what it changed · RET its file · d forgets · w a new wish"))
+    (pop-to-buffer (current-buffer))
+    (unless tabulated-list-entries (message "No wishes yet.  N creates one, ? shows actions"))))
 
 (defun genie-lamp--wish ()
   "Return the wish at point, as `genie-wish-list' gives it now."
   (let ((name (or (tabulated-list-get-id) (user-error "No wish here"))))
-    (cl-find name (genie-wish-list) :key (lambda (wish) (plist-get wish :name)))))
+    (let* ((key (lambda (wish) (plist-get wish :name)))
+           (shown (cl-find name genie-lamp--snapshot :key key))
+           (live (cl-find name (genie-wish-list) :key key)))
+      (unless (and live (equal shown live))
+        (user-error "Wish changed or disappeared.  Press g to refresh"))
+      live)))
 
 (defun genie-lamp-visit ()
   "Open the file of the wish at point."
@@ -134,8 +143,9 @@ good, \\[genie] makes a new one."
   "Switch the wish at point off, or back on, and keep it so."
   (interactive)
   (genie--require-idle)
-  (let* ((name (plist-get (genie-lamp--wish) :name))
-         (on (not (eq (plist-get (genie-lamp--wish) :state) 'on))))
+  (let* ((wish (genie-lamp--wish))
+         (name (plist-get wish :name))
+         (on (not (eq (plist-get wish :state) 'on))))
     (genie-wish-keep name on)
     (genie--commit (format "switch %s %s" name (if on "on" "off"))
                    (list (genie-wish-off-file)))
@@ -153,7 +163,8 @@ good, \\[genie] makes a new one."
   "Show what the wish at point has changed in this Emacs."
   (interactive)
   (let ((wish (genie-lamp--wish)))
-    (with-help-window "*genie wish*"
+    (emacs-harness-ui-preview "Wish effects"
+     (with-output-to-string
       (princ (format "%s is %s.\n\n%s\n\n"
                      (plist-get wish :name)
                      (pcase (plist-get wish :state)
@@ -167,7 +178,7 @@ good, \\[genie] makes a new one."
                                     effects "\n"))
                "It has nothing in place.\n"))
       (princ (format "\nIt is written in %s"
-                     (abbreviate-file-name (plist-get wish :file)))))))
+                     (abbreviate-file-name (plist-get wish :file))))))))
 
 (defun genie-lamp-forget ()
   "Forget the wish at point for good: switch it off and delete its file."
@@ -175,12 +186,24 @@ good, \\[genie] makes a new one."
   (let* ((wish (genie-lamp--wish))
          (file (plist-get wish :file)))
     (genie--require-idle)
-    (when (yes-or-no-p (format "Forget the wish %s for good? "
-                               (plist-get wish :name)))
-      (genie-wish-forget-file file)
-      (delete-file file)
-      (genie--commit (format "forget %s" (plist-get wish :name)) (list file))
-      (revert-buffer))))
+    (unless (and (stringp file) (not (file-remote-p file))
+                 (file-in-directory-p file genie-wish-directory)
+                 (file-regular-p file) (not (file-symlink-p file)))
+      (user-error "Only a managed wish file can be deleted here"))
+    (let ((before (file-attributes file)))
+      (when (yes-or-no-p (format "Forget %s and delete %s? "
+                                 (plist-get wish :name) (abbreviate-file-name file)))
+        (genie--require-idle)
+        (unless (and (equal wish (genie-lamp--wish))
+                     (equal before (file-attributes file))
+                     (= 1 (cl-count file (genie-wish-list) :test #'equal
+                                    :key (lambda (item) (plist-get item :file))))
+                     (not (when-let* ((buf (find-buffer-visiting file))) (buffer-modified-p buf))))
+          (user-error "Wish file changed, has unsaved edits or defines several wishes"))
+        (delete-file file)
+        (genie-wish-forget-file file)
+        (genie--commit (format "forget %s" (plist-get wish :name)) (list file))
+        (revert-buffer)))))
 
 (provide 'genie-lamp)
 ;;; genie-lamp.el ends here

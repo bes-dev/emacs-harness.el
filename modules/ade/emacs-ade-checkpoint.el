@@ -37,7 +37,7 @@
                (setq emacs-ade-checkpoint--timer nil)
                (when (and (equal file emacs-ade-state-file)
                           (equal file emacs-ade--loaded) (not emacs-ade--restoring))
-                 (emacs-ade-save-workspace))))))))
+                 (emacs-ade-save-workspace t))))))))
 
 (defun emacs-ade-checkpoint-watch ()
   "Watch the current managed chat or group editor for local edits."
@@ -145,7 +145,8 @@
 
 (defun emacs-ade-checkpoint-restore (origin)
   "Restore workspace views only if ORIGIN still owns the selection."
-  (let* ((snapshot emacs-ade--snapshot)
+  (let* ((snapshot (or (cdr (assoc (or emacs-ade--space :all) emacs-ade--layouts))
+                       emacs-ade--snapshot))
          (focus (emacs-ade--live (plist-get snapshot :focus)))
          (room (plist-get snapshot :room))
          (ids (if (plist-member snapshot :marks) (plist-get snapshot :marks) (cdr (assoc emacs-ade--active-group emacs-ade--groups))))
@@ -154,7 +155,13 @@
                (eq (selected-window) (car origin)) (eq (window-buffer) (cdr origin))
                (not (active-minibuffer-window)))
       (select-window (emacs-harness-ui-main-window))
-      (when (memq focus (emacs-ade--visible)) (pop-to-buffer-same-window focus))
+      (when (and focus (memq focus (emacs-ade--visible))) (pop-to-buffer-same-window focus))
+      (dolist (pair (list (cons emacs-ade--name (plist-get snapshot :sidebar))
+                          (cons "*ADE project*" panel)))
+        (when-let* ((win (get-buffer-window (car pair)))
+                    ((window-parameter win 'window-side))
+                    ((not (cdr pair))))
+          (quit-window nil win)))
       (when (plist-get snapshot :sidebar)
         (save-selected-window (emacs-ade)))
       (when (and panel (not (file-remote-p (car panel))) (file-directory-p (car panel))
@@ -162,7 +169,8 @@
         (save-selected-window (emacs-ade-files-show (car panel) (cadr panel))))
       (when (get-buffer emacs-ade--name)
         (with-current-buffer emacs-ade--name
-          (setq emacs-ade--marks (delq nil (mapcar #'emacs-ade--live ids))
+          (setq emacs-ade--marks (cl-remove-if-not (lambda (buf) (memq buf (emacs-ade--visible)))
+                                                        (mapcar #'emacs-ade--live ids))
                 emacs-ade--group (and emacs-ade--marks (plist-get snapshot :feed)))
           (emacs-ade--notify)))
       (when (and room (cl-every (lambda (id) (memq (emacs-ade--live id) (emacs-ade--visible))) room))
@@ -170,7 +178,7 @@
       (when (and focus (eq focus (current-buffer)) (plist-get snapshot :docked))
         (let ((emacs-harness-chat-input-style 'auto)) (emacs-harness-chat-focus))))
     (when (and emacs-ade-save-drafts (not emacs-ade-checkpoint--recovered))
-      (dolist (record (plist-get snapshot :compositions))
+      (dolist (record (plist-get emacs-ade--snapshot :compositions))
         (emacs-ade-checkpoint--restore-draft record))
       (setq emacs-ade-checkpoint--recovered t))))
 

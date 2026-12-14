@@ -597,5 +597,16 @@
         (coauthor-reject)
         (should-error (emacs-harness-review-resolve key))))))
 
+(ert-deftest coauthor-empty-local-edit-stays-empty ()
+  (coauthor-test-with-doc "Paragraph."
+    (coauthor-notes-add 1 4 "You" "Original")
+    (coauthor t)
+    (set-buffer (window-buffer))
+    (execute-kbd-macro "e")
+    (delete-region coauthor-margin--field (point-max))
+    (execute-kbd-macro (kbd "C-c C-k b"))
+    (should (equal (coauthor-margin-field) ""))
+    (should-not coauthor-test-prompts)))
+
 (provide 'coauthor-tests)
 ;;; coauthor-tests.el ends here

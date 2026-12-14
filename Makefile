@@ -31,6 +31,14 @@ smoke:
 	  $(EMACS) -Q --batch -L . -l emacs-harness --eval "(emacs-harness-use '$$module)"; \
 	done
 
+.PHONY: latency soak
+latency:
+	python3 scripts/keyboard-load.py --dock --worker --ade modules/ade --peers 4 --width 80 --max-p95-ms 100
+	python3 scripts/keyboard-load.py --ade modules/ade --peers 3 --width 140 --max-p95-ms 100
+
+soak:
+	$(EMACS) -Q --batch -L . -l scripts/soak.el
+
 integration:
 	$(EMACS) -Q --batch -L . -L modules/ade -L modules/wiki -l scripts/task-flow.el
 	cd modules/coauthor && python3 scripts/acp.py --with-genie --wiki

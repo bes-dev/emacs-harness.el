@@ -94,6 +94,9 @@ part of a wish until a library is loaded.
 **The lamp** — `M-x genie-lamp` — lists the wishes your Emacs is made of, as
 `list-packages` lists its packages: `t` switches one off or back on, `e`
 shows exactly what it changed, `RET` opens its file, `d` forgets it.
+`SPC` also previews effects. Press `q` to return. Deletion checks the
+displayed wish again and refuses shared files, unsaved edits and files
+outside the managed wishes directory.
 
 A wish that signals is switched off and reported; it does not take the rest
 of the configuration down with it. `M-x genie-panic` switches every wish off

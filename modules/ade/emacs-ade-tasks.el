@@ -20,22 +20,68 @@
   "Resolve ID in the current workspace."
   (or (emacs-harness-task-find emacs-ade--tasks id) (user-error "Task no longer available")))
 
-(defun emacs-ade-tasks--label (task)
-  "Return a human-readable state for TASK."
+(defun emacs-ade-tasks--label (task &optional index)
+  "Return a human-readable state for TASK using optional INDEX."
   (if (and (eq 'open (plist-get task :state))
-           (emacs-harness-task-blocked-p emacs-ade--tasks task))
+           (emacs-harness-task-blocked-p emacs-ade--tasks task index))
       "Blocked"
     (capitalize (symbol-name (plist-get task :state)))))
 
+(defun emacs-ade-tasks--plan (task)
+  "Return progress only for the assigned live turn of TASK."
+  (when-let* (((eq (plist-get task :state) 'running))
+              (buf (emacs-ade--live (plist-get task :owner)))
+              ((equal (emacs-harness-chat-id buf) (plist-get task :session))))
+    (emacs-harness-chat-plan buf)))
+
+(defun emacs-ade-tasks--plan-update ()
+  "Coalesce progress events without saving private agent plans."
+  (when (buffer-live-p emacs-ade-tasks--owner)
+    (with-current-buffer emacs-ade-tasks--owner
+      (when (emacs-harness-table-visible-p "Tasks")
+        (emacs-harness-ui-request-refresh (lambda () (emacs-harness-table-update "Tasks")) 0.15)))))
+
+(defun emacs-ade-tasks-preview (id)
+  "Show prerequisites and the current agent plan of ID."
+  (let* ((task (emacs-ade-tasks--item id)) (plan (emacs-ade-tasks--plan task)))
+    (emacs-harness-ui-preview
+     "Task progress"
+     (concat (emacs-ade-tasks--label task) " · " (plist-get task :title) "\n"
+             (mapconcat (lambda (key)
+                          (let ((item (emacs-ade-tasks--item key)))
+                            (format "\n[%s] %s" (emacs-ade-tasks--label item) (plist-get item :title))))
+                        (plist-get task :needs) "")
+             (when plan
+               (concat "\n\nAgent plan\n"
+                       (mapconcat (lambda (step)
+                                    (format "[%s] %s" (plist-get step :status) (plist-get step :content)))
+                                  plan "\n")))))))
+
 (defun emacs-ade-tasks--rows ()
   "Describe current tasks without opening their sources."
-  (cl-loop for task in emacs-ade--tasks
-           for owner = (cdr (assoc (plist-get task :owner) emacs-ade--catalog))
+  (cl-loop with index = (emacs-harness-task-index emacs-ade--tasks)
+           with owners = (let ((table (make-hash-table :test #'equal)))
+                           (dolist (entry emacs-ade--catalog table)
+                             (puthash (car entry) (cdr entry) table)))
+           for task in emacs-ade--tasks
+           for owner = (gethash (plist-get task :owner) owners)
            when (or (null emacs-ade--space) (equal (plist-get task :space) emacs-ade--space))
            collect (list (plist-get task :id)
-                         (vector (emacs-ade-tasks--label task)
+                         (vector (if-let* ((plan (emacs-ade-tasks--plan task)))
+                                     (format "▶ %d/%d"
+                                             (cl-count "completed" plan :test #'equal
+                                                       :key (lambda (step) (plist-get step :status)))
+                                             (length plan))
+                                   (emacs-ade-tasks--label task index))
                                  (or (plist-get owner :alias) (plist-get owner :name) "—")
-                                 (number-to-string (length (plist-get task :needs)))
+                                 (let ((needs (plist-get task :needs)))
+                                   (if needs
+                                       (format "%d/%d"
+                                               (cl-count-if
+                                                (lambda (id) (eq (plist-get (gethash id index) :state) 'done))
+                                                needs)
+                                               (length needs))
+                                     "—"))
                                  (replace-regexp-in-string "[\n\r\t]+" " " (plist-get task :title))))))
 
 (defun emacs-ade-tasks--locate (id)
@@ -44,8 +90,7 @@
     (when (and emacs-ade--space (not (equal space emacs-ade--space)))
       (emacs-ade-spaces-switch (or space :all))))
   (emacs-ade-tasks)
-  (goto-char (point-min))
-  (while (and (not (eobp)) (not (equal id (tabulated-list-get-id)))) (forward-line 1)))
+  (emacs-harness-table-locate id))
 
 (defun emacs-ade-tasks-graph (id)
   "Explore prerequisites and dependents starting at ID."
@@ -151,9 +196,14 @@
                            (emacs-harness-chat-submit-isolated chat title title)
                          (error (emacs-harness-delivery-finish
                                  (emacs-harness-delivery-create) 'failed (error-message-string err))))))
+          (with-current-buffer chat
+            (add-hook 'emacs-harness-chat-plan-hook #'emacs-ade-tasks--plan-update nil t))
           (emacs-harness-delivery-watch
            receipt
            (lambda (result)
+             (when (buffer-live-p chat)
+               (with-current-buffer chat
+                 (remove-hook 'emacs-harness-chat-plan-hook #'emacs-ade-tasks--plan-update t)))
              (when (and (equal file emacs-ade-state-file)
                         (eq task (emacs-harness-task-find emacs-ade--tasks id))
                         (eq (plist-get task :state) 'running))
@@ -214,10 +264,11 @@
     (with-current-buffer emacs-ade-tasks--owner
       (setq emacs-ade-tasks--view
             (emacs-harness-table-open
-             "Tasks" [("State" 10 t) ("Owner" 18 t) ("Needs" 6 t) ("Task" 0 t)]
+             "Tasks" [("State" 10 t) ("Owner" 18 t) ("Ready" 7 t) ("Task" 0 t)]
              #'emacs-ade-tasks--rows
              (list '("N" "New" emacs-ade-tasks-new always)
                    '("RET" "Visit" emacs-ade-tasks-visit)
+                   '("SPC" "Progress" emacs-ade-tasks-preview)
                    '("a" "Assign" emacs-ade-tasks-assign)
                    '("G" "Dependencies" emacs-ade-tasks-graph)
                    '("b" "Prerequisite" emacs-ade-tasks-dependency)

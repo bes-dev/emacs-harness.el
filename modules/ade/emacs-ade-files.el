@@ -11,6 +11,8 @@
 (require 'tabulated-list)
 
 (defvar-local emacs-ade-files--changes nil "Show only changed files.")
+(defvar-local emacs-ade-files--page 0 "Current project page.")
+(defvar-local emacs-ade-files--pages 1 "Number of project pages.")
 (defvar-local emacs-ade-files--paths nil "All paths for completion.")
 (defvar-local emacs-ade-files--status nil "Current inspection state.")
 
@@ -42,18 +44,22 @@
 
 (defun emacs-ade-files--render ()
   "Show a bounded page of paths and retain selection."
-  (let ((entries (if emacs-ade-files--changes
+  (let* ((entries (if emacs-ade-files--changes
                      (seq-remove (lambda (pair) (string-empty-p (cdr pair))) emacs-ade-files--paths)
-                   emacs-ade-files--paths)))
-    (setq tabulated-list-entries
+                   emacs-ade-files--paths))
+         (slice (emacs-harness-ui-page entries emacs-ade-files--page 500)))
+    (setq emacs-ade-files--page (cadr slice) emacs-ade-files--pages (nth 2 slice)
+          tabulated-list-entries
           (mapcar (lambda (row)
                     (list (car row) (vector (cdr row)
                                             (replace-regexp-in-string "[\r\n\t]" " " (car row)))))
-                  (seq-take entries 500))
+                  (car slice))
           emacs-ade-files--status (format "%s · %d%s"
                                           (if emacs-ade-files--changes "Changes" "Files")
                                           (length entries)
-                                          (if (> (length entries) 500) " · first 500" "")))
+                                          (if (> emacs-ade-files--pages 1)
+                                              (format " [ %d/%d ]" (1+ emacs-ade-files--page)
+                                                      emacs-ade-files--pages) "")))
     (tabulated-list-print t)
     (force-mode-line-update)))
 
@@ -73,7 +79,7 @@
 (defun emacs-ade-files-toggle ()
   "Toggle the Git status filter."
   (interactive)
-  (setq emacs-ade-files--changes (not emacs-ade-files--changes))
+  (setq emacs-ade-files--page 0 emacs-ade-files--changes (not emacs-ade-files--changes))
   (emacs-ade-files--render))
 
 (defun emacs-ade-files-visit (&optional name)
@@ -91,6 +97,15 @@
   (interactive)
   (unless emacs-ade-files--paths (user-error "No files indexed yet"))
   (emacs-ade-files-visit (completing-read "Project file: " emacs-ade-files--paths nil t)))
+
+(defun emacs-ade-files-shell (&optional directory)
+  "Open an interactive shell rooted in the selected DIRECTORY."
+  (interactive)
+  (let* ((dir (file-name-as-directory (expand-file-name (or directory default-directory))))
+         (default-directory dir))
+    (when (or (file-remote-p dir) (not (file-directory-p dir))) (user-error "Choose a local project"))
+    (select-window (emacs-harness-ui-main-window))
+    (shell (format "*ADE shell · %s*" (abbreviate-file-name dir)))))
 
 (defun emacs-ade-files-diff ()
   "Compare the selected file against HEAD."
@@ -115,6 +130,19 @@
     (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row))
   "Keys for project files.")
 
+(defun emacs-ade-files-page ()
+  "Browse the previous or next page of indexed paths."
+  (interactive)
+  (let ((to (+ emacs-ade-files--page (if (eq last-command-event ?\[) -1 1))))
+    (unless (<= 0 to (1- emacs-ade-files--pages)) (user-error "No more pages"))
+    (setq emacs-ade-files--page to)
+    (emacs-ade-files--render)
+    (goto-char (point-min))))
+
+(define-key emacs-ade-files-mode-map "[" #'emacs-ade-files-page)
+(define-key emacs-ade-files-mode-map "]" #'emacs-ade-files-page)
+(define-key emacs-ade-files-mode-map "!" #'emacs-ade-files-shell)
+
 (define-derived-mode emacs-ade-files-mode tabulated-list-mode "Project"
   "Inspect local files and Git changes."
   (setq tabulated-list-format [("XY" 3 t) ("Path" 0 t)]
@@ -124,7 +152,7 @@
               (lambda ()
                 (append (when (tabulated-list-get-id)
                           '(("Visit" . emacs-ade-files-visit) ("Diff" . emacs-ade-files-diff)))
-                        '(("Toggle files and changes" . emacs-ade-files-toggle)
+                        '(("Project shell" . emacs-ade-files-shell) ("Toggle files and changes" . emacs-ade-files-toggle)
                           ("Find file" . emacs-ade-files-find)
                           ("Refresh" . revert-buffer) ("Close" . quit-window))))
               mode-line-format (emacs-harness-ui-bar

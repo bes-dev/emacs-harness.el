@@ -41,10 +41,18 @@
               (setq todo (append (plist-get (emacs-harness-task-find tasks next) :needs) todo))))))
       (plist-put task :needs (cons id needs)))))
 
-(defun emacs-harness-task-blocked-p (tasks task)
-  "Return non-nil if any prerequisite of TASK in TASKS is unfinished or missing."
+(defun emacs-harness-task-index (tasks)
+  "Index TASKS by ID for a single rendering pass."
+  (let ((index (make-hash-table :test #'equal)))
+    (dolist (task tasks index)
+      (puthash (plist-get task :id) task index))))
+
+(defun emacs-harness-task-blocked-p (tasks task &optional index)
+  "Return non-nil if any prerequisite of TASK in TASKS is unfinished or missing.
+Use optional INDEX for repeated checks against the same snapshot."
   (cl-some (lambda (id)
-             (not (eq (plist-get (emacs-harness-task-find tasks id) :state) 'done)))
+             (let ((item (if index (gethash id index) (emacs-harness-task-find tasks id))))
+               (not (eq (plist-get item :state) 'done))))
            (plist-get task :needs)))
 
 (defun emacs-harness-task-transition (tasks task state)

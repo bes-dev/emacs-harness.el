@@ -175,12 +175,24 @@ Reject traversal, dotfiles, transcripts and symlink components."
                  when (string-suffix-p ".md" entry)
                  collect (file-name-sans-extension (substring entry 3)))))))
 
-(defun harness-wiki-index--scan (root archive headings)
-  "Scan ROOT and optionally ARCHIVE with configured agenda HEADINGS."
-  (let ((changed (harness-wiki-index--changed root)) pages)
+(defun harness-wiki-index--stamp (root id)
+  "Identify the saved version of ID under ROOT."
+  (when-let* ((attrs (file-attributes (expand-file-name (concat id ".md") root))))
+    (list (file-attribute-size attrs) (file-attribute-modification-time attrs)
+          (file-attribute-status-change-time attrs) (file-attribute-inode-number attrs))))
+
+(defun harness-wiki-index--scan (root archive headings &optional previous)
+  "Scan ROOT and optionally ARCHIVE with HEADINGS and PREVIOUS file stamps."
+  (let ((changed (make-hash-table :test #'equal)) (old (make-hash-table :test #'equal)) pages)
+    (dolist (id (harness-wiki-index--changed root)) (puthash id t changed))
+    (dolist (pair previous) (puthash (car pair) (cdr pair) old))
     (dolist (id (harness-wiki-index--paths root archive))
-      (let ((page (harness-wiki-index--page root id headings)))
-        (when (member id changed) (setq page (plist-put page :changed t)))
+      (let* ((stamp (unless (assoc id harness-wiki-index--snapshots)
+                      (harness-wiki-index--stamp root id)))
+             (page (if (and stamp (equal stamp (gethash id old)))
+                       (list :id id :reuse t)
+                     (plist-put (harness-wiki-index--page root id headings) :stamp stamp))))
+        (when (gethash id changed) (setq page (plist-put page :changed t)))
         (push page pages)))
     (nreverse pages)))
 
@@ -224,7 +236,7 @@ Reject traversal, dotfiles, transcripts and symlink components."
     (unless (and (stringp root) (not (file-remote-p root)) (file-directory-p root))
       (error "Choose a local wiki directory"))
     (pcase action
-      ('index (harness-wiki-index--scan root archive arg))
+      ('index (harness-wiki-index--scan root archive arg (nth 5 request)))
       ('search (harness-wiki-index--search root (split-string arg nil t) archive))
       ('read
        (pcase-let ((`(,id ,start) arg))

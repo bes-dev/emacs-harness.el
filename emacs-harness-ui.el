@@ -111,14 +111,53 @@ Return plain text.  Use `emacs-harness-ui-format' in a mode line."
                      (>= (window-body-width) 96))))
       (display-buffer-in-side-window buffer (cons (cons 'slot slot) alist)))))
 
+(defface emacs-harness-ui-heading '((t :inherit font-lock-keyword-face :weight bold))
+  "Section headings for action panels and previews." :group 'emacs)
+
+(defun emacs-harness-ui-trail (&rest items)
+  "Fit the most specific end of ITEMS into the current window."
+  (let* ((width (max 1 (- (window-body-width) 3)))
+         (items (delq nil items))
+         (text (mapconcat #'identity items " › ")))
+    (while (and (cdr items) (> (string-width text) width))
+      (setq items (cdr items) text (concat "… › " (string-join items " › "))))
+    (emacs-harness-ui-format (concat " " (truncate-string-to-width text width nil nil "…")))))
+
+(defun emacs-harness-ui-preview (title body)
+  "Present BODY under TITLE in a temporary read-only view with q to return."
+  (let* ((win (selected-window)) (source (window-buffer win))
+         (origin (buffer-name source)) (preview (generate-new-buffer "*Harness preview*")))
+    (with-current-buffer preview
+      (insert (substring-no-properties body))
+      (goto-char (point-min))
+      (special-mode)
+      (visual-line-mode 1)
+      (setq-local header-line-format
+                  `(:eval (emacs-harness-ui-trail ,origin ,title "q back")))
+      (use-local-map (copy-keymap (current-local-map)))
+      (let ((close (lambda () (interactive)
+                     (quit-window t)
+                     (when (and (window-live-p win) (eq source (window-buffer win)))
+                       (select-window win)))))
+        (dolist (key '("q" "C-g" "<escape>")) (local-set-key (kbd key) close))))
+    (let ((win (emacs-harness-ui-display preview :width 56 :height 13 :reserve 54)))
+      (if (window-live-p win) (select-window win) (pop-to-buffer-same-window preview)))))
+
+(defun emacs-harness-ui-panel-plan (window width height reserve side)
+  "Choose SIDE, bottom or nil using WINDOW, WIDTH, HEIGHT and RESERVE."
+  (let ((cols (window-body-width window)) (rows (window-body-height window)))
+    (cond ((and (>= cols (+ reserve width 2)) (>= rows 12)) side)
+          ((>= rows (+ height 7)) 'bottom)
+          ((and (>= rows 13) (>= cols 40)) 'bottom))))
+
 (cl-defun emacs-harness-ui-display (buffer &key (width 44) (height 11) (reserve 72) (side 'right))
   "Display BUFFER without selecting it, following user display rules.
 Prefer WIDTH columns on SIDE (left or right) when RESERVE columns can remain in
 the selected source.  Otherwise request HEIGHT rows below.  Sizes are
 hints.  Return the actual window or nil."
-  (let* ((wide (and (>= (window-body-width) (+ reserve width 2))
-                     (>= (window-body-height) 12)))
-         (room (or wide (>= (window-body-height) (+ height 7)))))
+  (let* ((room (emacs-harness-ui-panel-plan (selected-window) width height reserve side))
+         (wide (memq room '(left right)))
+         (height (min height (max 4 (- (window-body-height) 7)))))
     (display-buffer
      buffer
      `((display-buffer-reuse-window
@@ -303,9 +342,11 @@ Use a buffer-local hook for optional integrations with a host view.")
   "Select the command at POS in the keyboard panel."
   (goto-char pos)
   (setq mode-line-format
-        (format " %d/%d   TAB next   RET run   / search   q back"
-                (1+ (cl-position pos emacs-harness-ui--positions))
-                (length emacs-harness-ui--positions)))
+        (emacs-harness-ui-line
+         (max 1 (1- (window-body-width)))
+         (format " %d/%d" (1+ (cl-position pos emacs-harness-ui--positions))
+                 (length emacs-harness-ui--positions))
+         "RET run" "q back" "TAB next" "/ search" "M-n/p group"))
   (move-overlay emacs-harness-ui--cursor pos
                 (next-single-property-change pos 'harness-action nil (point-max))))
 
@@ -354,11 +395,11 @@ Use a buffer-local hook for optional integrations with a host view.")
          (size (/ width cols))
          (inhibit-read-only t))
     (dolist (group groups)
-      (insert (propertize (concat " " (car group) "\n") 'face 'font-lock-keyword-face))
+      (insert (propertize (concat " " (car group) "\n") 'face 'emacs-harness-ui-heading 'harness-section (car group)))
       (let ((i 0))
         (dolist (name (cdr group))
           (let* ((key (or (cdr (assoc name keys)) "·"))
-                 (reserved (member key '("TAB" "RET" "C-n" "C-p" "q" "/" "<down>" "<up>")))
+                 (reserved (member key '("TAB" "RET" "C-n" "C-p" "M-n" "M-p" "q" "/" "<down>" "<up>")))
                  (cell (concat "  " (propertize key 'face (if reserved 'shadow 'help-key-binding))
                                "  " name))
                  (start (point)))
@@ -402,7 +443,7 @@ Optional SECTIONS groups commands.  The panel does not enter a read loop."
       (with-current-buffer panel
         (emacs-harness-ui-menu-mode)
         (setq header-line-format (emacs-harness-ui-format
-                                  (format " %s%d   ·   / search   ·   q back" prompt (length actions))))
+                                  (format " %s%d · M-n/p group · / search · q back" prompt (length actions))))
         (setq emacs-harness-ui--return
               (lambda (name)
                 (when (and (window-live-p win) (eq panel (window-buffer win)))
@@ -433,6 +474,22 @@ Optional SECTIONS groups commands.  The panel does not enter a read loop."
             (define-key map (kbd key) (lambda () (interactive) (emacs-harness-ui--step -1))))
           (define-key map (kbd "<down>") (lambda () (interactive) (emacs-harness-ui--vertical 1)))
           (define-key map (kbd "<up>") (lambda () (interactive) (emacs-harness-ui--vertical -1)))
+          (dolist (key '("M-n" "M-p"))
+            (let ((step (if (equal key "M-n") 1 -1)))
+              (define-key map (kbd key)
+                          (lambda () (interactive)
+                            (let* ((firsts (cl-remove-if-not
+                                            (lambda (pos)
+                                              (save-excursion
+                                                (goto-char pos)
+                                                (and (= (current-column) 0)
+                                                     (get-text-property (line-beginning-position 0)
+                                                                        'harness-section))))
+                                            emacs-harness-ui--positions))
+                                   (idx (1- (cl-count-if (lambda (pos) (<= pos (point))) firsts))))
+                              (when firsts
+                                (emacs-harness-ui--select
+                                 (nth (mod (+ idx step) (length firsts)) firsts))))))))
           (define-key map (kbd "RET") #'emacs-harness-ui--accept)
           (define-key map "/" (lambda () (interactive) (funcall emacs-harness-ui--return 'search)))
           (use-local-map map))
@@ -524,6 +581,12 @@ LABELS is an alist keyed by command symbols.  No global keys are installed."
   map)
 
 (declare-function tabulated-list-get-id "tabulated-list" (&optional pos))
+
+(defun emacs-harness-ui-page (rows page size)
+  "Return (VISIBLE PAGE COUNT) for ROWS, clamping PAGE to a valid SIZE slice."
+  (let* ((count (max 1 (ceiling (length rows) size)))
+         (page (max 0 (min page (1- count)))))
+    (list (seq-take (nthcdr (* page size) rows) size) page count)))
 
 (defun emacs-harness-ui-next-row (&optional count)
   "Move COUNT records in a table without landing on its trailing empty line."
@@ -695,7 +758,7 @@ Each hit contains a live marker and a short plain-text preview."
 (defun emacs-harness-ui-hints (width menu labels)
   "Fit complete LABELS and an explicit MENU hint in WIDTH columns."
   (let* ((width (max 0 width))
-         (all (concat " " menu " actions · " (string-join labels " · "))))
+         (all (concat " " menu " actions" (when labels (concat " · " (string-join labels " · "))))))
     (if (<= (string-width all) width) all
       (let ((result (concat " " menu " more"))
             (left (length labels)))
@@ -703,9 +766,9 @@ Each hit contains a live marker and a short plain-text preview."
                     (<= (+ (string-width result) 3 (string-width (car labels))
                            (string-width (format " +%d" (1- left)))) width))
           (setq result (concat result " · " (pop labels)) left (1- left)))
-        (let ((full (concat result (format " +%d" left))))
+        (let ((full (if (zerop left) result (concat result (format " +%d" left)))))
           (if (<= (string-width full) width) full
-            (truncate-string-to-width (concat menu " +" (number-to-string left)) width)))))))
+            (truncate-string-to-width (if (zerop left) menu (concat menu " +" (number-to-string left))) width)))))))
 
 
 (defun emacs-harness-ui-bar (entries)
