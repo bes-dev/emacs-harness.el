@@ -414,8 +414,8 @@ has it — or nil when the turn is over.")
         (user-error
          (when (buffer-live-p emacs-harness-chat--editor)
            (emacs-harness-chat-toggle-input))))
-    (goto-char (point-max))))
-
+    (when (emacs-harness-chat--reading-p)
+      (emacs-harness-chat-input))))
 
 (defun emacs-harness-chat--snapshot ()
   "Capture the message, its attachments and live editor origin together."

@@ -176,7 +176,7 @@
       (when (and room (cl-every (lambda (id) (memq (emacs-ade--live id) (emacs-ade--visible))) room))
         (let ((emacs-ade--marks (mapcar #'emacs-ade--live room))) (emacs-ade-room)))
       (when (and focus (eq focus (current-buffer)) (plist-get snapshot :docked))
-        (let ((emacs-harness-chat-input-style 'auto)) (emacs-harness-chat-focus))))
+        (emacs-harness-chat-focus)))
     (when (and emacs-ade-save-drafts (not emacs-ade-checkpoint--recovered))
       (dolist (record (plist-get emacs-ade--snapshot :compositions))
         (emacs-ade-checkpoint--restore-draft record))

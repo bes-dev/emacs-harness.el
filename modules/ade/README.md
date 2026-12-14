@@ -204,7 +204,8 @@ into this explicitly in your configuration:
 
 Normal exit saves the open set. `M-x emacs-ade-save-workspace` checkpoints
 it on demand. Restore can reopen the sidebar, marks, room, focused chat,
-docked input and a project panel when space allows. If you have switched
+input and a project panel when space allows. The current chat input preference
+applies even when a layout was saved with a separate editor. If you have switched
 windows while the restore runs, ADE leaves your selection alone. Window
 geometry, attachments, tool calls and pending actions are excluded.
 
@@ -261,7 +262,7 @@ groups, worktrees and draft storage are shared. Opening a task from global
 review can select its workspace. Workspaces share a local state file and provide no security isolation.
 
 Save each layout with `C-c h s`. This pins the focused managed chat,
-input style, sidebar, marks, room and project panel separately from draft
+input focus, sidebar, marks, room and project panel separately from draft
 checkpoints. Subsequent automatic saves leave a pinned layout intact.
 Use `r` on a workspace to switch and restore it, or `C-c h r` for the
 current one. Available space determines panel placement. Exact window

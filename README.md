@@ -101,7 +101,11 @@ directory reference. Nothing is submitted until you send it.
 | C-c C-m / C-c C-/ | Model / skill |
 | C-c C-r / C-c C-b | Rewind / branches, with elmee support |
 
-### Docked input
+### Chat input
+
+By default, type at the prompt below the read-only conversation in the
+same buffer. Returning to a draft keeps the insertion point. Restoring
+an ADE layout respects the current input preference.
 
 Use `C-c C-d` to place a dedicated input window below a read-only history.
 Typing, undo and cursor movement stay in the editor while responses stream
@@ -112,7 +116,7 @@ moves the text, with a fresh undo history. Closing the editor returns the
 draft to the chat. Killing a chat with a nonempty dock preserves its current
 text in an ordinary unsent buffer. Attachments remain session-local.
 
-The package defaults to inline input. To dock on explicit visits when at
+To dock on explicit visits when at
 least 16 rows are available, set `(setq emacs-harness-chat-input-style 'auto)`.
 Small or unsplittable windows keep the inline field. Its `C-c C-e` editor
 still copies back with `C-c C-c` and hides with `C-c C-k`.
