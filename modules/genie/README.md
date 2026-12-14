@@ -240,7 +240,7 @@ is what makes it quick on a local model.
 ## The agent, anywhere
 
 The lamp is one use of a general thing: a chat with the
-[elmee](https://github.com/bes-dev/elmee) agent about a directory.
+[elmee](https://github.com/elmyx-labs/elmee) agent about a directory.
 `M-x genie-task` (`C-c g t`) hands that agent a task from the minibuffer
 and opens nothing: the mode line says what it is at (`🧞 edit report.py`),
 and what it says at the end is said in the echo area — whole when it is a
@@ -312,7 +312,7 @@ In any chat:
 
 ## Install
 
-You need Emacs 28.1 or later, git, and **[elmee](https://github.com/bes-dev/elmee)**
+You need Emacs 28.1 or later, git, and **[elmee](https://github.com/elmyx-labs/elmee)**
 on `PATH` — a fast agent in Rust that genie drives over the
 [Agent Client Protocol](https://agentclientprotocol.com). Pass it a model with
 `emacs-harness-elmee-args`, e.g. `'("-m" "ollama/qwen3-coder:latest")`, or switch

@@ -1,74 +1,105 @@
 # Emacs Harness
 
-A shared Emacs client for ACP agents with editor tools served over the
-same connection. A module owns its process and decides which tools to
-offer. A buffer owns its conversation. A turn owns its source location.
+[![CI](https://github.com/bes-dev/emacs-harness.el/actions/workflows/ci.yml/badge.svg)](https://github.com/bes-dev/emacs-harness.el/actions/workflows/ci.yml)
+
+Build keyboard-driven Emacs tools around an [Agent Client Protocol](https://agentclientprotocol.com/)
+(ACP) agent. Harness manages sessions, streams replies and exposes selected
+editor tools over MCP-over-ACP. The UI framework provides native Emacs
+buffers, keyboard actions, previews and background updates.
+
+**You decide when to ask the agent.** Loading the core starts no process.
+You can write local notes, browse a Wiki and organize tasks without a model.
+
+[Install](#install) · [First chat](#project-chat) · [Keyboard guide](#keyboard-conventions) · [Build a module](#how-to-build-a-module) · [Architecture](docs/architecture.md) · [Verification](#source-and-verification)
 
 ## One checkout, independent packages
 
-[![CI](https://github.com/bes-dev/emacs-harness.el/actions/workflows/ci.yml/badge.svg)](https://github.com/bes-dev/emacs-harness.el/actions/workflows/ci.yml)
+This repository is the development home for the runtime and all four
+applications. Install once and load only the modules you use. Submit
+[issues](https://github.com/bes-dev/emacs-harness.el/issues) and pull
+requests here, including changes to Genie and Coauthor.
 
-Use the runtime from a single Lisp command or build a complete interactive
-application. Loading `emacs-harness` starts no process and loads no chat,
-sidebar, Markdown renderer, live editor tools or application.
+| Module | What you can do | First action with the example bindings | Emacs |
+|---|---|---|---|
+| [ADE](modules/ade/README.md) | Organize agent chats, compare replies, inspect worktrees and review tasks | `C-c h b` opens the sidebar | 28.1+ |
+| [Genie](modules/genie/README.md) | Change your configuration through Git-backed wishes, inspect effects and undo changes | `C-c g l` opens the Lamp | 28.1+ |
+| [Coauthor](modules/coauthor/README.md) | Annotate prose, discuss a passage and review suggested edits | `M-x coauthor-local-note` creates a local note | 30.1+ |
+| [Wiki](modules/wiki/README.md) | Browse Markdown, follow backlinks, query the agenda and preview page moves | `M-x harness-wiki-open` selects a directory | 30.1+ |
 
-| Start here | What you get |
-|---|---|
-| [Minimal module](examples/harness-example.el) | One command, one explicit selection, no chat or editor tools |
-| [ADE](modules/ade/README.md) | Keyboard workspace, attention queue, persistent groups, confirmed fan-out, worktrees and session recovery |
-| [Genie](modules/genie/README.md) | Reversible configuration changes, live commands, validation and Git review |
-| [Coauthor](modules/coauthor/README.md) | Local margin notes, discussion summaries, on-demand review and tracked edits |
-| [Wiki](modules/wiki/README.md) | Local Markdown knowledge base, backlinks, agenda, citation chat and optional Coauthor review |
-| [Agent development skill](.agents/skills/emacs-harness/SKILL.md) | Discover the complete local documentation and test extension points |
-| [UI cookbook](docs/ui-cookbook.md) | Layout, native input, graphics, streaming and practical measurements |
-
-**Try the workspace without credentials.** From a source checkout run
+**Try the workspace without credentials.** From a source checkout, run
 `python3 modules/ade/scripts/workspace-demo.py` in a terminal, or add
 `--gui`. Four local fixtures simulate two projects, an agent question, a
 running test suite and a failed build. Exit the disposable Emacs with
-`C-x C-c`. [Keyboard walkthrough and performance notes](modules/ade/docs/agent-workspaces.md).
+`C-x C-c`. See the [keyboard walkthrough](modules/ade/docs/agent-workspaces.md).
 
 ## Install
 
-On Emacs 29 or later you can install the package from GitHub.
+A source checkout includes the modules, examples and test fixtures.
+The core requires Emacs 28.1 or later. For agent conversations, install
+[elmee](https://github.com/elmyx-labs/elmee) on your `PATH` or configure
+another ACP agent. Genie and ADE's worktree tools use Git.
+
+```sh
+git clone https://github.com/bes-dev/emacs-harness.el.git ~/.emacs.d/emacs-harness.el
+```
+
+Add the checkout root to your init file. Adjust the path if you cloned elsewhere.
+
+```elisp
+(add-to-list 'load-path (expand-file-name "~/.emacs.d/emacs-harness.el"))
+(require 'emacs-harness)
+```
+
+For the runtime alone, Emacs 29+ also supports installation with
+`package-vc`. If you want the bundled apps, use the checkout above.
 
 ```elisp
 (require 'package-vc)
 (package-vc-install '(emacs-harness :url "https://github.com/bes-dev/emacs-harness.el"))
 ```
 
-For a source checkout, clone the repository and add its directory to
-your load path as shown below.
-
 ## Try it
 
-Use Emacs 28.1 or later and put [elmee](https://github.com/bes-dev/elmee) on PATH. The full integration
-has been exercised on Emacs 30.1 and elmee 0.2.0.
+The core is enough for [project chat](#project-chat). Each block below
+is optional. Keep the bindings you want and change any prefix that
+conflicts with your configuration.
 
 ```elisp
-;; For a manual clone only, replace the path with your checkout.
-;; (add-to-list 'load-path "/path/to/emacs-harness.el")
-(require 'emacs-harness)
-```
-
-Choose only the modules you want. Each of these forms works independently.
-
-```elisp
+;; ADE
 (emacs-harness-use 'ade)
-(emacs-ade-navigation-mode 1)    ; optional C-c h prefix
+(emacs-ade-navigation-mode 1)    ; C-c h
 
-(emacs-harness-use 'genie)       ; M-x genie-setup configures a Git-backed setup
+;; Genie
+(emacs-harness-use 'genie)
+(global-set-key (kbd "C-c g") genie-command-map)
 
-(emacs-harness-use 'coauthor)    ; requires Emacs 30.1+
-(global-set-key (kbd "C-c d") #'coauthor)
-
-(emacs-harness-use 'wiki)        ; requires Emacs 30.1+
-(global-set-key (kbd "C-c k") harness-wiki-map) ; M-x harness-wiki-open
+;; Coauthor and Wiki require Emacs 30.1 or later.
+(when (version<= "30.1" emacs-version)
+  (emacs-harness-use 'coauthor)
+  (global-set-key (kbd "C-c d") #'coauthor)
+  (emacs-harness-use 'wiki)
+  (global-set-key (kbd "C-c k") harness-wiki-map))
 ```
 
-If you previously installed standalone packages, remove the old copies
-from your load path and restart Emacs before loading the bundled modules.
-No configuration, Git history or chat database is migrated by the loader.
+Before your first configuration change, review [Genie setup](modules/genie/README.md#install).
+`M-x genie-setup` can initialize Git and modify your init file.
+
+### Migrating from standalone packages
+
+1. Keep any local edits and data. Disable the old package declarations
+   and remove the standalone directories from `load-path`.
+2. Load the checkout root and select modules with `emacs-harness-use`.
+   Restart once if an older copy is already loaded. Check the source
+   with `M-x find-library RET genie RET` or `M-x find-library RET coauthor RET`.
+3. For shared chat and session functions, replace `genie-chat-*` and
+   `genie-sessions-*` with `emacs-harness-chat-*` and
+   `emacs-harness-sessions-*`. The Genie entry points `genie-chat-open`,
+   `genie-ask`, `genie-login` and `genie-sessions` remain available.
+   See [Genie settings](modules/genie/README.md#customization) for option names.
+
+The loader leaves your configuration history, wishes, notes and agent
+sessions in their existing locations. Removing the old repositories is
+unnecessary.
 
 ### Project chat
 
@@ -172,9 +203,6 @@ Use `M-n` and `M-p` to navigate command groups in the action panel.
 `SPC` previews a selection in Wiki, Genie Lamp, ADE review and task lists.
 Return with `q` or `C-g`. In paged tables, `[` and `]` change pages.
 
-[Performance checks](docs/ui-cookbook.md#repeatable-load-checks) include
-`make latency` for terminal input and `make soak` for sustained workloads.
-
 Press `?` in a read-only list or `C-c ?` in a conversation, group draft,
 Wiki article or Coauthor margin. A read-only panel groups commands by
 task. Use a highlighted shortcut directly, or move with arrows or Tab
@@ -188,11 +216,11 @@ A compact mode line such as `? more · RET open +4` means four hints did
 not fit. Open the menu for the available commands. Printable keys keep
 their ordinary meaning in text fields.
 
-Module prefixes belong to the user. For example, after loading the modules,
-bind `emacs-ade-map` to `C-c a`, `genie-command-map` to `C-c g` and
-`harness-wiki-map` to `C-c k`. Each prefix accepts `?` for a searchable
-menu. Pause after a prefix for named key hints when which-key is enabled.
-On Emacs 30.1 or later, `(which-key-mode 1)` enables the built-in version.
+The example prefixes are `C-c h` for ADE, `C-c g` for Genie and `C-c k`
+for Wiki. Follow a prefix with `?` for a searchable menu. If you prefer
+`C-c a` for ADE, bind `emacs-ade-map` there instead of enabling
+`emacs-ade-navigation-mode`. With which-key enabled, pausing after a prefix
+shows its bindings. Emacs 30.1+ includes `(which-key-mode 1)`.
 
 | In a list | Behavior |
 |---|---|
@@ -224,6 +252,10 @@ adaptive panel placement, width-aware status lines, a text-backed meter
 and coalesced updates. Load it with `(require 'emacs-harness-ui)`.
 
 ## How to build a module
+
+Start with the [minimal command](examples/harness-example.el), the
+[independent consumer test](test/independent.el) or the
+[agent development skill](.agents/skills/emacs-harness/SKILL.md).
 
 Use a queued session for a document, a single turn for a short isolated
 task, or the provided chat UI for an interactive workflow. The core
@@ -260,8 +292,8 @@ An integration may be as small as a few lines in your init file.
 
 Binding is lazy and exclusive per document buffer. Use
 `emacs-harness-unbind` on mode teardown. Killing the buffer or changing
-major mode releases its session. `emacs-harness-shutdown` stops a module's
-shared agent. A different module gets a separate process even with the
+major mode releases its session. `emacs-harness-shutdown` detaches the module's buffers and
+stops its shared agent. A different module gets a separate process even with the
 same command.
 
 - `:options` builds session options in the owning buffer. It can supply
@@ -295,7 +327,8 @@ same command.
                             (message "%s" (or failure text)))))
 ```
 
-The returned function cancels the request. Completion closes the session.
+Call the returned function to cancel a pending request. Completion closes
+the session. A request that completes synchronously can return nil.
 Use `emacs-harness-live-when-free` before prompting or acting on an answer.
 
 ### A dedicated chat
@@ -368,6 +401,8 @@ data flow, compatibility and the reproducible function inventory.
 | emacs-harness-acp.el | JSON-RPC, sessions, capabilities, auth, MCP-over-ACP, event dispatch |
 | emacs-harness-delivery.el | Per-attempt outcome and completion observers |
 | emacs-harness-anchor.el | Revision checks and contextual passage relocation |
+| emacs-harness-archive.el | Opt-in local message storage and paged retrieval |
+| emacs-harness-graph.el / emacs-harness-task.el | Directed graph navigation, task dependencies and state transitions |
 | emacs-harness-inspect.el | Local context providers and previews |
 | emacs-harness-review.el | Live review sources and stable object resolution |
 | emacs-harness-table.el | Read-only tables, stable IDs and contextual row actions |
@@ -394,7 +429,12 @@ a network listener or implement every possible MCP method.
 | `make modules smoke` | All four applications, dependency boundaries and repeated unload/reload (Emacs 30.1+) |
 | `make MODULES="ade genie" modules smoke` | Compatible modules on Emacs 28 and 29 |
 | `make workspace` | All tests plus real elmee with a local provider, including a three-process recovery check |
+| `make latency` | Check terminal input latency and draft integrity during concurrent streams |
+| `make soak` | Profile four synthetic chats for two hours by default |
 | `make lint` | Genie package checks, fetching package-lint in a temporary directory |
+
+See [repeatable load checks](docs/ui-cookbook.md#repeatable-load-checks)
+for thresholds, measurement limits and shorter soak runs.
 
 ## License
 
