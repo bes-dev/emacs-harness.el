@@ -1,0 +1,359 @@
+;;; emacs-ade-state.el --- Local workspace and named chat groups -*- lexical-binding: t; -*-
+;; Copyright 2026 Sergei Belousov
+;; SPDX-License-Identifier: MIT
+
+;;; Commentary:
+;; Save identities, not commands, credentials or conversations.  An entry
+;; can be reopened lazily.  Groups use stable IDs across buffer renames.
+
+;;; Code:
+
+(require 'emacs-harness)
+(require 'emacs-harness-chat)
+
+(defgroup emacs-ade nil "Agent development environment." :group 'tools)
+(defcustom emacs-ade-state-file (locate-user-emacs-file "emacs-ade/workspace.eld")
+  "Local metadata file, or nil to use an ephemeral workspace."
+  :type '(choice file (const nil)) :group 'emacs-ade)
+
+(defvar emacs-ade--catalog nil "Alist of stable IDs and saved chat descriptors.")
+(defvar emacs-ade--groups nil "Named groups of stable chat IDs.")
+(defvar emacs-ade--trees nil "Linked worktrees created from this workspace.")
+(defvar emacs-ade--loaded nil "Loaded file, loading token or nil.")
+(defvar emacs-ade--state-error nil "Last persistence failure.")
+(defvar emacs-ade--active-group nil "Name of the last selected group.")
+(defvar-local emacs-ade--id nil "Stable ID of a managed chat.")
+(defvar-local emacs-ade--marks nil "Marked buffers in this sidebar.")
+(defvar-local emacs-ade--group nil "Show the marked conversations together.")
+(defvar emacs-ade--buffers)
+(defvar emacs-ade--name)
+(declare-function emacs-ade--notify "emacs-ade" ())
+(declare-function emacs-ade "emacs-ade" ())
+(declare-function emacs-ade-refresh "emacs-ade" ())
+
+(defun emacs-ade--live (id)
+  "Return the current buffer for ID, if any."
+  (cl-find-if (lambda (buf)
+                (and (buffer-live-p buf) (equal (buffer-local-value 'emacs-ade--id buf) id)))
+              emacs-ade--buffers))
+
+(defcustom emacs-ade-save-drafts nil
+  "Include unsent chat text in local workspace snapshots.
+This writes plain text.  Attachments and pending tool calls are excluded."
+  :type 'boolean :group 'emacs-ade)
+
+(defvar emacs-ade--snapshot nil "Ordered list of open chat IDs and selection.")
+(defvar emacs-ade--after-load nil "Commands to run after the first metadata read.")
+
+(defun emacs-ade--load ()
+  "Load local metadata without starting an agent."
+  (when (and emacs-ade-state-file (not emacs-ade--loaded)
+             (not (file-exists-p emacs-ade-state-file))
+             (not (emacs-harness-store-pending-p emacs-ade-state-file)))
+    (setq emacs-ade--loaded emacs-ade-state-file))
+  (when (and emacs-ade-state-file (not emacs-ade--loaded))
+    (let ((file emacs-ade-state-file) (token (list 'loading)))
+      (setq emacs-ade--loaded token)
+      (emacs-harness-store-read
+       file
+       (lambda (data why)
+         (when (eq token emacs-ade--loaded)
+           (if (or why (and data (not (equal (plist-get data :version) 1))))
+               (setq emacs-ade--state-error (or why "Unknown workspace format")
+                     emacs-ade--loaded 'failed)
+             (setq emacs-ade--catalog (plist-get data :chats)
+                   emacs-ade--groups (plist-get data :groups)
+                   emacs-ade--trees (plist-get data :trees)
+                   emacs-ade--active-group (plist-get data :selected)
+                   emacs-ade--snapshot (plist-get data :snapshot)
+                   emacs-ade--loaded file
+                   emacs-ade--state-error nil))
+           (emacs-ade--notify)
+           (let ((pending emacs-ade--after-load))
+             (setq emacs-ade--after-load nil)
+             (dolist (fn pending)
+               (condition-case err (funcall fn)
+                 (error (message "Restore failed: %s" (error-message-string err))))))))))))
+
+(defun emacs-ade--ready ()
+  "Protect pending or unreadable state from being overwritten."
+  (emacs-ade--load)
+  (when (and emacs-ade-state-file (not (equal emacs-ade--loaded emacs-ade-state-file)))
+    (user-error "%s" (or emacs-ade--state-error "Loading workspace, retry in a moment"))))
+
+(defun emacs-ade--save ()
+  "Persist workspace metadata without blocking input."
+  (emacs-ade--ready)
+  (when emacs-ade-state-file
+    (emacs-harness-store-write
+     emacs-ade-state-file
+     (copy-tree (list :version 1 :chats emacs-ade--catalog :groups emacs-ade--groups
+                      :trees emacs-ade--trees :snapshot emacs-ade--snapshot
+                      :selected emacs-ade--active-group))
+     (lambda (_ok why)
+       (setq emacs-ade--state-error why)
+       (emacs-ade--notify))))
+  (emacs-ade--notify))
+
+(defun emacs-ade--record ()
+  "Save the current managed chat's durable ACP ID when available."
+  (when-let* ((id emacs-ade--id)
+              (entry (assoc id emacs-ade--catalog))
+              (session (emacs-harness-chat-id)))
+    (unless (equal session (plist-get (cdr entry) :session))
+      (setcdr entry (plist-put (cdr entry) :session session))
+      (emacs-ade--save))))
+
+(defun emacs-ade--manage (buffer &optional id)
+  "Manage BUFFER as the saved chat ID or register a new chat."
+  (emacs-ade--ready)
+  (with-current-buffer buffer
+    (unless emacs-ade--id
+      (setq emacs-ade--id (or id (secure-hash 'sha256
+                                              (format "%s/%s/%s" (buffer-name)
+                                                      (float-time) (random)))))
+      (unless id
+        (push (list emacs-ade--id :directory default-directory
+                    :name (buffer-name) :session (emacs-harness-chat-id))
+              emacs-ade--catalog)
+        (emacs-ade--save))
+      (add-hook 'emacs-harness-chat-ready-hook #'emacs-ade--record nil t))
+    emacs-ade--id))
+
+(defun emacs-ade--reopen (id)
+  "Reopen ID once from its trusted local chat descriptor."
+  (or (emacs-ade--live id)
+      (let* ((entry (cdr (assoc id emacs-ade--catalog)))
+             (dir (plist-get entry :directory))
+             (session (plist-get entry :session)))
+        (unless (and (stringp dir) (file-name-absolute-p dir)
+                     (not (file-remote-p dir)) (file-directory-p dir))
+          (user-error "Project is unavailable: %s" dir))
+        (let ((buf (emacs-harness-chat-open
+                    dir :name (generate-new-buffer-name (plist-get entry :name))
+                    :resume session)))
+          (emacs-ade--manage buf id)
+          (when-let* ((text (and emacs-ade-save-drafts
+                                 (cdr (assoc id (plist-get emacs-ade--snapshot :drafts))))))
+            (emacs-harness-chat-draft buf text))
+          buf))))
+
+(defun emacs-ade--pick-chat ()
+  "Choose a saved chat by project and name."
+  (emacs-ade--ready)
+  (unless emacs-ade--catalog (user-error "No saved chats"))
+  (let ((items (cl-loop for (id . data) in emacs-ade--catalog
+                        collect (cons (format "%s  %s  [%s]" (plist-get data :name)
+                                              (plist-get data :directory) (substring id 0 7))
+                                      id))))
+    (or (cdr (assoc (completing-read "Saved chat: " items nil t) items))
+        (user-error "Choose a chat"))))
+
+(defun emacs-ade-restore (id)
+  "Resume saved chat ID without submitting any work."
+  (interactive (list (emacs-ade--pick-chat)))
+  (pop-to-buffer (emacs-ade--reopen id)))
+
+(defun emacs-ade-forget-chat (id)
+  "Remove ID from the local catalog and groups without deleting ACP data."
+  (interactive (list (emacs-ade--pick-chat)))
+  (emacs-ade--ready)
+  (when (yes-or-no-p "Remove this shortcut from all groups and the catalog? ")
+    (when-let* ((buf (emacs-ade--live id)))
+      (with-current-buffer buf (setq emacs-ade--id nil)))
+    (when emacs-ade--snapshot
+      (setf (plist-get emacs-ade--snapshot :open)
+            (remove id (plist-get emacs-ade--snapshot :open))
+            (plist-get emacs-ade--snapshot :drafts)
+            (assoc-delete-all id (plist-get emacs-ade--snapshot :drafts))))
+    (setq emacs-ade--catalog (assoc-delete-all id emacs-ade--catalog)
+          emacs-ade--groups
+          (delq nil (mapcar (lambda (pair)
+                              (when-let* ((ids (remove id (cdr pair))))
+                                (cons (car pair) ids)))
+                            emacs-ade--groups)))
+    (emacs-ade--save)))
+
+(defun emacs-ade-save-group (name)
+  "Save the selection under NAME, confirming replacement."
+  (interactive (list (read-string "Save group: ")))
+  (emacs-ade--ready)
+  (when (or (string-blank-p name) (not emacs-ade--marks))
+    (user-error "Mark chats with m and give the group a name"))
+  (unless (cl-every (lambda (buf)
+                      (and (buffer-live-p buf)
+                           (with-current-buffer buf
+                             (and (derived-mode-p 'emacs-harness-chat-mode)
+                                  (or emacs-ade--id (emacs-harness-chat-standard-p))))))
+                    emacs-ade--marks)
+    (user-error "Only standard project chats can be saved"))
+  (when (or (not (assoc name emacs-ade--groups))
+            (yes-or-no-p (format "Replace members of %s? " name)))
+    (setf (alist-get name emacs-ade--groups nil nil #'equal)
+          (mapcar #'emacs-ade--manage emacs-ade--marks))
+    (setq emacs-ade--active-group name)
+    (emacs-ade--save)))
+
+(defun emacs-ade--choose-group ()
+  "Select an existing named group."
+  (emacs-ade--ready)
+  (unless emacs-ade--groups (user-error "No saved groups"))
+  (completing-read "Group: " emacs-ade--groups nil t nil nil
+                   (car (assoc emacs-ade--active-group emacs-ade--groups))))
+
+(defun emacs-ade-load-group (name)
+  "Resume the members of NAME and show their shared local feed."
+  (interactive (list (emacs-ade--choose-group)))
+  (unless (derived-mode-p 'emacs-ade-sidebar-mode) (emacs-ade))
+  (emacs-ade--ready)
+  (let ((ids (cdr (assoc name emacs-ade--groups))) members missing)
+    (unless ids (user-error "Unknown group"))
+    (dolist (id ids)
+      (condition-case err (push (emacs-ade--reopen id) members)
+        (error (push (error-message-string err) missing))))
+    (setq emacs-ade--marks (nreverse members) emacs-ade--group t
+          emacs-ade--active-group name)
+    (emacs-ade--save)
+    (when (derived-mode-p 'emacs-ade-sidebar-mode) (emacs-ade-refresh))
+    (when missing (message "Unavailable members: %s" (string-join missing ", ")))))
+
+(defun emacs-ade-delete-group (name)
+  "Delete group NAME, retaining chats and their histories."
+  (interactive (list (emacs-ade--choose-group)))
+  (emacs-ade--ready)
+  (when (yes-or-no-p (format "Delete group %s? " name))
+    (setq emacs-ade--groups (assoc-delete-all name emacs-ade--groups))
+    (when (equal name emacs-ade--active-group) (setq emacs-ade--active-group nil))
+    (emacs-ade--save)))
+
+(defvar-local emacs-ade--recipients nil "Frozen buffer and session identities for this draft.")
+
+(defun emacs-ade--recipient (buf)
+  "Return an exact, currently idle recipient for BUF."
+  (unless (and (buffer-live-p buf) (memq buf emacs-ade--buffers)
+               (with-current-buffer buf
+                 (and (derived-mode-p 'emacs-harness-chat-mode)
+                      (or emacs-ade--id (emacs-harness-chat-standard-p))
+                      (emacs-harness-chat-available-p))))
+    (user-error "%s unavailable, busy or has attachments" (or (buffer-name buf) "Chat")))
+  (list buf (emacs-harness-chat-id buf)))
+
+(defun emacs-ade-send ()
+  "Send this draft once to all confirmed destinations."
+  (interactive)
+  (let ((text (string-trim (buffer-substring-no-properties (point-min) (point-max))))
+        (targets emacs-ade--recipients)
+        (draft (current-buffer)))
+    (when (string-empty-p text) (user-error "Empty message"))
+    (unless targets (user-error "No recipients"))
+    (when (yes-or-no-p
+           (format "Send to %s? " (mapconcat (lambda (target) (buffer-name (car target)))
+                                              targets ", ")))
+      (dolist (target targets)
+        (unless (equal target (emacs-ade--recipient (car target)))
+          (user-error "Destination changed.  Reopen this draft")))
+      (dolist (target targets)
+        (emacs-harness-chat-submit (car target) text)
+        (with-current-buffer draft
+          (setq emacs-ade--recipients (delq target emacs-ade--recipients))))
+      (quit-window t)
+      (message "Submitted to %d chats.  Results arrive independently." (length targets)))))
+
+(defvar emacs-ade-compose-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-c") #'emacs-ade-send)
+    (define-key map (kbd "C-c C-k") #'quit-window)
+    map)
+  "Keys for group drafts.")
+
+(define-derived-mode emacs-ade-compose-mode text-mode "Group draft"
+  "Prepare a message for explicit, confirmed recipients."
+  (visual-line-mode 1))
+
+(defun emacs-ade-compose ()
+  "Write to the marked chats in a dedicated draft."
+  (interactive)
+  (unless emacs-ade--marks (user-error "Mark recipients with m"))
+  (let* ((targets (mapcar #'emacs-ade--recipient emacs-ade--marks))
+         (names (mapconcat (lambda (target) (buffer-name (car target))) targets ", "))
+         (name (format "*ADE draft: %s*" names))
+         (buf (get-buffer-create name)))
+    (with-current-buffer buf
+      (unless (derived-mode-p 'emacs-ade-compose-mode) (emacs-ade-compose-mode))
+      (when (and emacs-ade--recipients (not (equal emacs-ade--recipients targets)))
+        (user-error "A draft for different sessions is still open"))
+      (setq emacs-ade--recipients targets)
+      (setq-local header-line-format
+                  (emacs-harness-ui-format (concat " C-c C-c send · C-c C-k hide · " names))))
+    (pop-to-buffer buf)))
+
+(defun emacs-ade-save-workspace ()
+  "Save open chat order, active group, focused chat and optional draft text."
+  (interactive)
+  (emacs-ade--ready)
+  (let (ids drafts)
+    (dolist (buf emacs-ade--buffers)
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (when emacs-ade--id
+            (push emacs-ade--id ids)
+            (when emacs-ade-save-drafts
+              (let ((text (emacs-harness-chat-input-text)))
+                (unless (string-empty-p text)
+                  (push (cons emacs-ade--id text) drafts))))))))
+    (setq emacs-ade--snapshot
+          (list :open (nreverse ids) :focus emacs-ade--id :drafts drafts))
+    (emacs-ade--save)))
+
+(defun emacs-ade--on-exit ()
+  "Save managed views before Harness drains its file queue."
+  (when (and emacs-ade-state-file (equal emacs-ade--loaded emacs-ade-state-file)
+             (cl-some (lambda (buf) (and (buffer-live-p buf)
+                                         (buffer-local-value 'emacs-ade--id buf)))
+                      emacs-ade--buffers))
+    (emacs-ade-save-workspace)))
+
+(defvar emacs-ade--restoring nil "Token identifying the current restore.")
+
+(defun emacs-ade--restore-queue (ids token origin)
+  "Restore IDS for TOKEN, observing the selection in ORIGIN."
+  (when (eq token emacs-ade--restoring)
+    (if ids
+        (progn
+          (condition-case err (emacs-ade--reopen (car ids))
+            (error (message "Skipping unavailable conversation: %s" (error-message-string err))))
+          (run-at-time 0.05 nil #'emacs-ade--restore-queue (cdr ids) token origin))
+      (setq emacs-ade--restoring nil)
+      (let ((members (cdr (assoc emacs-ade--active-group emacs-ade--groups))))
+        (when-let* ((view (get-buffer emacs-ade--name)))
+          (with-current-buffer view
+            (when (and members (derived-mode-p 'emacs-ade-sidebar-mode))
+              (setq emacs-ade--marks (delq nil (mapcar #'emacs-ade--live members)))
+              (emacs-ade--notify)))))
+      (when-let* ((id (plist-get emacs-ade--snapshot :focus))
+                  (buf (emacs-ade--live id))
+                  ((eq (selected-window) (car origin)))
+                  ((eq (window-buffer) (cdr origin))))
+        (pop-to-buffer buf)))))
+
+;;;###autoload
+(defun emacs-ade-restore-workspace ()
+  "Reopen the saved project chats without sending a prompt.
+Use this command on startup only if opening agents is desired."
+  (interactive)
+  (require 'emacs-ade)
+  (emacs-ade--load)
+  (if (consp emacs-ade--loaded)
+      (cl-pushnew #'emacs-ade-restore-workspace emacs-ade--after-load)
+    (emacs-ade--ready)
+    (let ((ids (or (plist-get emacs-ade--snapshot :open)
+                   (reverse (mapcar #'car emacs-ade--catalog)))))
+      (unless ids (user-error "No saved conversations"))
+      (setq emacs-ade--restoring (list 'restore))
+      (emacs-ade--restore-queue ids emacs-ade--restoring
+                                (cons (selected-window) (window-buffer))))))
+
+(add-hook 'kill-emacs-hook #'emacs-ade--on-exit)
+
+(provide 'emacs-ade-state)
+;;; emacs-ade-state.el ends here

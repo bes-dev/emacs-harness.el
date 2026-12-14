@@ -1,0 +1,382 @@
+;;; emacs-harness-ui.el --- Adaptive panels and an offline UI lab -*- lexical-binding: t; -*-
+
+;; Copyright 2026 Sergei Belousov
+;; SPDX-License-Identifier: MIT
+
+;;; Commentary:
+;; Display policy, capability inspection and a working example for the UI
+;; cookbook.  No agent, network connection or global binding is required.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'button)
+(require 'subr-x)
+
+(defun emacs-harness-ui-capabilities (&optional window)
+  "Report capabilities for WINDOW, defaulting to the selected window.
+The result describes this display, not all frames of a daemon."
+  (let* ((win (or window (selected-window)))
+         (frame (window-frame win))
+         (graphic (display-graphic-p frame))
+         (images (and graphic (display-images-p frame))))
+    (with-selected-window win
+      (list :backend (or (window-system frame) 'tty)
+            :columns (window-body-width win) :rows (window-body-height win)
+            :pixels (and graphic (cons (window-body-width win t)
+                                       (window-body-height win t)))
+            :colors (display-color-cells frame)
+            :images (and images t)
+            :svg (and images (image-type-available-p 'svg) t)
+            :xwidgets (and graphic (featurep 'xwidget-internal))
+            :mouse (and (display-mouse-p frame) t)
+            :margins (window-margins win)
+            :fringes (and graphic (window-fringes win))))))
+
+(declare-function svg-create "svg" (width height &rest args))
+(declare-function svg-rectangle "svg" (svg x y width height &rest args))
+(declare-function svg-image "svg" (svg &rest props))
+
+(defun emacs-harness-ui-meter (done total &optional window)
+  "Return a small inline meter for DONE out of TOTAL in WINDOW.
+The underlying string always contains both the bar and its label.
+Build it outside redisplay, with a known positive TOTAL."
+  (unless (and (integerp total) (> total 0)
+               (integerp done) (<= 0 done total))
+    (error "Expected an integer count between zero and a positive total"))
+  (with-selected-window (or window (selected-window))
+    (let* ((n (/ (* 8 done) total))
+           (bar (concat "[" (make-string n ?#) (make-string (- 8 n) ?-) "]")))
+      (when (and (display-graphic-p) (display-images-p)
+                 (image-type-available-p 'svg) (require 'svg nil t))
+        (condition-case nil
+            (let* ((rgb (color-values (face-foreground 'default nil t)))
+                   (ink (apply #'format "#%02x%02x%02x"
+                               (mapcar (lambda (x) (/ x 257)) rgb)))
+                   (width (* 8 (frame-char-width)))
+                   (height (max 4 (/ (frame-char-height) 2)))
+                   (svg (svg-create width height)))
+              (svg-rectangle svg 0 0 width height :fill ink :opacity 0.18)
+              (svg-rectangle svg 0 0 (/ (* width done) total) height :fill ink)
+              (put-text-property 0 (length bar) 'display
+                                 (svg-image svg :ascent 'center) bar))
+          (error nil)))
+      (concat bar (format " %d/%d" done total)))))
+
+;;;###autoload
+(defun emacs-harness-ui-inspect ()
+  "Inspect the current display and window without starting the agent."
+  (interactive)
+  (let ((data (emacs-harness-ui-capabilities))
+        (name (buffer-name))
+        (meter (emacs-harness-ui-meter 3 5))
+        (mode major-mode))
+    (with-help-window "*Harness display*"
+      (princ (format "Emacs %s   %s   %s\n\n" emacs-version name mode))
+      (while data
+        (princ (format "%-15s %S\n" (pop data) (pop data))))
+      (with-current-buffer standard-output
+        (insert "\nSample meter   " meter "\n"))
+      (princ "\nCapabilities are local to the inspected display.\n")
+      (princ "Pixel dimensions exclude window decorations.\n"))))
+
+(defun emacs-harness-ui-line (width primary &rest extras)
+  "Fit PRIMARY and whole optional EXTRAS within WIDTH columns.
+Return plain text.  Use `emacs-harness-ui-format' in a mode line."
+  (let ((line (truncate-string-to-width primary (max 0 width) nil nil
+                                        (and (> width 1) "…"))))
+    (dolist (part extras line)
+      (when (and part (not (string-empty-p part))
+                 (<= (+ (string-width line) 3 (string-width part)) width))
+        (setq line (concat line " · " part))))))
+
+(defun emacs-harness-ui-format (line)
+  "Quote percent signs in LINE for use as a mode line format string."
+  (string-replace "%" "%%" line))
+
+(defun emacs-harness-ui--side (buffer alist)
+  "Try a free side slot for BUFFER using ALIST without replacing a neighbor."
+  (let* ((side (alist-get 'side alist))
+         (windows (window-list nil 'no-minibuffer))
+         (used (cl-loop for w in windows
+                        when (eq side (window-parameter w 'window-side))
+                        collect (window-parameter w 'window-slot)))
+         (limit (nth (cl-position side '(left top right bottom)) window-sides-slots))
+         (slot (cl-loop for n from 0 unless (memq n used) return n)))
+    (when (and (or (null limit) (< (length used) limit))
+               (or (null used)
+                   (if (memq side '(left right))
+                       (>= (window-body-height) 18)
+                     (>= (window-body-width) 96))))
+      (display-buffer-in-side-window buffer (cons (cons 'slot slot) alist)))))
+
+(cl-defun emacs-harness-ui-display (buffer &key (width 44) (height 11) (reserve 72))
+  "Display BUFFER without selecting it, following user display rules.
+Prefer WIDTH columns on the right when RESERVE columns can remain in
+the selected source.  Otherwise request HEIGHT rows below.  Sizes are
+hints.  Return the actual window or nil."
+  (let* ((right (and (>= (window-body-width) (+ reserve width 2))
+                     (>= (window-body-height) 12)))
+         (room (or right (>= (window-body-height) (+ height 7)))))
+    (display-buffer
+     buffer
+     `((display-buffer-reuse-window
+        ,@(when room '(emacs-harness-ui--side))
+        display-buffer-pop-up-window)
+       (reusable-frames . nil)
+       (side . ,(if right 'right 'bottom))
+       ,(if right (cons 'window-width width) (cons 'window-height height))))))
+
+(defvar-local emacs-harness-ui--pending nil "Pending presentation timer.")
+(defvar-local emacs-harness-ui--render nil "Latest presentation function.")
+
+(defun emacs-harness-ui-cancel-refresh ()
+  "Cancel the pending presentation callback in the current buffer."
+  (when emacs-harness-ui--pending (cancel-timer emacs-harness-ui--pending))
+  (setq emacs-harness-ui--pending nil emacs-harness-ui--render nil))
+
+(defun emacs-harness-ui-request-refresh (render &optional delay)
+  "Run the latest RENDER once in this buffer after DELAY seconds.
+Use one presentation queue per view.  A burst does not delay the
+original deadline.  Update application state before calling this."
+  (setq emacs-harness-ui--render render)
+  (unless emacs-harness-ui--pending
+    (add-hook 'kill-buffer-hook #'emacs-harness-ui-cancel-refresh nil t)
+    (add-hook 'change-major-mode-hook #'emacs-harness-ui-cancel-refresh nil t)
+    (let ((buf (current-buffer)) ticket)
+      (setq ticket
+            (run-at-time
+             (or delay 0.05) nil
+             (lambda ()
+               (when (buffer-live-p buf)
+                 (with-current-buffer buf
+                   (when (eq ticket emacs-harness-ui--pending)
+                     (let ((fn emacs-harness-ui--render))
+                       (setq emacs-harness-ui--pending nil emacs-harness-ui--render nil)
+                       (funcall fn))))))))
+      (setq emacs-harness-ui--pending ticket))))
+
+;;;; Keyboard affordances shared by editor views
+
+(defvar-local emacs-harness-ui-actions nil
+  "Function returning applicable (LABEL . COMMAND) pairs for this point.")
+
+(defun emacs-harness-ui-choose ()
+  "Choose an action available at point, showing its active binding."
+  (interactive)
+  (let* ((actions (and emacs-harness-ui-actions
+                       (funcall emacs-harness-ui-actions)))
+         (keys (mapcar
+                (lambda (pair)
+                  (let ((key (where-is-internal (cdr pair) nil t)))
+                    (cons (car pair) (and key (key-description key)))))
+                actions))
+         (completion-extra-properties
+          (list :annotation-function
+                (lambda (name)
+                  (when-let* ((key (cdr (assoc name keys))))
+                    (propertize (concat "  " key) 'face 'help-key-binding)))))
+         (choice (if actions (completing-read "Action: " actions nil t)
+                   (user-error "No actions here")))
+         (command (cdr (assoc choice actions))))
+    (when command
+      (setq this-command command)
+      (call-interactively command))))
+
+(defun emacs-harness-ui-output (function)
+  "Run FUNCTION to edit only the prefix before a writable draft.
+Keep ordinary Emacs undo entries relative to the draft as output grows
+or shrinks.  Use only where every user edit is in the suffix."
+  (let ((before (buffer-size)))
+    (unwind-protect
+        (let ((buffer-undo-list t) (inhibit-read-only t))
+          (funcall function))
+      (when (and (consp buffer-undo-list) (/= before (buffer-size)))
+        ;; Preserve the cons cells used by pending-undo-list and undo-redo.
+        (let ((tail buffer-undo-list)
+              (delta (list (cons 0 (- before (buffer-size))))))
+          (while (consp tail)
+            (when (car tail)
+              (setcar tail (undo-adjust-elt (car tail) delta)))
+            (setq tail (cdr tail))))))))
+
+;;;; Offline lab
+
+(defconst emacs-harness-ui--topics
+  '(("Display a panel" "Side Windows"
+     "Try a narrow frame. Reopen this lab to compare bottom and right placement. Press q to return.")
+    ("Keep the reading position" "Window Point"
+     "Press g, then read another section. Updates change the status without moving point.")
+    ("Make actions discoverable" "Buttons"
+     "The title is a real text button. RET or mouse-2 toggles its details. Press i for Info.")
+    ("Keep the text useful" "Display Property"
+     "Use C-s or copy a title. The words are real text. Only their appearance depends on the theme.")
+    ("Batch updates" "Timers"
+     "Press g to schedule a simulated burst. Press x before it ends. No agent or files are involved."))
+  "Title, manual node and experiment for each row.")
+
+(defvar-local emacs-harness-ui--expanded nil "Open row numbers.")
+(defvar-local emacs-harness-ui--run nil "Active simulation timer.")
+(defvar-local emacs-harness-ui--count 0 "Simulated events delivered.")
+(defvar-local emacs-harness-ui--paints 0 "Number of simulated UI refreshes.")
+(defvar-local emacs-harness-ui--status "Ready" "Cached single-line status.")
+
+(defun emacs-harness-ui--header ()
+  "Compose a bounded header from cached strings."
+  (emacs-harness-ui-format
+   (emacs-harness-ui-line (1- (window-body-width))
+                          (concat " " emacs-harness-ui--status)
+                          "UI lab" "offline")))
+
+(defun emacs-harness-ui--keys ()
+  "Return actions that fit the current view."
+  (emacs-harness-ui-format
+   (emacs-harness-ui-line (1- (window-body-width))
+                          (if emacs-harness-ui--run " x stop   q close" " g run   q close")
+                          "n/p" "RET fold" "i info" "?")))
+
+(defun emacs-harness-ui--row ()
+  "Return the current row index."
+  (or (get-text-property (point) 'emacs-harness-row)
+      (and (eobp) (1- (length emacs-harness-ui--topics)))
+      (user-error "Move to a section first")))
+
+(defun emacs-harness-ui--go (row)
+  "Go to the title for ROW."
+  (when-let* ((pos (text-property-any (point-min) (point-max)
+                                      'emacs-harness-row row)))
+    (goto-char pos)
+    (forward-button 1)))
+
+(defun emacs-harness-ui--draw (row)
+  "Build the small read-only lab and focus ROW after an explicit command."
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (cl-loop for (title _node detail) in emacs-harness-ui--topics
+             for n from 0 for start = (point)
+             for open = (memq n emacs-harness-ui--expanded)
+             do (insert (propertize (format " %s %02d  " (if open "−" "+") (1+ n))
+                                    'face 'shadow))
+             (insert-text-button title 'action #'emacs-harness-ui--toggle-button
+                                 'follow-link t 'help-echo "Show or hide details")
+             (insert "\n")
+             (when open
+               (insert (propertize detail 'line-prefix "     " 'wrap-prefix "     ")
+                       "\n"))
+             (put-text-property start (point) 'emacs-harness-row n))
+    (set-buffer-modified-p nil))
+  (emacs-harness-ui--go row))
+
+(defun emacs-harness-ui-next (&optional count)
+  "Move COUNT sections forward."
+  (interactive "p")
+  (emacs-harness-ui--go (max 0 (min (1- (length emacs-harness-ui--topics))
+                                    (+ (emacs-harness-ui--row) (or count 1))))))
+
+(defun emacs-harness-ui-previous ()
+  "Move one section backward."
+  (interactive)
+  (emacs-harness-ui-next -1))
+
+(defun emacs-harness-ui--toggle-button (button)
+  "Toggle the row containing BUTTON."
+  (goto-char (button-start button))
+  (emacs-harness-ui-toggle))
+
+(defun emacs-harness-ui-toggle ()
+  "Expand or collapse the current section."
+  (interactive)
+  (let ((row (emacs-harness-ui--row)))
+    (if (memq row emacs-harness-ui--expanded)
+        (setq emacs-harness-ui--expanded (delq row emacs-harness-ui--expanded))
+      (push row emacs-harness-ui--expanded))
+    (emacs-harness-ui--draw row)))
+
+(defun emacs-harness-ui-info ()
+  "Open the relevant Emacs Lisp manual section."
+  (interactive)
+  (info (concat "(elisp)" (nth 1 (nth (emacs-harness-ui--row)
+                                      emacs-harness-ui--topics)))))
+
+(defun emacs-harness-ui-stop ()
+  "Stop simulation and revoke pending refreshes."
+  (interactive)
+  (when emacs-harness-ui--run
+    (cancel-timer emacs-harness-ui--run)
+    (setq emacs-harness-ui--run nil
+          emacs-harness-ui--status (format "Stopped at %d" emacs-harness-ui--count))
+    (emacs-harness-ui-cancel-refresh)
+    (force-mode-line-update)))
+
+(defun emacs-harness-ui--paint ()
+  "Refresh only status for the simulated stream."
+  (cl-incf emacs-harness-ui--paints)
+  (setq emacs-harness-ui--status
+        (format "%s · %d events · %d updates"
+                (if emacs-harness-ui--run "Running" "Done")
+                emacs-harness-ui--count emacs-harness-ui--paints))
+  (force-mode-line-update))
+
+(defun emacs-harness-ui-run ()
+  "Simulate an asynchronous burst without starting an agent."
+  (interactive)
+  (emacs-harness-ui-stop)
+  (setq emacs-harness-ui--count 0 emacs-harness-ui--paints 0
+        emacs-harness-ui--status "Running")
+  (let ((buf (current-buffer)) timer)
+    (setq timer
+          (run-at-time
+           0.02 0.02
+           (lambda ()
+             (when (buffer-live-p buf)
+               (with-current-buffer buf
+                 (when (eq timer emacs-harness-ui--run)
+                   (cl-incf emacs-harness-ui--count)
+                   (if (< emacs-harness-ui--count 150)
+                       (emacs-harness-ui-request-refresh #'emacs-harness-ui--paint 0.15)
+                     (emacs-harness-ui-stop)
+                     (emacs-harness-ui--paint))))))))
+    (setq emacs-harness-ui--run timer))
+  (force-mode-line-update))
+
+(defun emacs-harness-ui-quit ()
+  "Close the lab and cancel its timers."
+  (interactive)
+  (emacs-harness-ui-stop)
+  (quit-window t))
+
+(defvar emacs-harness-ui-mode-map
+  (let ((map (make-sparse-keymap)))
+    (dolist (pair '(("n" . emacs-harness-ui-next) ("p" . emacs-harness-ui-previous)
+                    ("RET" . emacs-harness-ui-toggle) ("i" . emacs-harness-ui-info)
+                    ("g" . emacs-harness-ui-run) ("x" . emacs-harness-ui-stop)
+                    ("q" . emacs-harness-ui-quit) ("?" . describe-mode)))
+      (define-key map (kbd (car pair)) (cdr pair)))
+    map)
+  "Offline lab keys.")
+
+(define-derived-mode emacs-harness-ui-mode special-mode "UI Lab"
+  "Explore live UI recipes.  No network access or changes to the source.
+\\{emacs-harness-ui-mode-map}"
+  (visual-line-mode 1)
+  (setq-local header-line-format '(:eval (emacs-harness-ui--header))
+              mode-line-format '(:eval (emacs-harness-ui--keys)))
+  (add-hook 'kill-buffer-hook #'emacs-harness-ui-stop nil t)
+  (add-hook 'change-major-mode-hook #'emacs-harness-ui-stop nil t))
+
+;;;###autoload
+(defun emacs-harness-ui-demo ()
+  "Open the interactive UI cookbook lab.  Use n/p, RET, g, x, i and q."
+  (interactive)
+  (let ((buffer (get-buffer-create "*Harness UI lab*")))
+    (with-current-buffer buffer
+      (unless (derived-mode-p 'emacs-harness-ui-mode)
+        (emacs-harness-ui-mode)
+        (setq emacs-harness-ui--expanded '(0))
+        (emacs-harness-ui--draw 0)))
+    (let ((win (emacs-harness-ui-display buffer)))
+      (unless (window-live-p win) (user-error "No window available for the UI lab"))
+      (select-window win))))
+
+(provide 'emacs-harness-ui)
+;;; emacs-harness-ui.el ends here

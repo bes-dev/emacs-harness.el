@@ -4,7 +4,7 @@
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; URL: https://github.com/bes-dev/emacs-harness.el
 ;; Keywords: tools, processes
-;; Version: 0.1.0
+;; Version: 0.2.0
 ;; Package-Requires: ((emacs "28.1"))
 ;; SPDX-License-Identifier: MIT
 
@@ -17,8 +17,45 @@
 ;;; Code:
 
 (require 'emacs-harness-acp)
-(require 'emacs-harness-tools)
+(autoload 'emacs-harness-tool "emacs-harness-tools")
+(autoload 'emacs-harness-select-tools "emacs-harness-tools")
+(autoload 'emacs-harness-live-place "emacs-harness-live")
+(autoload 'emacs-harness-live-undo "emacs-harness-live")
+(defvar emacs-harness-journal nil)
+(require 'emacs-harness-events)
+(require 'emacs-harness-jobs)
 (autoload 'emacs-harness-ask "emacs-harness-chat" nil t)
+
+(defconst emacs-harness-directory
+  (file-name-directory (or load-file-name (locate-library "emacs-harness")))
+  "Location of this installation, including the optional modules directory.")
+
+;;;###autoload
+(defun emacs-harness-use (module)
+  "Load one bundled MODULE on demand without enabling its global modes.
+Choose genie, coauthor or ade.  Third-party packages can simply require
+the core and do not need to register here."
+  (interactive
+   (list (intern (completing-read "Module: " '("ade" "coauthor" "genie") nil t))))
+  (let* ((feature (pcase module
+                    ('ade 'emacs-ade)
+                    ('coauthor
+                     (when (version< emacs-version "30.1")
+                       (user-error "Coauthor needs Emacs 30.1 or later"))
+                     'coauthor)
+                    ('genie 'genie)
+                    (_ (user-error "Unknown module: %s" module))))
+         (dir (expand-file-name (concat "modules/" (symbol-name module))
+                                emacs-harness-directory))
+         (source (expand-file-name (concat (symbol-name feature) ".el") dir)))
+    (unless (file-readable-p source)
+      (user-error "Module %s missing from %s" module emacs-harness-directory))
+    (when-let* (((featurep feature))
+                (loaded (symbol-file feature 'provide))
+                ((not (file-equal-p (file-name-directory loaded) dir))))
+      (user-error "Another copy of %s is already loaded.  Restart before switching" module))
+    (add-to-list 'load-path dir)
+    (require feature)))
 
 (cl-defstruct (emacs-harness-module (:constructor emacs-harness-module))
   "A reusable owner of a process, independent of other modules.
@@ -32,6 +69,7 @@ CHANGED refreshes the module view when a request starts or ends."
 (defvar-local emacs-harness-session nil "The current document session.")
 (defvar-local emacs-harness-queue nil "Explicit requests waiting in order.")
 (defvar-local emacs-harness-job nil "The current request.")
+(defvar-local emacs-harness--chunks nil "Text waiting for the next preview.")
 (defvar-local emacs-harness-text "" "Answer received so far.")
 (defvar-local emacs-harness--phase nil "Current stage of the active request.")
 (defvar-local emacs-harness--clock nil "Progress timer for this buffer.")
@@ -44,14 +82,17 @@ CHANGED refreshes the module view when a request starts or ends."
   (when (and emacs-harness-owner (not (eq module emacs-harness-owner)))
     (user-error "Already attached to %s" (emacs-harness-module-name emacs-harness-owner)))
   (setq emacs-harness-owner module)
+  (add-hook 'emacs-harness-progress-hook #'emacs-harness--join -90 t)
   (add-hook 'kill-buffer-hook #'emacs-harness-reset nil t)
   (add-hook 'change-major-mode-hook #'emacs-harness-reset nil t))
 
 (defun emacs-harness-unbind ()
   "Stop work and detach the current buffer from its module."
   (emacs-harness-reset)
+  (remove-hook 'emacs-harness-progress-hook #'emacs-harness--join t)
   (remove-hook 'kill-buffer-hook #'emacs-harness-reset t)
   (remove-hook 'change-major-mode-hook #'emacs-harness-reset t)
+  (emacs-harness-forget)
   (setq emacs-harness-owner nil emacs-harness-activity nil emacs-harness-report nil))
 
 (defun emacs-harness--changed ()
@@ -82,6 +123,9 @@ CHANGED refreshes the module view when a request starts or ends."
   "Display STAGE for the active turn."
   (unless (equal stage emacs-harness--phase)
     (setq emacs-harness--phase stage)
+    (when emacs-harness-job
+      (emacs-harness-publish
+       'working (concat stage " · " (emacs-harness-turn-what emacs-harness-job))))
     (emacs-harness-event stage)))
 
 (defun emacs-harness--tool (update)
@@ -124,8 +168,7 @@ CHANGED refreshes the module view when a request starts or ends."
                    :on-tool (guard #'emacs-harness--tool)
                    :on-text (guard (lambda (chunk)
                                      (emacs-harness--stage "Writing")
-                                     (setq emacs-harness-text
-                                           (concat emacs-harness-text chunk))))
+                                     (push chunk emacs-harness--chunks)))
                    :on-done (guard (lambda (reason)
                                      (emacs-harness--finish
                                       (equal reason "end_turn") reason)))
@@ -149,12 +192,20 @@ CHANGED refreshes the module view when a request starts or ends."
     (emacs-harness-event (concat "Queued · " what))
     (emacs-harness--next)))
 
+(defun emacs-harness--join ()
+  "Join accumulated deltas only when the view or the final answer needs them."
+  (when emacs-harness--chunks
+    (setq emacs-harness-text
+          (apply #'concat emacs-harness-text (nreverse emacs-harness--chunks))
+          emacs-harness--chunks nil)))
+
 (defun emacs-harness--next ()
   "Run the next explicit request if idle."
   (when (and (not emacs-harness-job) emacs-harness-queue)
     (setq emacs-harness-job (pop emacs-harness-queue)
           emacs-harness--phase nil)
     (setf (emacs-harness-turn-start emacs-harness-job) (float-time))
+    (setq emacs-harness-stop-function #'emacs-harness-stop)
     (emacs-harness-event (emacs-harness-turn-what emacs-harness-job))
     (emacs-harness--stage (if emacs-harness-session "Working" "Connecting"))
     (let ((doc (current-buffer)) last-text last-event)
@@ -166,7 +217,7 @@ CHANGED refreshes the module view when a request starts or ends."
                  (with-current-buffer doc
                    (when emacs-harness-job
                      (force-mode-line-update t)
-                     (unless (and (eq last-text emacs-harness-text)
+                     (unless (and (not emacs-harness--chunks) (eq last-text emacs-harness-text)
                                   (eq last-event emacs-harness-activity))
                        (setq last-text emacs-harness-text
                              last-event emacs-harness-activity)
@@ -188,12 +239,14 @@ CHANGED refreshes the module view when a request starts or ends."
 (defun emacs-harness--clear ()
   "Stop the progress timer and release transient request state."
   (when emacs-harness--clock (cancel-timer emacs-harness--clock))
-  (setq emacs-harness--clock nil emacs-harness-job nil
-        emacs-harness-text "" emacs-harness--calls nil emacs-harness--phase nil))
+  (setq emacs-harness-stop-function nil
+        emacs-harness--clock nil emacs-harness-job nil
+        emacs-harness--chunks nil emacs-harness-text "" emacs-harness--calls nil emacs-harness--phase nil))
 
 (defun emacs-harness--finish (ok &optional reason)
   "Complete the current request with OK status or failure REASON."
   (when-let* ((job emacs-harness-job))
+    (emacs-harness--join)
     (let ((answer (string-trim emacs-harness-text))
           (what (emacs-harness-turn-what job)))
       (emacs-harness--clear)
@@ -213,6 +266,9 @@ CHANGED refreshes the module view when a request starts or ends."
         (condition-case err
             (funcall (emacs-harness-turn-done job) answer)
           (error (emacs-harness-tell "Failed · %s" (error-message-string err))))))
+      (emacs-harness-publish
+       (if (and ok (not (string-empty-p answer))) 'done 'failed)
+       (or emacs-harness-report what) (emacs-harness-module-name emacs-harness-owner))
       (emacs-harness--next))))
 
 (defun emacs-harness-status ()
@@ -247,6 +303,8 @@ CHANGED refreshes the module view when a request starts or ends."
     (let ((count (length emacs-harness-queue)))
       (emacs-harness-reset)
       (emacs-harness-tell "Stopped · %d queued requests discarded" count)
+      (emacs-harness-publish 'stopped emacs-harness-report)
+      (emacs-harness-read)
       (emacs-harness--changed))))
 
 ;;;###autoload
@@ -264,6 +322,33 @@ CHANGED refreshes the module view when a request starts or ends."
     (emacs-harness-acp-shutdown agent)
     (setf (emacs-harness-module-agent module) nil)))
 
+(defun emacs-harness-process (command callback)
+  "Run argv COMMAND asynchronously in the local working directory.
+Deliver (STATUS TEXT) to CALLBACK on exit, including diagnostics.
+Return a cancel closure which also suppresses late delivery.  This is
+for finite text results.  Never pass untrusted agent-generated argv."
+  (when (file-remote-p default-directory)
+    (user-error "A local working directory is required"))
+  (let ((output (generate-new-buffer " *Harness task*")) cancelled proc)
+    (condition-case err
+        (setq proc
+              (make-process
+               :name "harness-task" :command command :connection-type 'pipe
+               :buffer output :noquery t :coding 'utf-8-unix
+               :sentinel
+               (lambda (process _event)
+                 (when (and (memq (process-status process) '(exit signal))
+                            (buffer-live-p output))
+                   (let ((text (with-current-buffer output (buffer-string))))
+                     (kill-buffer output)
+                     (unless cancelled
+                       (funcall callback (process-exit-status process) text)))))))
+      (error (kill-buffer output) (signal (car err) (cdr err))))
+    (lambda ()
+      (setq cancelled t)
+      (when (process-live-p proc) (delete-process proc))
+      (when (buffer-live-p output) (kill-buffer output)))))
+
 (defun emacs-harness-once (module directory prompt callback)
   "Ask MODULE in a fresh session in DIRECTORY with no editor tools.
 Send PROMPT and call CALLBACK with (ANSWER FAILURE) exactly once.
@@ -275,13 +360,13 @@ The agent command controls its own persistence and native tools."
            (unless finished
              (setq finished t)
              (when session (emacs-harness-acp-close session))
-             (funcall callback (unless failure (or answer "")) failure))))
+             (funcall callback (unless failure (apply #'concat (nreverse answer))) failure))))
       (condition-case err
           (progn
             (setq session
                   (emacs-harness-acp-open
                    agent directory
-                   :on-text (lambda (delta) (setq answer (concat answer delta)))
+                   :on-text (lambda (delta) (push delta answer))
                    :on-done (lambda (stop) (finish (unless (equal stop "end_turn") stop)))
                    :on-fail (lambda (reason _code) (finish reason))
                    :on-exit (lambda () (finish (or (emacs-harness-acp-stderr agent 3)
@@ -330,6 +415,9 @@ The agent command controls its own persistence and native tools."
 
 (autoload 'emacs-harness-chat-open "emacs-harness-chat")
 (autoload 'emacs-harness-sessions "emacs-harness-sessions" nil t)
+
+(autoload 'emacs-harness-ui-demo "emacs-harness-ui" nil t)
+(autoload 'emacs-harness-ui-inspect "emacs-harness-ui" nil t)
 
 (provide 'emacs-harness)
 ;;; emacs-harness.el ends here

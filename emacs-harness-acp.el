@@ -64,11 +64,29 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+(defcustom emacs-harness-acp-worker nil
+  "Use the bundled Python 3 stream worker for new processes on POSIX.
+It groups text deltas before Emacs allocates their JSON objects.
+Other messages go through unchanged.  Requires a local Python 3."
+  :type 'boolean :group 'emacs-harness)
+
+(defun emacs-harness-acp--command (agent)
+  "Compose AGENT's command line without invoking a shell."
+  (let ((argv (emacs-harness-acp-agent-command agent)))
+    (if (not emacs-harness-acp-worker) argv
+      (let ((worker (expand-file-name "emacs-harness-worker.py"
+                                      (file-name-directory
+                                       (locate-library "emacs-harness-acp")))))
+        (unless (and (not (memq system-type '(windows-nt ms-dos)))
+                     (file-readable-p worker) (executable-find "python3"))
+          (user-error "The optional ACP worker needs Python 3 and its POSIX script"))
+        (append (list "python3" "-I" "-S" worker) argv)))))
+
 (cl-defstruct (emacs-harness-acp-agent (:constructor emacs-harness-acp--make-agent) (:copier nil))
   "One agent process, and what is known about it."
   command proc
   ;; Pieces of a line still arriving, newest first.
-  acc
+  acc inbox incoming offset pump eof
   stderr (next-id 0) pending
   ;; nil before the handshake, `greeting' during it, t after.
   ready
@@ -97,7 +115,7 @@
   waiting
   ;; A conversation to reopen instead of starting one, and whether what was
   ;; said in it should be played back through the handlers.
-  resume replay generation place turn)
+  resume replay generation place turn jobs)
 
 (defconst emacs-harness-acp-auth-required -32000
   "The protocol's error code for \"sign in first\".")
@@ -133,8 +151,17 @@ at startup has a readable reason."
                        (buffer-substring-no-properties (point) (point-max)))))
             (unless (string-empty-p tail) tail)))))))
 
+(defvar emacs-harness-acp--ready nil "FIFO of agents with work in this event loop.")
+(defvar emacs-harness-acp--timer nil "Single scheduler shared by all agents.")
+
 (defun emacs-harness-acp--start (agent)
   "Start the process of AGENT and greet it."
+  (setq emacs-harness-acp--ready (delq agent emacs-harness-acp--ready))
+  (setf (emacs-harness-acp-agent-pump agent) nil
+        (emacs-harness-acp-agent-inbox agent) nil
+        (emacs-harness-acp-agent-incoming agent) nil
+        (emacs-harness-acp-agent-offset agent) 0
+        (emacs-harness-acp-agent-eof agent) nil)
   (let ((errbuf (or (and (buffer-live-p (emacs-harness-acp-agent-stderr agent))
                          (emacs-harness-acp-agent-stderr agent))
                     (setf (emacs-harness-acp-agent-stderr agent)
@@ -148,12 +175,18 @@ at startup has a readable reason."
           (make-process
            :name "emacs-harness-acp" :buffer nil :noquery t :connection-type 'pipe
            :coding 'utf-8-unix
-           :command (emacs-harness-acp-agent-command agent)
+           :command (emacs-harness-acp--command agent)
            :stderr (make-pipe-process :name "emacs-harness-acp-stderr"
                                       :buffer errbuf :noquery t
                                       :sentinel #'ignore)
-           :filter (lambda (_proc string) (emacs-harness-acp--filter agent string))
-           :sentinel (lambda (proc _event) (emacs-harness-acp--sentinel agent proc))))
+           :filter (lambda (proc string)
+                     (when (eq proc (emacs-harness-acp-agent-proc agent))
+                       (emacs-harness-acp--enqueue agent string)))
+           :sentinel (lambda (proc _event)
+                       (when (eq proc (emacs-harness-acp-agent-proc agent))
+                         (if (emacs-harness-acp-agent-pump agent)
+                             (setf (emacs-harness-acp-agent-eof agent) proc)
+                           (emacs-harness-acp--sentinel agent proc))))))
     (emacs-harness-acp--request
      agent "initialize"
      ;; Saying a form can be shown is what lets the agent ask a question
@@ -163,7 +196,7 @@ at startup has a readable reason."
                         :clientCapabilities (:elicitation (:form nil)
                                                           :session (:compaction nil :notices nil)
                                                           :subagents nil)
-                        :clientInfo (:name "emacs-harness.el" :version "0.1.0"))
+                        :clientInfo (:name "emacs-harness.el" :version "0.2.0"))
      (lambda (result err)
        (if err
            (emacs-harness-acp--fail-all agent (emacs-harness-acp--reason err "initialize refused"))
@@ -184,6 +217,15 @@ at startup has a readable reason."
     (unless (emacs-harness-acp-live-p agent)
       (emacs-harness-acp--start agent))))
 
+(defun emacs-harness-acp--end-jobs (session)
+  "Revoke SESSION's deferred tools and stop its outstanding read jobs."
+  (let ((jobs (emacs-harness-acp-session-jobs session)))
+    (setf (emacs-harness-acp-session-jobs session) nil
+          (emacs-harness-acp-session-turn session) nil)
+    (dolist (cancel jobs)
+      (condition-case err (funcall cancel)
+        (error (message "Tool cleanup: %s" (error-message-string err)))))))
+
 (defun emacs-harness-acp--sentinel (agent proc)
   "Tell every session of AGENT that PROC, its process, has died.
 The sessions are kept: each remembers the conversation it held and
@@ -199,6 +241,7 @@ reopens it — without replaying it — the next time it is used."
             (emacs-harness-acp-agent-opening agent) nil
             (emacs-harness-acp-agent-sessions agent) nil)
       (dolist (session sessions)
+        (emacs-harness-acp--end-jobs session)
         (setf (emacs-harness-acp-session-resume session)
               (or (emacs-harness-acp-session-id session)
                   (emacs-harness-acp-session-resume session))
@@ -247,27 +290,109 @@ second kind, and they are the ones left waiting if nobody tells them."
   "Return the message of ERR, a JSON-RPC error plist, or FALLBACK."
   (or (plist-get err :message) fallback))
 
+(defun emacs-harness-acp--schedule ()
+  "Arrange one short processing slice for all busy agents."
+  (when (and emacs-harness-acp--ready (not emacs-harness-acp--timer))
+    (setq emacs-harness-acp--timer
+          (run-at-time 0.001 nil #'emacs-harness-acp--tick))))
+
+(defun emacs-harness-acp--tick ()
+  "Give busy agents a fair share of a single time budget."
+  (let ((deadline (+ (float-time) 0.003)))
+    (unwind-protect
+        (while (and emacs-harness-acp--ready (< (float-time) deadline))
+          (emacs-harness-acp--drain (pop emacs-harness-acp--ready) deadline))
+      (setq emacs-harness-acp--timer nil)
+      (emacs-harness-acp--schedule))))
+
+(defun emacs-harness-acp--enqueue (agent chunk)
+  "Queue CHUNK from AGENT without decoding it inside the filter."
+  (when chunk (push chunk (emacs-harness-acp-agent-incoming agent)))
+  (unless (emacs-harness-acp-agent-pump agent)
+    (setf (emacs-harness-acp-agent-pump agent) t)
+    (setq emacs-harness-acp--ready (nconc emacs-harness-acp--ready (list agent)))
+    (emacs-harness-acp--schedule)))
+
+(defun emacs-harness-acp--read-line (agent)
+  "Consume at most one line or fragment from AGENT's pending input."
+  (unless (emacs-harness-acp-agent-inbox agent)
+    (setf (emacs-harness-acp-agent-inbox agent)
+          (nreverse (emacs-harness-acp-agent-incoming agent))
+          (emacs-harness-acp-agent-incoming agent) nil))
+  (let* ((chunk (car (emacs-harness-acp-agent-inbox agent)))
+         (from (or (emacs-harness-acp-agent-offset agent) 0))
+         (to (string-search "\n" chunk from)))
+    (push (if (and (zerop from) (or (not to) (= (1+ to) (length chunk))))
+              (if to (substring chunk 0 to) chunk)
+            (substring chunk from to))
+          (emacs-harness-acp-agent-acc agent))
+    (if (and to (< (1+ to) (length chunk)))
+        (setf (emacs-harness-acp-agent-offset agent) (1+ to))
+      (pop (emacs-harness-acp-agent-inbox agent))
+      (setf (emacs-harness-acp-agent-offset agent) 0))
+    (when to
+      (let ((pieces (emacs-harness-acp-agent-acc agent)))
+        (setf (emacs-harness-acp-agent-acc agent) nil)
+        (ignore-errors
+          (json-parse-string (if (cdr pieces) (apply #'concat (nreverse pieces)) (car pieces))
+                             :object-type 'plist :null-object nil :false-object nil))))))
+
+(defun emacs-harness-acp--deliver (agent message)
+  "Dispatch MESSAGE from AGENT without losing later lines on error."
+  (condition-case err
+      (emacs-harness-acp--dispatch agent message)
+    (error (message "emacs-harness-acp: %S" err))))
+
+(defun emacs-harness-acp--pending-input-p (agent)
+  "Whether AGENT still has input to process."
+  (or (emacs-harness-acp-agent-inbox agent)
+      (emacs-harness-acp-agent-incoming agent)))
+
+(defun emacs-harness-acp--drain (agent deadline)
+  "Deliver a bounded slice from AGENT up to DEADLINE, joining text deltas.
+Protocol replies and tool calls are barriers.  Leave time for input and
+other agents between slices.  One large message is still indivisible."
+  (let ((budget 96)
+        batch id parts)
+    (cl-labels
+        ((flush ()
+           (when batch
+             (let* ((params (plist-get batch :params))
+                    (body (plist-get (plist-get params :update) :content)))
+               (plist-put body :text (apply #'concat (nreverse parts)))
+               (emacs-harness-acp--deliver agent batch)
+               (setq batch nil parts nil id nil)))))
+      (unwind-protect
+          (while (and (emacs-harness-acp--pending-input-p agent)
+                      (> budget 0) (or (= budget 96) (< (float-time) deadline)))
+            (cl-decf budget)
+            (when-let* ((msg (emacs-harness-acp--read-line agent)))
+              (let* ((params (plist-get msg :params))
+                     (update (plist-get params :update))
+                     (content (plist-get update :content))
+                     (text (and (equal (plist-get msg :method) "session/update")
+                                (equal (plist-get update :sessionUpdate) "agent_message_chunk")
+                                (equal (plist-get content :type) "text")
+                                (plist-get content :text)))
+                     (key (and (stringp text)
+                               (cons (plist-get params :sessionId)
+                                     (plist-get update :messageId)))))
+                (unless (equal key id) (flush))
+                (if key (progn (setq id key batch msg) (push text parts))
+                  (emacs-harness-acp--deliver agent msg)))))
+        (flush)
+        (setf (emacs-harness-acp-agent-pump agent) nil)
+        (cond ((emacs-harness-acp--pending-input-p agent)
+               (emacs-harness-acp--enqueue agent nil))
+              ((emacs-harness-acp-agent-eof agent)
+               (emacs-harness-acp--sentinel agent (emacs-harness-acp-agent-eof agent))))))))
+
 (defun emacs-harness-acp--filter (agent string)
-  "Accumulate STRING from AGENT; dispatch each complete JSON line.
-A piece that ends no line is only kept: a long message arrives in many
-pieces, and joining them once, when its newline comes, is what keeps
-the work proportional to what was sent."
-  (push string (emacs-harness-acp-agent-acc agent))
-  (when (string-search "\n" string)
-    (let ((lines (split-string
-                  (apply #'concat (nreverse (emacs-harness-acp-agent-acc agent))) "\n")))
-      (setf (emacs-harness-acp-agent-acc agent) (last lines))
-      (dolist (line (butlast lines))
-        (unless (string-empty-p (string-trim line))
-          (when-let* ((message (ignore-errors
-                                 (json-parse-string line :object-type 'plist
-                                                    :null-object nil
-                                                    :false-object nil))))
-            ;; One line's handler signalling must not cost the lines that
-            ;; came with it.
-            (condition-case err
-                (emacs-harness-acp--dispatch agent message)
-              (error (message "emacs-harness-acp: %S" err)))))))))
+  "Replay STRING from AGENT synchronously for a protocol test."
+  (push string (emacs-harness-acp-agent-incoming agent))
+  (while (emacs-harness-acp--pending-input-p agent)
+    (when-let* ((msg (emacs-harness-acp--read-line agent)))
+      (emacs-harness-acp--deliver agent msg))))
 
 (defun emacs-harness-acp--dispatch (agent message)
   "Act on one MESSAGE from AGENT.
@@ -594,7 +719,7 @@ The turn's end arrives at `:on-done' with why it stopped; a refusal at
                 :prompt (vconcat blocks))
           (lambda (result err)
             (when (eq token (emacs-harness-acp-session-generation session))
-              (setf (emacs-harness-acp-session-turn session) nil)
+              (emacs-harness-acp--end-jobs session)
               (if err
                   (emacs-harness-acp--fire session :on-fail
                                            (emacs-harness-acp--reason err "the prompt was refused")
@@ -604,7 +729,7 @@ The turn's end arrives at `:on-done' with why it stopped; a refusal at
 
 (defun emacs-harness-acp-cancel (session)
   "Stop the turn in flight on SESSION; it then ends as \"cancelled\"."
-  (setf (emacs-harness-acp-session-turn session) nil)
+  (emacs-harness-acp--end-jobs session)
   (when (eq (emacs-harness-acp-session-state session) 'opening)
     (emacs-harness-acp-close session)
     (emacs-harness-acp--fire session :on-done "cancelled"))
@@ -617,6 +742,7 @@ The turn's end arrives at `:on-done' with why it stopped; a refusal at
 
 (defun emacs-harness-acp-close (session)
   "End SESSION.  The agent forgets it; what was said stays on disk."
+  (emacs-harness-acp--end-jobs session)
   (let ((agent (emacs-harness-acp-session-agent session)))
     (unless (memq session (emacs-harness-acp-agent-opening agent))
       (emacs-harness-acp--release agent (emacs-harness-acp-session-id session)))

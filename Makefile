@@ -1,6 +1,6 @@
 EMACS ?= emacs
 FILES = emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
-        emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-chat.el \
+        emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-ui.el emacs-harness-events.el emacs-harness-jobs.el emacs-harness-chat.el \
         emacs-harness-sessions.el emacs-harness.el
 
 .PHONY: all compile checkdoc test clean
@@ -13,15 +13,32 @@ checkdoc:
 	$(EMACS) -Q --batch -L . -l scripts/checkdoc.el $(FILES)
 
 test:
-	$(EMACS) -Q --batch -L . -l test/emacs-harness-tests.el -f ert-run-tests-batch-and-exit
+	$(EMACS) -Q --batch -L . -l test/emacs-harness-job-tests.el -l test/emacs-harness-tests.el -l test/emacs-harness-ui-tests.el -l test/emacs-harness-keyboard-tests.el -f ert-run-tests-batch-and-exit
 
 clean:
 	rm -f *.elc test/*.elc
 
-GENIE_DIR ?= ../genie.el
-COAUTHOR_DIR ?= $(if $(wildcard ../coauthor.el/Makefile),../coauthor.el,../scribe.el)
-.PHONY: workspace
-workspace: all
-	$(MAKE) -C "$(GENIE_DIR)" HARNESS_DIR="$(CURDIR)" all
-	$(MAKE) -C "$(COAUTHOR_DIR)" HARNESS_DIR="$(CURDIR)" all
-	cd "$(COAUTHOR_DIR)" && HARNESS_DIR="$(CURDIR)" GENIE_PATH="$(abspath $(GENIE_DIR))" python3 research_notes/flow-audit/acp.py --with-genie
+MODULES = ade genie coauthor
+.PHONY: modules workspace integration lint smoke
+modules: all
+	@set -e; for module in $(MODULES); do \
+	  $(MAKE) -C "modules/$$module" HARNESS_DIR="$(CURDIR)" all; \
+	done
+
+smoke:
+	$(EMACS) -Q --batch -L . -l examples/harness-example.el --eval '(dolist (f (quote (emacs-harness-chat emacs-harness-tools emacs-harness-ui emacs-ade coauthor genie))) (when (featurep f) (error "Eager dependency %s" f)))'
+	@set -e; for module in $(MODULES); do \
+	  $(EMACS) -Q --batch -L . -l emacs-harness --eval "(emacs-harness-use '$$module)"; \
+	done
+
+integration:
+	cd modules/coauthor && python3 scripts/acp.py --with-genie
+	cd modules/coauthor && python3 scripts/acp.py --with-genie --worker
+	python3 modules/ade/scripts/restart.py
+
+workspace: modules
+	$(MAKE) smoke
+	$(MAKE) integration
+
+lint:
+	$(MAKE) -C modules/genie HARNESS_DIR="$(CURDIR)" lint

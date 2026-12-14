@@ -136,7 +136,7 @@ Paths are looked up against DIRECTORY."
    "\\(?:^\\|[ \t(`\"']\\)\\(\\(?:~\\|\\.\\{0,2\\}\\)?/[^ \t\n`\"'()<>:,;]+\\)\\(?::\\([0-9]+\\)\\)?"
    (lambda ()
      (let ((file (expand-file-name (match-string-no-properties 1) directory)))
-       (when (file-exists-p file)
+       (when (and (not (file-remote-p file)) (file-exists-p file))
          (make-text-button (match-beginning 1) (or (match-end 2) (match-end 1))
                            'type 'emacs-harness-markdown-file 'file file
                            'line (and (match-string 2)

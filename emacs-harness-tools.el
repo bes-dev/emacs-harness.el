@@ -39,6 +39,7 @@
 (require 'subr-x)
 (require 'find-func)
 (require 'emacs-harness-live)
+(require 'emacs-harness-jobs)
 (require 'emacs-harness-acp)
 
 (defconst emacs-harness-tools--limit 6000
@@ -264,12 +265,15 @@ code acts where the wish was made, and nothing jumps under their hands."
     (format "%s; the windows are now: %s)" said (emacs-harness-tools--windows))))
 
 (cl-defun emacs-harness-tool (name description properties required function
-                                   &key buffer allowed acting (limit 6000))
+                                   &key buffer allowed acting async (limit 6000))
   "Define an MCP tool named NAME with DESCRIPTION.
 PROPERTIES and REQUIRED form the input schema.  FUNCTION accepts an
 argument plist and returns text.  Run it in BUFFER, checking ALLOWED
 with NAME first.  ACTING tools wait for a free minibuffer.  LIMIT caps
-the reply size in characters, or nil to let the module bound it."
+the reply size in characters, or nil to let the module bound it.
+With ASYNC, FUNCTION accepts a second argument, a callback receiving
+the text and an optional error string.  Return a function to cancel
+unfinished asynchronous work, or nil."
   (list :name name :description description
         :schema (list :type "object" :properties (or properties (make-hash-table))
                       :required (vconcat required))
@@ -279,26 +283,54 @@ the reply size in characters, or nil to let the module bound it."
                  (turn (and session (emacs-harness-acp-session-turn session)))
                  (place (if session (emacs-harness-acp-session-place session)
                           emacs-harness-live--place))
+                 (active (lambda ()
+                           (and (or (not buffer) (buffer-live-p buffer))
+                                (or (not session)
+                                    (and turn (eq turn (emacs-harness-acp-session-turn session)))))))
+                 completed cancel
+                 (reply (lambda (text &optional reason)
+                          (unless completed
+                            (setq completed t)
+                            (when (and cancel session)
+                              (setf (emacs-harness-acp-session-jobs session)
+                                    (delq cancel (emacs-harness-acp-session-jobs session))))
+                            (cond ((not (funcall active)) (funcall say "Request no longer active" t))
+                                  (reason (funcall say reason t))
+                                  (t (funcall say (if limit
+                                                      (let ((emacs-harness-tools--limit limit))
+                                                        (emacs-harness-tools--clip text))
+                                                    text)))))))
                  (run (lambda ()
-                        (when (and session
-                                   (not (and turn (eq turn (emacs-harness-acp-session-turn session)))))
-                          (error "Request no longer active"))
+                        (unless (funcall active) (error "Request no longer active"))
                         (when (and allowed (not (funcall allowed name)))
                           (error "Tool unavailable for this request"))
                         (let ((emacs-harness-live--place place))
-                          (funcall function args)))))
+                          (if async
+                              (progn
+                                (setq cancel (funcall function args reply))
+                                (when (and session (not completed) (functionp cancel))
+                                  (push cancel (emacs-harness-acp-session-jobs session))))
+                            (funcall reply (funcall function args)))))))
             (funcall
              (if acting #'emacs-harness-live-when-free
                (lambda (thunk) (run-at-time 0 nil thunk)))
              (lambda ()
                (condition-case err
-                   (let ((text (if buffer (with-current-buffer buffer (funcall run))
-                                 (funcall run))))
-                     (funcall say (if limit
-                                      (let ((emacs-harness-tools--limit limit))
-                                        (emacs-harness-tools--clip text))
-                                    text)))
-                 ((error quit) (funcall say (error-message-string err) t)))))))))
+                   (if buffer (with-current-buffer buffer (funcall run)) (funcall run))
+                 ((error quit) (funcall reply nil (error-message-string err))))))))))
+
+(defun emacs-harness-tools--compute (code)
+  "Evaluate trusted CODE in an isolated editor and return bounded text."
+  (let ((print-length 100) (print-level 12))
+    (emacs-harness-tools--clip (format "=> %S" (cdr (emacs-harness-live-eval code))))))
+
+(defun emacs-harness-tools--evaluate (args reply)
+  "Use ARGS to select a live or isolated evaluation, then invoke REPLY."
+  (if (eq (plist-get args :isolated) t)
+      (let ((code (plist-get args :code)))
+        (emacs-harness-live-screen code)
+        (emacs-harness-job "emacs-harness-tools" 'emacs-harness-tools--compute code reply))
+    (funcall reply (emacs-harness-tools--eval args))))
 
 (defun emacs-harness-tools--context (_args)
   "Describe the originating buffer, cursor, selection and local modes."
@@ -412,12 +444,13 @@ last form. It runs in the buffer the user asked from, at their point, with \
 their region active. Use it to do something now, or to check that a change \
 took effect — not to change the configuration, which is done in files."
     '(:code (:type "string" :description "One or more Lisp forms.")
+            :isolated (:type "boolean" :description "Set true for CPU-heavy pure Lisp. Runs in a fresh batch Emacs without live buffers or user configuration.")
             :answers (:type "array" :items (:type "string") :description "What to \
 type at each question the code asks in the minibuffer, in order. A question \
 left without an answer ends the call.")
             :what (:type "string" :description "What this does, in a few plain \
 words the user reads while it runs, such as \"run make check\"."))
-    '("code" "what") #'emacs-harness-tools--eval :acting t))
+    '("code" "what") #'emacs-harness-tools--evaluate :acting t :async t))
   "What an agent may ask of, and do in, this Emacs.")
 
 (defun emacs-harness-select-tools (&rest names)

@@ -34,7 +34,11 @@
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
     (define-key map (kbd "RET") #'emacs-harness-sessions-open)
-    (define-key map "n" #'emacs-harness-sessions-new)
+    (define-key map "n" #'next-line)
+    (define-key map "p" #'previous-line)
+    (define-key map "N" #'emacs-harness-sessions-new)
+    (define-key map "?" #'emacs-harness-ui-choose)
+    (define-key map (kbd "C-c ?") #'emacs-harness-ui-choose)
     (define-key map "r" #'emacs-harness-sessions-rename)
     (define-key map "d" #'emacs-harness-sessions-delete)
     map)
@@ -46,6 +50,15 @@
 point, \\[emacs-harness-sessions-new] starts a new one,
 \\[emacs-harness-sessions-rename] renames one, \\[emacs-harness-sessions-delete] deletes \
 one, \\[revert-buffer] reads the list again."
+  (setq-local mode-line-format " n/p move  RET open  N new  r rename  ? actions  q back"
+              emacs-harness-ui-actions
+              (lambda ()
+                '(("Open" . emacs-harness-sessions-open)
+                  ("New session" . emacs-harness-sessions-new)
+                  ("Rename" . emacs-harness-sessions-rename)
+                  ("Delete" . emacs-harness-sessions-delete)
+                  ("Refresh" . revert-buffer)
+                  ("Close" . quit-window))))
   (setq tabulated-list-format [("When" 12 nil) ("Asked" 6 nil :right-align t)
                                ("About" 0 nil)]
         tabulated-list-padding 2)
@@ -110,7 +123,7 @@ project you are in."
       (setq emacs-harness-sessions--chat chat)
       (emacs-harness-sessions--fetch))
     (pop-to-buffer list)
-    (message "RET returns to one · n starts a new one · r renames · d deletes · g refreshes · q closes")))
+    (message "RET returns to one · N starts a new one · r renames · d deletes · g refreshes · q closes")))
 
 (defun emacs-harness-sessions--idle-chat ()
   "Return this list's chat, which must not be in the middle of a turn."

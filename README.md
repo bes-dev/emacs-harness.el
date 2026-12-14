@@ -4,12 +4,34 @@ A shared Emacs client for ACP agents with editor tools served over the
 same connection. A module owns its process and decides which tools to
 offer. A buffer owns its conversation. A turn owns its source location.
 
+## One checkout, independent packages
+
+[![CI](https://github.com/bes-dev/emacs-harness.el/actions/workflows/ci.yml/badge.svg)](https://github.com/bes-dev/emacs-harness.el/actions/workflows/ci.yml)
+
+Use the runtime from a single Lisp command or build a complete interactive
+application. Loading `emacs-harness` starts no process and loads no chat,
+sidebar, Markdown renderer, live editor tools or application.
+
+| Start here | What you get |
+|---|---|
+| [Minimal module](examples/harness-example.el) | One command, one explicit selection, no chat or editor tools |
+| [ADE](modules/ade/README.md) | Keyboard workspace, attention queue, persistent groups, confirmed fan-out, worktrees and session recovery |
+| [Genie](modules/genie/README.md) | Reversible configuration changes, live commands, validation and Git review |
+| [Coauthor](modules/coauthor/README.md) | On-demand prose review, anchored discussions, local sources and tracked edits |
+| [UI cookbook, in Russian](docs/ui-cookbook.ru.md) | Layout, native input, graphics, streaming and practical measurements |
+
+**Try the workspace without credentials.** From a source checkout run
+`python3 modules/ade/scripts/workspace-demo.py` in a terminal, or add
+`--gui`. Four local fixtures simulate two projects, an agent question, a
+running test suite and a failed build. Exit the disposable Emacs with
+`C-x C-c`. [Keyboard walkthrough and performance notes](modules/ade/docs/agent-workspaces.ru.md).
+
 ## Install
 
 On Emacs 29 or later you can install the package from GitHub.
 
 ```elisp
-(require 'package)
+(require 'package-vc)
 (package-vc-install '(emacs-harness :url "https://github.com/bes-dev/emacs-harness.el"))
 ```
 
@@ -22,9 +44,28 @@ Use Emacs 28.1 or later and put [elmee](https://github.com/bes-dev/elmee) on PAT
 has been exercised on Emacs 30.1 and elmee 0.2.0.
 
 ```elisp
-(add-to-list 'load-path "~/work/emacs/emacs-harness.el")
+;; For a manual clone only, replace the path with your checkout.
+;; (add-to-list 'load-path "/path/to/emacs-harness.el")
 (require 'emacs-harness)
 ```
+
+Choose only the modules you want. Each of these forms works independently.
+
+```elisp
+(emacs-harness-use 'ade)
+(emacs-ade-navigation-mode 1)    ; optional C-c h prefix
+
+(emacs-harness-use 'genie)       ; M-x genie-setup configures a Git-backed setup
+
+(emacs-harness-use 'coauthor)    ; requires Emacs 30.1+
+(global-set-key (kbd "C-c d") #'coauthor)
+```
+
+If you previously installed standalone packages, remove the old copies
+from your load path and restart Emacs before loading the bundled modules.
+No configuration, Git history or chat database is migrated by the loader.
+
+### Project chat
 
 Select some text, then run **M-x emacs-harness**. The project chat opens
 with the selection attached. The prefix argument attaches a file or
@@ -32,12 +73,24 @@ directory reference. Nothing is submitted until you send it.
 
 | In a chat | Action |
 |---|---|
-| RET / C-j | Send or steer / insert newline |
+| RET / C-j | Send or steer from the draft / insert newline |
+| C-c ? | Pick an applicable action with completion |
+| C-c C-l / C-c C-y | Switch buffers (ADE sidebar if loaded) / answer a question |
+| C-c C-j | Toggle between the draft cursor and the latest message |
+| C-c C-f | Visit a file mentioned or edited |
+| n / p in history | Move between messages |
+| TAB / backtab in history | Next / previous link |
+| RET / r in history | Open link or return to input / quote selection or line |
+| C-c q | Hide the conversation without stopping the agent |
 | M-p / M-n | Recall earlier or later input |
 | C-c C-k | Cancel |
 | C-c C-s / C-c C-n | Browse saved sessions / start fresh |
 | C-c C-m / C-c C-/ | Model / skill |
 | C-c C-r / C-c C-b | Rewind / branches, with elmee support |
+
+In saved sessions, `n/p` move and uppercase `N` creates a conversation.
+Unsent input and attachments stay in memory by session ID while the chat
+buffer lives. The workspace holds live buffers, distinct from saved sessions.
 
 **M-x emacs-harness-describe** shows the current connection, tools,
 capabilities and queued module activity. **M-x emacs-harness-stop** cancels
@@ -45,11 +98,27 @@ a buffer's queued work. **M-x emacs-harness-undo** takes back a journaled
 live buffer edit. Other changes, including files written independently by
 the agent, require their own recovery mechanism.
 
+## UI cookbook and offline lab
+
+[Поваренная книга интерфейсов Emacs](docs/ui-cookbook.ru.md) covers
+window policy, keyboard interaction, text and overlays, SVG, live output,
+undo, accessibility and reproducible measurements on macOS and TTY.
+
+Run `M-x emacs-harness-ui-demo` from this checkout. Use `n/p` to navigate,
+`RET` to expand, `i` to open the corresponding GNU manual node, `g` to
+simulate a burst, `x` to stop and `q` to return. Use
+`M-x emacs-harness-ui-inspect` in a target window to inspect its actual
+capabilities. Neither command starts an agent.
+
+For module authors, [emacs-harness-ui.el](emacs-harness-ui.el) provides
+adaptive panel placement, width-aware status lines, a text-backed meter
+and coalesced updates. Load it with `(require 'emacs-harness-ui)`.
+
 ## How to build a module
 
 Use a queued session for a document, a single turn for a short isolated
 task, or the provided chat UI for an interactive workflow. The core
-can run independently. [Genie](https://github.com/bes-dev/genie.el)
+can run independently. [Genie](modules/genie/README.md)
 uses the chat and single-turn APIs to manage Emacs configuration.
 
 Keep an integration in its own package when it has its own UI, data or
@@ -134,6 +203,28 @@ A named chat owns its own process. Supply `:command` for the agent,
 and `:origin` to override the source location. The captured origin belongs
 to the submitted turn, even if the user later opens another chat.
 
+## Background work and extension points
+
+- `emacs-harness-activity-hook` receives state, summary, optional author
+  and position in the originating buffer. The runtime keeps just the
+  latest status. ADE subscribes and owns the feed and unread policy.
+- `emacs-harness-job` runs a trusted installed Lisp entry point on plain
+  data in a separate `emacs -Q --batch`. Its callback receives value and
+  error. Use `emacs-harness-process` for an external command. Cancel
+  read-only work via the function returned by either API.
+- `emacs-harness-store-write` serializes writes per local file, coalesces
+  superseded snapshots and uses private temporary files plus rename.
+  `emacs-harness-store-read` also sees pending data. Shutdown flushes
+  pending snapshots for at most five seconds. Coordinate multiple editor
+  instances yourself when they share a file.
+- With `:async t`, a tool receives a second argument, a reply callback.
+  It may return a cancellation function. Ending a turn revokes unfinished
+  tools before a replacement request can run.
+- For high-rate text streams on POSIX, set
+  `(setq emacs-harness-acp-worker t)` before starting an agent to use
+  the optional Python 3 coalescer. The default Lisp scheduler works
+  without Python. Neither mechanism changes global GC settings.
+
 ## Access to the editor
 
 Full project chat offers all nine built-ins to the connected agent.
@@ -148,7 +239,7 @@ separate setting. The module example restricts both layers.
 | describe / apropos / source | Live bindings, option values, commands and Lisp definitions |
 | look / messages | Visible windows, minibuffer, echo area, recent messages and warnings |
 | replace_selection | Exact original required, change grouped and journaled for undo |
-| eval | Executes Lisp in the originating buffer with point and region restored |
+| eval | Live editor Lisp, or pure computation in a separate Emacs with the optional isolated flag |
 
 Use the full chat only with an agent you trust. Window text, variable
 values and messages can contain sensitive data. Lisp evaluation can
@@ -163,6 +254,10 @@ side effects. Prefer narrow tools when the task allows it.
 |---|---|
 | emacs-harness.el | Module lifecycle, queued and one-shot turns, reporting |
 | emacs-harness-acp.el | JSON-RPC, sessions, capabilities, auth, MCP-over-ACP, event dispatch |
+| emacs-harness-events.el | Module activity contract and optional view switcher |
+| emacs-harness-jobs.el | Batch Lisp jobs and atomic snapshot storage |
+| emacs-harness-worker.py | Optional out-of-process text batching on POSIX |
+| emacs-harness-ui.el | Display capabilities, adaptive panels, status and offline UI lab |
 | emacs-harness-tools.el | Tool constructor and editor tools |
 | emacs-harness-live.el / emacs-harness-follow.el | Deferred actions, screening, journal and visible changes |
 | emacs-harness-chat.el / emacs-harness-markdown.el / emacs-harness-sessions.el | Interactive chat, streaming display and session management |
@@ -173,11 +268,16 @@ The ACP layer uses stdio. Editor tools require the agent to advertise
 compaction, child events and history where available. It does not expose
 a network listener or implement every possible MCP method.
 
-Run `make all` for strict compilation, checkdoc and isolated ERT tests.
-With sibling checkouts run `make workspace` to check both modules and
-the real local elmee process with a disposable HOME and stub provider.
-Each module also accepts `HARNESS_DIR` in its Makefile.
+| Command | Scope |
+|---|---|
+| `make all` | Runtime and UI compilation, checkdoc and tests without application dependencies |
+| `make modules smoke` | All three applications and independent loading in fresh processes (Emacs 30.1+) |
+| `make MODULES="ade genie" modules smoke` | Compatible modules on Emacs 28 and 29 |
+| `make workspace` | All tests plus real elmee with a local provider, including a two-process restart |
+| `make lint` | Genie package checks, fetching package-lint in a temporary directory |
 
 ## License
 
-[MIT](LICENSE) © 2026 Sergei Belousov.
+The runtime, UI framework, examples and ADE use the [MIT license](LICENSE).
+[Genie](modules/genie/LICENSE) and [Coauthor](modules/coauthor/LICENSE)
+retain Apache-2.0. Each module has its own version and license.

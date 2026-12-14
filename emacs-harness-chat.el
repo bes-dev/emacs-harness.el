@@ -59,6 +59,8 @@
 (require 'emacs-harness-acp)
 (require 'emacs-harness-markdown)
 (require 'emacs-harness-tools)
+(require 'emacs-harness-ui)
+(require 'emacs-harness-events)
 
 (defcustom emacs-harness-elmee-program "elmee"
   "Path to the elmee executable."
@@ -104,6 +106,7 @@ a chat is what was said.")
 (defvar-local emacs-harness-chat--agent nil "The agent process of this chat.")
 (defvar-local emacs-harness-chat--session nil "The conversation this chat shows.")
 (defvar-local emacs-harness-chat--directory nil "The directory this chat is about.")
+(defvar-local emacs-harness-chat--preparing nil "Token for an asynchronous preflight.")
 (defvar-local emacs-harness-chat--busy nil
   "The time the turn in flight started, or nil when there is none.")
 (defvar-local emacs-harness-chat--clock nil "Timer redrawing the header while busy.")
@@ -160,13 +163,153 @@ has it — or nil when the turn is over.")
 
 (defvar emacs-harness-chat--history nil "Minibuffer history of answers to the agent.")
 
+(defvar-local emacs-harness-chat--blocks nil "Message starts, newest first.")
+(defvar-local emacs-harness-chat--draft-point nil "Cursor in the current draft.")
+(defvar-local emacs-harness-chat--saved-input nil "Draft before history recall.")
+(defvar-local emacs-harness-chat--drafts nil "Input and attachments by session ID.")
+(defvar-local emacs-harness-chat--failure nil "Most recent failure message.")
+(defvar-local emacs-harness-chat--questions nil "Pending questions in arrival order.")
+
+(defun emacs-harness-chat--reading-p ()
+  "Whether point is outside the editable input."
+  (and emacs-harness-chat--input (< (point) emacs-harness-chat--input)))
+
+(defun emacs-harness-chat-input ()
+  "Go to the draft without submitting it."
+  (interactive)
+  (goto-char (if (and emacs-harness-chat--draft-point
+                      (marker-buffer emacs-harness-chat--draft-point)
+                      (>= emacs-harness-chat--draft-point emacs-harness-chat--input))
+                 emacs-harness-chat--draft-point
+               (point-max))))
+
+(defun emacs-harness-chat-previous-block ()
+  "Visit the previous message, remembering the draft cursor."
+  (interactive)
+  (unless (emacs-harness-chat--reading-p)
+    (setq emacs-harness-chat--draft-point (point-marker)))
+  (goto-char (or (cl-find-if (lambda (m) (< m (point))) emacs-harness-chat--blocks)
+                 (user-error "No earlier message"))))
+
+(defun emacs-harness-chat-next-block ()
+  "Visit the next message, or return to input from the last one."
+  (interactive)
+  (let (next)
+    (catch 'found
+      (dolist (m emacs-harness-chat--blocks)
+        (if (> m (point)) (setq next m) (throw 'found nil))))
+    (if next (goto-char next) (emacs-harness-chat-input))))
+
+(defun emacs-harness-chat-jump ()
+  "Toggle between the latest output and the draft."
+  (interactive)
+  (if (emacs-harness-chat--reading-p)
+      (emacs-harness-chat-input)
+    (emacs-harness-chat-previous-block)))
+
+(defun emacs-harness-chat-next-link ()
+  "Visit the next link in the transcript."
+  (interactive)
+  (forward-button 1 t))
+
+(defun emacs-harness-chat-previous-link ()
+  "Visit the previous link in the transcript."
+  (interactive)
+  (backward-button 1 t))
+
+(defun emacs-harness-chat-return ()
+  "Open the link at point, return to input, or send only from input."
+  (interactive)
+  (cond ((not (emacs-harness-chat--reading-p)) (emacs-harness-chat-send))
+        ((button-at (point)) (push-button))
+        (t (emacs-harness-chat-input))))
+
+(defun emacs-harness-chat--draft-reply (quote)
+  "Prepare a reply with optional QUOTE, keeping any existing input."
+  (goto-char (point-max))
+  (when quote
+    (unless (= (point) emacs-harness-chat--input) (insert "\n"))
+    (insert "> " quote "\n")))
+
+(defun emacs-harness-chat-reply-here ()
+  "Quote the selected passage or current transcript line in the draft."
+  (interactive)
+  (let* ((region (use-region-p))
+         (start (if region (region-beginning) (line-beginning-position)))
+         (end (if region (region-end) (line-end-position))))
+    (unless (and (< start end) (<= end emacs-harness-chat--tail))
+      (user-error "Select part of the transcript"))
+    (deactivate-mark)
+    (emacs-harness-chat--draft-reply
+     (string-replace "\n" "\n> " (buffer-substring-no-properties start end)))))
+
+(defun emacs-harness-chat-files ()
+  "Choose a file link or an edited file, retaining any line number."
+  (interactive)
+  (let ((items (mapcar (lambda (path) (cons path path)) emacs-harness-chat--touched))
+        (pos (point-min)) link)
+    (while (and (setq link (next-button pos t))
+                (< (button-start link) emacs-harness-chat--tail))
+      (setq pos (button-end link))
+      (when-let* ((file (button-get link 'file)))
+        (push (cons (format "%s:%s" file (or (button-get link 'line) 1)) link) items)))
+    (unless items (user-error "No linked or edited files"))
+    (when-let* ((target (if (cdr items)
+                            (cdr (assoc (completing-read "Visit file: " items nil t) items))
+                          (cdar items))))
+      (if (stringp target) (find-file-other-window target) (button-activate target)))))
+
+(defun emacs-harness-chat--actions ()
+  "Return the applicable keyboard actions."
+  (append
+   (and emacs-harness-chat--questions '(("Answer question" . emacs-harness-chat-answer)))
+   (and emacs-harness-chat--busy '(("Stop turn" . emacs-harness-chat-abort)))
+   (if (emacs-harness-chat--reading-p)
+       '(("Return to draft" . emacs-harness-chat-input)
+         ("Quote in reply" . emacs-harness-chat-reply-here)
+         ("Next link" . emacs-harness-chat-next-link))
+     '(("Read latest message" . emacs-harness-chat-jump)
+       ("Complete skill" . emacs-harness-chat-skill)))
+   '(("Find conversation" . emacs-harness-find)
+     ("Workspace" . emacs-harness-views)
+     ("Files" . emacs-harness-chat-files)
+     ("Saved sessions" . emacs-harness-sessions)
+     ("Select model" . emacs-harness-chat-model)
+     ("Close view" . quit-window))))
+
+(defun emacs-harness-chat--keys ()
+  "Show keyboard hints for the focused surface."
+  (emacs-harness-ui-line
+   (1- (window-body-width))
+   (if (emacs-harness-chat--reading-p) " n/p messages · RET open/input"
+     (if emacs-harness-chat--busy " RET steer · C-c C-k stop" " RET send · C-j newline"))
+   "C-c ? actions" "C-c C-j jump" "C-c C-l chats"))
+
 ;;;; The buffer
 
 (defvar emacs-harness-chat-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "RET") #'emacs-harness-chat-send)
+    (define-key map (kbd "RET") #'emacs-harness-chat-return)
+    (define-key map (kbd "C-c C-j") #'emacs-harness-chat-jump)
+    (define-key map (kbd "C-c C-l") #'emacs-harness-views)
+    (define-key map (kbd "C-c C-f") #'emacs-harness-chat-files)
+    (define-key map (kbd "C-c C-y") #'emacs-harness-chat-answer)
+    (define-key map (kbd "C-c ?") #'emacs-harness-ui-choose)
+    (define-key map (kbd "C-c q") #'quit-window)
+    (dolist (pair '(("n" . emacs-harness-chat-next-block)
+                    ("p" . emacs-harness-chat-previous-block)
+                    ("r" . emacs-harness-chat-reply-here)
+                    ("?" . emacs-harness-ui-choose)
+                    ("q" . quit-window)
+                    ("<backtab>" . emacs-harness-chat-previous-link)))
+      (define-key map (kbd (car pair))
+                  `(menu-item "" ,(cdr pair) :filter
+                              ,(lambda (cmd) (and (emacs-harness-chat--reading-p) cmd)))))
     (define-key map (kbd "C-j") #'newline)
-    (define-key map (kbd "TAB") #'completion-at-point)
+    (define-key map (kbd "TAB")
+                `(menu-item "" completion-at-point :filter
+                            ,(lambda (cmd) (if (emacs-harness-chat--reading-p)
+                                               #'emacs-harness-chat-next-link cmd))))
     (define-key map (kbd "M-p") #'emacs-harness-chat-earlier)
     (define-key map (kbd "M-n") #'emacs-harness-chat-later)
     (define-key map (kbd "C-c C-k") #'emacs-harness-chat-abort)
@@ -196,7 +339,11 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
   (visual-line-mode 1)
   (setq-local emacs-harness-markdown-page-function #'emacs-harness-chat--open-page
               line-spacing 0.15)
-  (setq-local header-line-format '(:eval (emacs-harness-chat--header)))
+  (setq-local header-line-format '(:eval (emacs-harness-chat--header))
+              mode-line-format '(:eval (emacs-harness-chat--keys))
+              emacs-harness-ui-actions #'emacs-harness-chat--actions
+              emacs-harness-reply-function #'emacs-harness-chat--draft-reply)
+  (add-hook 'post-command-hook #'emacs-harness-chat--ack nil t)
   ;; A conversation is not a file: a wish for line numbers everywhere is
   ;; the first one most people make, and it numbered what the agent said.
   (add-hook 'display-line-numbers-mode-hook #'emacs-harness-chat--no-line-numbers nil t)
@@ -206,6 +353,22 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
 (defun emacs-harness-chat-command ()
   "Return the argv that serves conversations: elmee in ACP mode."
   (append (list emacs-harness-elmee-program "--acp") emacs-harness-elmee-args))
+
+(defvar-local emacs-harness-chat-ready-hook nil
+  "Run after the current conversation has opened or resumed.")
+
+(defvar-local emacs-harness-chat--standard nil "Whether this is a default chat.")
+
+(defun emacs-harness-chat-standard-p ()
+  "Return non-nil for a normal chat without a custom profile."
+  emacs-harness-chat--standard)
+
+(defun emacs-harness-chat-available-p ()
+  "Whether the chat can accept a new request without forwarding attachments."
+  (and emacs-harness-chat--session
+       (eq (emacs-harness-acp-session-state emacs-harness-chat--session) t)
+       (not (emacs-harness-chat-busy-p)) (not emacs-harness-chat--attached)
+       (not emacs-harness-chat--questions)))
 
 (defun emacs-harness-chat-open (directory &rest options)
   "Return the chat buffer for DIRECTORY, creating it when needed.
@@ -232,7 +395,10 @@ Pass `:origin' to bind actions to an explicit editor location."
         (user-error "Chat already belongs to a different directory or tool set"))
       (unless (derived-mode-p 'emacs-harness-chat-mode)
         (emacs-harness-chat-mode)
-        (setq emacs-harness-chat--directory directory
+        (setq emacs-harness-chat--standard
+              (not (cl-some (lambda (k) (plist-member options k))
+                            '(:tools :command :start :finish)))
+              emacs-harness-chat--directory directory
               default-directory directory
               emacs-harness-chat--tools (if (plist-member options :tools)
                                             (plist-get options :tools)
@@ -242,13 +408,16 @@ Pass `:origin' to bind actions to an explicit editor location."
               emacs-harness-chat--agent (emacs-harness-acp-agent
                                          (or (plist-get options :command)
                                              (emacs-harness-chat-command))))
-        (emacs-harness-chat--converse nil))
+        (emacs-harness-chat--converse (plist-get options :resume)))
       (when origin (setq emacs-harness-chat--origin origin)))
     buffer))
 
 (defun emacs-harness-chat--clear (&optional intro)
   "Empty this chat down to its prompt, with the keys said first when INTRO."
-  (let ((inhibit-read-only t))
+  (emacs-harness-forget)
+  (setq emacs-harness-chat--blocks nil emacs-harness-chat--draft-point nil
+        emacs-harness-chat--saved-input nil buffer-undo-list nil)
+  (let ((inhibit-read-only t) (buffer-undo-list t))
     (erase-buffer)
     (setq emacs-harness-chat--tail (point-marker)
           emacs-harness-chat--calls (make-hash-table :test #'equal)
@@ -272,19 +441,37 @@ C-c C-r goes back · C-h m the rest\n"
     (goto-char (point-max))
     (insert (propertize "\n❯ " 'face 'minibuffer-prompt
                         'read-only t 'rear-nonsticky t 'front-sticky t))
-    (setq emacs-harness-chat--input (point-marker))))
+    (setq emacs-harness-chat--input (point-marker)))
+  (emacs-harness-publish 'ready "Ready"))
 
 (defun emacs-harness-chat--replayed (note)
   "End the playing back of a conversation into this chat; add NOTE."
   (emacs-harness-chat-note note)
-  (goto-char (point-max)))
+  (goto-char (point-max))
+  (when emacs-harness-activity-hook
+    (cl-loop for (mark next) on (reverse (seq-take emacs-harness-chat--blocks 20))
+             do (emacs-harness-publish
+                 'ready (buffer-substring-no-properties
+                         mark (min (or next emacs-harness-chat--tail) (+ mark 240)))
+                 "History" mark))))
 
 (defun emacs-harness-chat--converse (resume)
   "Point this chat at a conversation: a new one, or the one RESUME names.
 The buffer is emptied; a resumed conversation is played back into it."
+  (when emacs-harness-chat--preparing (user-error "Preparation in progress"))
   (when emacs-harness-chat--session
+    (let ((id (emacs-harness-acp-session-id emacs-harness-chat--session)))
+      (when (and id emacs-harness-chat--input)
+        (let ((draft (buffer-substring-no-properties emacs-harness-chat--input (point-max))))
+          (setq emacs-harness-chat--drafts (assoc-delete-all id emacs-harness-chat--drafts))
+          (when (or emacs-harness-chat--attached (not (string-empty-p draft)))
+            (push (list id draft emacs-harness-chat--attached) emacs-harness-chat--drafts)))))
     (emacs-harness-acp-close emacs-harness-chat--session))
   (emacs-harness-chat--clear (not resume))
+  (when-let* ((draft (assoc resume emacs-harness-chat--drafts)))
+    (setq emacs-harness-chat--attached (nth 2 draft))
+    (insert (cadr draft))
+    (setq buffer-undo-list nil))
   (setq emacs-harness-chat--usage nil emacs-harness-chat--title nil)
   (let ((buffer (current-buffer)))
     (cl-flet ((in-chat (function)
@@ -322,7 +509,13 @@ The buffer is emptied; a resumed conversation is played back into it."
   ;; and the models to choose from are things the session says when it
   ;; opens, and a conversation nothing was said in leaves nothing behind.
   (condition-case nil
-      (emacs-harness-acp-ensure emacs-harness-chat--session #'ignore)
+      (let ((chat (current-buffer)) (session emacs-harness-chat--session))
+        (emacs-harness-acp-ensure
+         session (lambda ()
+                   (when (buffer-live-p chat)
+                     (with-current-buffer chat
+                       (when (eq emacs-harness-chat--session session)
+                         (run-hooks 'emacs-harness-chat-ready-hook)))))))
     (error nil))
   (when resume
     ;; Playing back ends when the session has opened; what it wrote is
@@ -342,58 +535,50 @@ The buffer is emptied; a resumed conversation is played back into it."
     (emacs-harness-acp-shutdown emacs-harness-chat--agent)))
 
 (defun emacs-harness-chat--header ()
-  "Return the header line: the subject, then the state of things."
-  (let* ((model (plist-get (emacs-harness-chat--option "model") :currentValue))
+  "Keep the active turn and stop command visible before optional details."
+  (let* ((width (max 1 (1- (window-body-width))))
+         (model (plist-get (emacs-harness-chat--option "model") :currentValue))
          (plan emacs-harness-chat--plan)
          (step (cl-find "in_progress" plan :test #'equal
-                        :key (lambda (entry) (plist-get entry :status))))
-         (done (cl-count "completed" plan :test #'equal
-                         :key (lambda (entry) (plist-get entry :status))))
-         (quiet (lambda (text) (propertize text 'face 'shadow)))
-         (parts
-          (delq
-           nil
-           (list
-            ;; What is happening now comes first: it is what a glance is
-            ;; for, and a long plan step must not push it off the edge.
-            (when emacs-harness-chat--busy
-              (concat
-               (propertize
-                (format "%s %ds"
-                        (cond (emacs-harness-chat--compacting "making room")
-                              (emacs-harness-chat--thinking "thinking")
-                              (t "working"))
-                        (floor (float-time (time-since emacs-harness-chat--busy))))
-                'face 'emacs-harness-chat-accent)
-               (funcall quiet "  RET steers, C-c C-k stops")))
-            (and emacs-harness-chat--children
-                 (format "%d helping" (length emacs-harness-chat--children)))
-            (and plan (format "plan %d/%d%s" done (length plan)
-                              (if step (concat ": " (plist-get step :content))
-                                "")))
-            (and emacs-harness-chat--attached
-                 (format "📎 %s" (mapconcat #'car emacs-harness-chat--attached ", ")))
-            (and model (funcall quiet model))
-            (pcase emacs-harness-chat--usage
-              (`(,(and used (pred numberp))
-                 . ,(and size (pred numberp) (pred (< 0))))
-               (funcall quiet (format "%d%% of context"
-                                      (/ (* 100 used) size)))))))))
-    ;; A header line reads `%' as the start of a construct of its own.
-    (string-replace
-     "%" "%%"
-     (concat
-      " ◆ "
-      (propertize (truncate-string-to-width
-                   (car (split-string
-                         (or emacs-harness-chat--title
-                             (file-name-nondirectory
-                              (directory-file-name emacs-harness-chat--directory)))
-                         "\n"))
-                   48 nil nil "…")
-                  'face 'bold)
-      (mapconcat (lambda (part) (concat (funcall quiet "  ·  ") part))
-                 parts "")))))
+                        :key (lambda (item) (plist-get item :status))))
+         (title (or emacs-harness-chat--title
+                    (file-name-nondirectory
+                     (directory-file-name emacs-harness-chat--directory))))
+         (subject (propertize (truncate-string-to-width
+                               (car (split-string title "\n")) 48 nil nil "…")
+                              'face 'bold))
+         (state (when emacs-harness-chat--busy
+                  (format "%s %ds"
+                          (cond (emacs-harness-chat--compacting "making room")
+                                (emacs-harness-chat--thinking "thinking")
+                                (t "working"))
+                          (floor (float-time (time-since emacs-harness-chat--busy))))))
+         (primary (cond (emacs-harness-chat--preparing " Preparing · C-c C-k stop")
+                        (emacs-harness-chat--questions " C-c C-y answer · Waiting")
+                        (state
+                         (concat (propertize " C-c C-k stop  " 'face 'help-key-binding)
+                                 (propertize state 'face 'emacs-harness-chat-accent)))
+                        (t (concat " ◆ " subject)))))
+    (emacs-harness-ui-format
+     (emacs-harness-ui-line
+      width primary
+      (when emacs-harness-chat--children
+        (format "%d helping" (length emacs-harness-chat--children)))
+      (when plan (format "plan %d/%d"
+                         (cl-count "completed" plan :test #'equal
+                                   :key (lambda (item) (plist-get item :status)))
+                         (length plan)))
+      (when emacs-harness-chat--attached
+        (format "%d attached" (length emacs-harness-chat--attached)))
+      (and state "RET steers")
+      (and step (car (split-string (or (plist-get step :content) "") "\n")))
+      (when emacs-harness-chat--attached
+        (mapconcat #'car emacs-harness-chat--attached ", "))
+      (and state subject)
+      (and model (propertize model 'face 'shadow))
+      (pcase emacs-harness-chat--usage
+        (`(,(and used (pred numberp)) . ,(and size (pred numberp) (pred (< 0))))
+         (format "%d%% of context" (/ (* 100 used) size))))))))
 
 (defun emacs-harness-chat--start-clock ()
   "Redraw the header every second for the length of a turn."
@@ -432,10 +617,12 @@ window keeps following the conversation unless it was scrolled away."
   (let* ((inhibit-read-only t)
          (window (get-buffer-window (current-buffer) t))
          (follow (and window (>= (window-point window) emacs-harness-chat--tail))))
-    (save-excursion
-      (goto-char emacs-harness-chat--tail)
-      (insert (emacs-harness-chat--written text face prefix))
-      (set-marker emacs-harness-chat--tail (point)))
+    (emacs-harness-ui-output
+     (lambda ()
+       (save-excursion
+         (goto-char emacs-harness-chat--tail)
+         (insert (emacs-harness-chat--written text face prefix))
+         (set-marker emacs-harness-chat--tail (point)))))
     (when (and follow (< (window-point window) emacs-harness-chat--input))
       (set-window-point window emacs-harness-chat--tail))))
 
@@ -443,7 +630,7 @@ window keeps following the conversation unless it was scrolled away."
   "Dress the lines of the answer being written that are finished.
 With ALL, the line still being written too: nothing more is coming."
   (when emacs-harness-chat--pen
-    (let ((inhibit-read-only t))
+    (let ((inhibit-read-only t) (buffer-undo-list t))
       (save-excursion
         (goto-char emacs-harness-chat--pen)
         (while (and (< (point) emacs-harness-chat--tail)
@@ -489,6 +676,9 @@ conversation itself."
   (push text emacs-harness-chat--said)
   (emacs-harness-chat--fresh-line)
   (emacs-harness-chat--blank-line)
+  (push (copy-marker emacs-harness-chat--tail) emacs-harness-chat--blocks)
+  (when emacs-harness-chat--busy
+    (emacs-harness-publish 'working text "You" emacs-harness-chat--tail))
   (emacs-harness-chat--insert (concat text "\n") 'emacs-harness-chat-said
                               (propertize "▎ " 'face 'emacs-harness-chat-accent))
   (emacs-harness-chat--insert "\n"))
@@ -502,10 +692,11 @@ read while it is still arriving."
     (when (and leading (not (string-empty-p (string-trim delta))))
       (emacs-harness-chat--fresh-line)
       (emacs-harness-chat--blank-line)
+      (push (copy-marker emacs-harness-chat--tail) emacs-harness-chat--blocks)
       (setq emacs-harness-chat--pen (copy-marker emacs-harness-chat--tail)
             emacs-harness-chat--answer (copy-marker emacs-harness-chat--tail)))
     (emacs-harness-chat--insert (if leading (string-trim-left delta) delta))
-    (emacs-harness-chat--dress)))
+    (when (string-search "\n" delta) (emacs-harness-chat--dress))))
 
 (defun emacs-harness-chat--on-thought (delta)
   "Note that the model is reasoning; show DELTA when that is asked for."
@@ -523,6 +714,8 @@ read while it is still arriving."
   (puthash (plist-get call :toolCallId) (cons (copy-marker emacs-harness-chat--tail) call)
            emacs-harness-chat--calls)
   (let ((title (emacs-harness-chat--call-title call)))
+    (when (and emacs-harness-chat--busy (not emacs-harness-chat--questions))
+      (emacs-harness-publish 'working title))
     (funcall emacs-harness-chat-activity-function (current-buffer) title)
     (emacs-harness-chat--insert (format "◦ %s\n" title) 'emacs-harness-chat-tool)))
 
@@ -569,17 +762,19 @@ part of a tool's output worth reading without being asked."
     (let ((failed (equal (plist-get call :status) "failed"))
           (inhibit-read-only t))
       (unless failed (emacs-harness-follow (cdr begun)))
-      (save-excursion
-        (goto-char at)
-        (when (looking-at "◦")
-          (replace-match (emacs-harness-chat--written (if failed "✗" "✓")
-                                                      (if failed 'error 'success))
-                         t t))
-        (when-let* ((said (and failed (emacs-harness-chat--call-output call))))
-          ;; Before the line's own newline, so that the line of the call
-          ;; after this one stays where its marker says it is.
-          (end-of-line)
-          (insert (emacs-harness-chat--written (format "\n  %s" said) 'error))))
+      (emacs-harness-ui-output
+       (lambda ()
+         (save-excursion
+           (goto-char at)
+           (when (looking-at "◦")
+             (replace-match (emacs-harness-chat--written (if failed "✗" "✓")
+                                                         (if failed 'error 'success))
+                            t t))
+           (when-let* ((said (and failed (emacs-harness-chat--call-output call))))
+             ;; Before the line's own newline, so that the line of the call
+             ;; after this one stays where its marker says it is.
+             (end-of-line)
+             (insert (emacs-harness-chat--written (format "\n  %s" said) 'error))))))
       (set-marker at nil)
       (remhash id emacs-harness-chat--calls))))
 
@@ -626,6 +821,8 @@ SEVERITY is the agent's word for how much it matters."
 
 (defun emacs-harness-chat--on-fail (message code)
   "Report that a request failed with MESSAGE and CODE, and end the turn."
+  (setq emacs-harness-chat--failure message)
+  (unless emacs-harness-chat--busy (emacs-harness-publish 'failed message))
   (emacs-harness-chat-note (format "[%s]\n" message) 'error)
   (when (eql code emacs-harness-acp-auth-required)
     (emacs-harness-chat-note "Sign in with M-x emacs-harness-login, then send it again.\n"))
@@ -660,12 +857,21 @@ STOP is the agent's stop reason, or `failed' or `exited'."
       ("max_turn_requests"
        (emacs-harness-chat-note "— stopped at the step limit; say “continue” to go on —\n")))
     (force-mode-line-update)
+    (setq emacs-harness-stop-function nil
+          emacs-harness-answer-function nil emacs-harness-chat--questions nil)
+    (when (equal stop "cancelled") (emacs-harness-read))
+    (emacs-harness-publish
+     (cond ((equal stop "end_turn") 'done) ((equal stop "cancelled") 'stopped)
+           (t 'failed))
+     (or emacs-harness-chat--failure emacs-harness-chat--reply (format "%s" stop)) "Agent" emacs-harness-chat--answer)
     (if emacs-harness-chat--finish
         (funcall emacs-harness-chat--finish stop)
       ;; Someone who went elsewhere while it worked is told what came of it.
-      (if (equal stop "end_turn")
-          (emacs-harness-chat-say (current-buffer))
-        (message "◆ %s: stopped" (buffer-name))))))
+      (unless (active-minibuffer-window)
+        (if (equal stop "end_turn")
+            (emacs-harness-chat-say (current-buffer))
+          (message "◆ %s · %s" (buffer-name)
+                   (or emacs-harness-chat--failure stop)))))))
 
 (defun emacs-harness-chat-reply (buffer)
   "Return the last completed reply in BUFFER."
@@ -677,10 +883,13 @@ For someone who is not looking at that chat.  A few lines are said
 whole; of more, the first line and where the rest is — a window nobody
 asked for is never opened."
   (let* ((reply (buffer-local-value 'emacs-harness-chat--reply buffer))
-         (lines (and reply (split-string reply "\n" t))))
+         (lines (and reply (split-string (substring reply 0 (min (length reply)
+                                                                 (1+ (* 3 (frame-width)))))
+                                         "\n" t))))
     (cond ((get-buffer-window buffer))
           ((null lines) (message "%s done" emacs-harness-chat-prefix))
           ((and (<= (length lines) 3)
+                (<= (length reply) (* 3 (frame-width)))
                 (<= (string-width reply) (* 3 (frame-width))))
            (message "%s %s" emacs-harness-chat-prefix reply))
           (t (message "%s %s\n   … the rest is in %s" emacs-harness-chat-prefix
@@ -707,7 +916,8 @@ asked for is never opened."
 
 (defun emacs-harness-chat-busy-p (&optional buffer)
   "Return non-nil while a turn is in flight in BUFFER (default: this chat)."
-  (buffer-local-value 'emacs-harness-chat--busy (or buffer (current-buffer))))
+  (with-current-buffer (or buffer (current-buffer))
+    (or emacs-harness-chat--preparing emacs-harness-chat--busy)))
 
 (defun emacs-harness-chat-submit (buffer text &optional shown)
   "Send TEXT as the next turn of the chat in BUFFER.
@@ -715,21 +925,62 @@ The transcript shows SHOWN instead of TEXT when given — a short name
 for a long prompt — and nothing of the person's when SHOWN is `note'.
 Whatever was attached with `emacs-harness-ask' goes with it."
   (with-current-buffer buffer
-    (when emacs-harness-chat--busy
+    (when (emacs-harness-chat-busy-p)
       (user-error "The agent is busy here — wait, or C-c C-k stops it"))
-    (when emacs-harness-chat--start
-      (funcall emacs-harness-chat--start (or shown text)))
+    (let ((gate (and emacs-harness-chat--start
+                     (funcall emacs-harness-chat--start (or shown text)))))
+      (if (eq (car-safe gate) :defer)
+          (emacs-harness-chat--prepare (cdr gate) text shown)
+        (emacs-harness-chat--dispatch text shown)))))
+
+(defun emacs-harness-chat--prepare (prepare text shown)
+  "Run PREPARE asynchronously before sending TEXT labelled SHOWN."
+  (let ((token (list 'prepare)) (chat (current-buffer))
+        (attachments emacs-harness-chat--attached)
+        (origin emacs-harness-chat--origin))
+    (setq emacs-harness-chat--preparing token emacs-harness-chat--attached nil
+          emacs-harness-stop-function #'emacs-harness-chat-abort)
+    (emacs-harness-publish 'working "Preparing")
+    (cl-labels
+        ((ready (failure &optional accept)
+           (when (buffer-live-p chat)
+             (with-current-buffer chat
+               (when (eq token emacs-harness-chat--preparing)
+                 (setq emacs-harness-chat--preparing nil emacs-harness-stop-function nil)
+                 (if failure
+                     (progn
+                       (setq emacs-harness-chat--attached
+                             (append emacs-harness-chat--attached attachments))
+                       (unless (eq shown 'note)
+                         (push text emacs-harness-chat--said)
+                         (emacs-harness-chat-draft chat text))
+                       (emacs-harness-chat-note (concat failure "\n") 'error)
+                       (emacs-harness-publish 'failed failure))
+                   (when accept (funcall accept))
+                   (let ((emacs-harness-chat--origin origin)
+                         (emacs-harness-chat--attached attachments))
+                     (emacs-harness-chat--dispatch text shown))))))))
+      (setcdr token (lambda () (ready "Preparation cancelled")))
+      (condition-case err (funcall prepare #'ready)
+        (error (ready (error-message-string err)) (signal (car err) (cdr err)))))))
+
+(defun emacs-harness-chat--dispatch (text shown)
+  "Send prepared TEXT labelled SHOWN from this buffer."
     (let ((attached (reverse emacs-harness-chat--attached)))
       (unless (eq shown 'note)
         (emacs-harness-chat--on-user (or shown text))
         (dolist (item attached)
           (emacs-harness-chat-note (format "📎 %s\n" (car item)))))
       (setq emacs-harness-chat--busy (current-time) emacs-harness-chat--thinking nil
+            emacs-harness-chat--failure nil
             emacs-harness-chat--recall nil
             emacs-harness-chat--pen nil emacs-harness-chat--fence nil
             emacs-harness-chat--answer nil emacs-harness-chat--reply nil
             emacs-harness-chat--attached nil emacs-harness-chat--touched nil)
       (funcall emacs-harness-chat-activity-function (current-buffer) "thinking")
+      (setq emacs-harness-stop-function #'emacs-harness-chat-abort)
+      (emacs-harness-publish 'working (if (stringp shown) shown text)
+                                      "You" (car emacs-harness-chat--blocks))
       (emacs-harness-chat--start-clock)
       (force-mode-line-update)
       ;; A process that cannot even start — elmee not on the path — fails
@@ -741,7 +992,7 @@ Whatever was attached with `emacs-harness-ask' goes with it."
             (emacs-harness-acp-prompt emacs-harness-chat--session
                                       (append (mapcar #'cdr attached)
                                               (list (list :type "text" :text text)))))
-        (error (emacs-harness-chat--on-fail (error-message-string err) nil))))))
+        (error (emacs-harness-chat--on-fail (error-message-string err) nil)))))
 
 (defun emacs-harness-chat-send ()
   "Send what is typed after the prompt.
@@ -755,7 +1006,9 @@ turn as a correction, taken up at its next step."
     (if emacs-harness-chat--busy
         (emacs-harness-chat--steer text)
       (emacs-harness-chat-submit (current-buffer) text))
-    (delete-region emacs-harness-chat--input (point-max))))
+    (delete-region emacs-harness-chat--input (point-max))
+    (setq buffer-undo-list nil emacs-harness-chat--saved-input nil
+          emacs-harness-chat--draft-point nil)))
 
 (defun emacs-harness-chat--steer (text)
   "Hand TEXT to the turn in flight.
@@ -778,16 +1031,17 @@ next one, as if it had been sent a moment later."
 (defun emacs-harness-chat-abort ()
   "Stop the turn in flight, keeping the conversation."
   (interactive)
-  (if emacs-harness-chat--busy
-      (progn (emacs-harness-acp-cancel emacs-harness-chat--session)
-             (message "◆ stopping…"))
-    (message "◆ nothing to stop")))
+  (cond (emacs-harness-chat--preparing (funcall (cdr emacs-harness-chat--preparing)))
+        (emacs-harness-chat--busy
+         (emacs-harness-acp-cancel emacs-harness-chat--session)
+         (message "◆ stopping…"))
+        (t (message "◆ nothing to stop"))))
 
 (defun emacs-harness-chat-new ()
   "Start a new conversation in this chat.
 The one being left stays in the list `emacs-harness-sessions' shows."
   (interactive)
-  (when emacs-harness-chat--busy (user-error "The agent is busy here — stop it first"))
+  (when (emacs-harness-chat-busy-p) (user-error "The agent is busy here — stop it first"))
   (emacs-harness-chat--converse nil)
   (goto-char (point-max))
   (message "◆ a new conversation — C-c C-s returns to earlier ones"))
@@ -796,9 +1050,15 @@ The one being left stays in the list `emacs-harness-sessions' shows."
   "Replace what is typed with the message STEP places further back."
   (let ((at (+ (or emacs-harness-chat--recall -1) step)))
     (cond ((< at 0)
-           (setq emacs-harness-chat--recall nil)
-           (delete-region emacs-harness-chat--input (point-max)))
+           (when emacs-harness-chat--recall
+             (setq emacs-harness-chat--recall nil)
+             (delete-region emacs-harness-chat--input (point-max))
+             (goto-char (point-max))
+             (insert (or emacs-harness-chat--saved-input ""))))
           ((nth at emacs-harness-chat--said)
+           (unless emacs-harness-chat--recall
+             (setq emacs-harness-chat--saved-input
+                   (buffer-substring-no-properties emacs-harness-chat--input (point-max))))
            (setq emacs-harness-chat--recall at)
            (delete-region emacs-harness-chat--input (point-max))
            (goto-char (point-max))
@@ -862,7 +1122,7 @@ directory of a Dired buffer, named for the agent to read itself."
 The tree is a plist of `:prompts', what was asked on the line the
 conversation stands on, and `:branches', every line there is.  FUNCTION
 runs from the event loop, free to use the minibuffer."
-  (when emacs-harness-chat--busy (user-error "The agent is busy here — stop it first"))
+  (when (emacs-harness-chat-busy-p) (user-error "The agent is busy here — stop it first"))
   (let ((buffer (current-buffer)))
     (emacs-harness-acp-call
      emacs-harness-chat--session "_session/history" nil
@@ -1007,7 +1267,50 @@ stays as a line of its own, and \\[emacs-harness-chat-branches] returns to it."
              (force-mode-line-update)))
          (message "◆ now on %s" model))))))
 
+(defun emacs-harness-chat--ack ()
+  "Acknowledge completions only when actually reading the tail."
+  (when (and emacs-harness-activity-hook (not (emacs-harness-chat--reading-p))
+             (eq (current-buffer) (window-buffer (selected-window))))
+    (emacs-harness-read)))
+
 (defun emacs-harness-chat--on-ask (params reply)
+  "Queue PARAMS and REPLY without stealing another buffer's input."
+  (if (not emacs-harness-chat--busy)
+      (emacs-harness-chat--prompt params reply)
+    (setq emacs-harness-chat--questions
+          (nconc emacs-harness-chat--questions (list (cons params reply)))
+          emacs-harness-answer-function #'emacs-harness-chat-answer)
+    (let* ((form (plist-get (plist-get params :mode) :form))
+           (fields (plist-get (plist-get form :requestedSchema) :properties))
+           (first (cadr fields)))
+      (emacs-harness-publish
+       'waiting (or (plist-get first :description) (plist-get first :title)
+                    "Question · C-c C-y to answer")))
+    (force-mode-line-update)))
+
+(defun emacs-harness-chat-answer ()
+  "Answer the oldest pending question in this conversation."
+  (interactive)
+  (unless emacs-harness-chat--questions (user-error "No pending question"))
+  (let ((question (pop emacs-harness-chat--questions))
+        (turn emacs-harness-chat--busy)
+        (session emacs-harness-chat--session)
+        (buf (current-buffer)))
+    (emacs-harness-chat--prompt
+     (car question)
+     (lambda (answers)
+       (when (and (buffer-live-p buf)
+                  (eq turn (buffer-local-value 'emacs-harness-chat--busy buf))
+                  (eq session (buffer-local-value 'emacs-harness-chat--session buf)))
+         (with-current-buffer buf
+           (unless emacs-harness-chat--questions
+             (setq emacs-harness-answer-function nil)
+             (emacs-harness-publish 'working "Resuming")
+             (emacs-harness-read))
+           (funcall (cdr question) answers)
+           (force-mode-line-update)))))))
+
+(defun emacs-harness-chat--prompt (params reply)
   "Put the agent's question in PARAMS to the person; answer through REPLY.
 Each field of the form is asked in the minibuffer, with the options the
 agent offered as completions and anything else accepted as typed.
@@ -1071,6 +1374,16 @@ read.  What is attached goes with the next message."
     (when item (emacs-harness-chat-attach chat (car item) (cdr item)))
     (pop-to-buffer chat)
     (goto-char (point-max))))
+
+(defun emacs-harness-chat-id (&optional buffer)
+  "Return the current ACP ID of BUFFER, or nil while opening."
+  (with-current-buffer (or buffer (current-buffer))
+    (when emacs-harness-chat--session
+      (emacs-harness-acp-session-id emacs-harness-chat--session))))
+
+(defun emacs-harness-chat-input-text ()
+  "Return the unsent text in the current chat."
+  (buffer-substring-no-properties emacs-harness-chat--input (point-max)))
 
 (provide 'emacs-harness-chat)
 ;;; emacs-harness-chat.el ends here

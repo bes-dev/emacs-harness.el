@@ -82,7 +82,9 @@ One hunk at a time, so that a change to several files is seen in each."
           (append emacs-harness-follow--queue
                   (seq-filter (lambda (part) (equal (plist-get part :type) "diff"))
                               (plist-get call :content))))
-    (unless emacs-harness-follow--timer (emacs-harness-follow--next))))
+    (when (and emacs-harness-follow--queue (not emacs-harness-follow--timer))
+      (setq emacs-harness-follow--timer
+            (run-with-idle-timer 0.1 nil #'emacs-harness-follow--next)))))
 
 (defun emacs-harness-follow--next ()
   "Show the hunk that has waited longest; come back for the one after it."
@@ -95,6 +97,7 @@ One hunk at a time, so that a change to several files is seen in each."
   "Bring the hunk DIFF to the screen.
 The window the person is in is never taken, and their point never moved."
   (when-let* ((path (plist-get diff :path))
+              ((not (file-remote-p path)))
               ((file-exists-p path))
               (buffer (or (find-buffer-visiting path)
                           (find-file-noselect path t))))

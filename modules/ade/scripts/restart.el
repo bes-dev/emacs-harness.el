@@ -1,0 +1,42 @@
+;;; restart.el --- Disposable restart test -*- lexical-binding: t; no-byte-compile: t; -*-
+;; SPDX-License-Identifier: MIT
+(unless (getenv "ADE_TEST") (error "Run scripts/restart.py"))
+(require 'emacs-ade)
+(setq emacs-harness-elmee-args '("-m" "ollama/stub")
+      emacs-ade-save-drafts t)
+
+(defun ade-test-wait ()
+  (with-timeout (12 (error "Sessions not ready: %S" emacs-ade--buffers))
+    (while (not (and (= 2 (length emacs-ade--buffers))
+                     (cl-every (lambda (buf)
+                                 (with-current-buffer buf
+                                   (emacs-harness-chat-available-p)))
+                               emacs-ade--buffers)))
+      (accept-process-output nil .02))))
+
+(if (equal (getenv "ADE_TEST") "write")
+    (progn
+      (emacs-ade-new default-directory "alpha")
+      (emacs-ade-new default-directory "beta")
+      (ade-test-wait)
+      (emacs-harness-chat-draft (car emacs-ade--buffers) "Do not send")
+      (emacs-ade)
+      (setq emacs-ade--marks (copy-sequence emacs-ade--buffers))
+      (emacs-ade-save-group "Pair")
+      (emacs-ade-compose)
+      (insert "Review fixture")
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t)))
+        (emacs-ade-send))
+      (ade-test-wait)
+      (princ "Exiting without an explicit save.\n"))
+  (emacs-ade-restore-workspace)
+  (ade-test-wait)
+  (cl-assert (= 2 (length (cdr (assoc "Pair" emacs-ade--groups)))))
+  (cl-assert (equal (with-current-buffer (car emacs-ade--buffers)
+                      (emacs-harness-chat-input-text)) "Do not send"))
+  (dolist (buf emacs-ade--buffers)
+    (with-current-buffer buf
+      (cl-assert (equal (emacs-harness-chat-id)
+                        (plist-get (cdr (assoc emacs-ade--id emacs-ade--catalog)) :session)))
+      (cl-assert (string-match-p "Fixture complete" (buffer-string)))))
+  (princ "Both replies, the group and the unsent draft survived restart.\n"))
