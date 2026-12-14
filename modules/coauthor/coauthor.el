@@ -102,17 +102,100 @@ BEG is nil when the page is empty."
         (t (let ((range (coauthor--paragraph (point))))
              (list (car range) (cdr range) "this paragraph")))))
 
-(defun coauthor-say ()
-  "Write about where the cursor is: to the co-author, or as a note of your own."
+(defun coauthor-say (&optional local)
+  "Write about the current passage.  With LOCAL, only allow local saving."
   (interactive)
   (coauthor--in-doc
    (coauthor--remember)
    (pcase-let ((`(,beg ,end ,what) (coauthor--place)))
      (deactivate-mark)
-     (coauthor--show (list (and beg (copy-marker beg))
-                           (and end (copy-marker end t)) what)
-                     'field)
+     (let ((place (list (and beg (copy-marker beg)) (and end (copy-marker end t)) what)))
+       (coauthor--show (if local (cons 'local place) place) 'field))
      (select-window (coauthor-margin-show)))))
+
+(defun coauthor-local-note ()
+  "Create a local note without contacting the agent."
+  (interactive)
+  (if coauthor-notes-doc (coauthor-say t) (coauthor '(16))))
+
+(defun coauthor--idle-note (note)
+  "Refuse to change NOTE while it has a pending agent turn."
+  (when (seq-some (lambda (turn)
+                    (and turn (eq note (plist-get (emacs-harness-turn-context turn) :note))))
+                  (cons emacs-harness-job emacs-harness-queue))
+    (user-error "Wait for this reply or stop the request first")))
+
+(defun coauthor-edit-note (&optional choose)
+  "Edit your latest message locally.  With CHOOSE, pick an earlier one."
+  (interactive "P")
+  (coauthor--in-doc
+   (when (consp coauthor-margin-view) (user-error "Open a note first"))
+   (let* ((note (coauthor--note))
+          (items (cl-loop for (who . text) in (plist-get note :messages)
+                          for i from 0 when (equal who "You")
+                          collect (cons (format "%d  %s" (1+ i)
+                                                 (coauthor-margin--one-line text 72)) i)))
+          (index (if (and choose items)
+                     (cdr (assoc (completing-read "Edit your message: " items nil t) items))
+                   (cdar (last items))))
+          (original (and index (cdr (nth index (plist-get note :messages))))))
+     (coauthor--idle-note note)
+     (coauthor--show (list 'edit (plist-get note :id) index original) 'field note))))
+
+(defun coauthor--save-local (text view)
+  "Save TEXT from local composer VIEW without an agent request."
+  (pcase view
+    (`(local ,beg ,end ,_)
+     (coauthor-margin-sent)
+     (coauthor--show nil 'top (coauthor-notes-add beg end "You" text) t))
+    (`(edit ,id ,index ,original)
+     (let* ((note (seq-find (lambda (n) (equal id (plist-get n :id))) (coauthor-notes-open)))
+            (msg (and index (nth index (plist-get note :messages)))))
+       (unless note (user-error "The note is no longer available"))
+       (coauthor--idle-note note)
+       (if index
+           (progn
+             (unless (equal msg (cons "You" original)) (user-error "Message changed"))
+             (setcdr msg text))
+         (coauthor-agent--say note "You" text))
+       (coauthor-margin-sent)
+       (coauthor--show 'note 'top note t)))))
+
+(defun coauthor-delete-note ()
+  "Delete the selected local thread and its drafts after confirmation."
+  (interactive)
+  (coauthor--in-doc
+   (when (consp coauthor-margin-view) (user-error "Open a note first"))
+   (let* ((note (coauthor--note))
+          (id (plist-get note :id))
+          (open (coauthor-notes-open))
+          (i (seq-position open note #'eq))
+          (next (or (nth (1+ i) open) (and (> i 0) (nth (1- i) open)))))
+     (coauthor--idle-note note)
+     (when (yes-or-no-p (format "Delete note %d, its replies and unsent drafts? " (1+ i)))
+       (coauthor--idle-note note)
+       (with-current-buffer (coauthor-margin-buffer)
+         (when (equal id coauthor-margin--editing) (coauthor-margin-sent))
+         (setq coauthor-margin--drafts
+               (seq-remove (lambda (entry)
+                             (let ((key (car entry)))
+                               (or (equal id key)
+                                   (and (eq (car-safe key) 'edit) (equal id (cadr key))))))
+                           coauthor-margin--drafts)))
+       (when (eq note coauthor-margin-expanded) (setq coauthor-margin-expanded nil))
+       (coauthor-notes-anchor note nil nil)
+       (setq coauthor-notes (delq note coauthor-notes)
+             coauthor-notes-current nil)
+       (coauthor--show nil 'top next t)))))
+
+(defun coauthor-history ()
+  "Toggle earlier exchanges of the current thread."
+  (interactive)
+  (coauthor--in-doc
+   (unless (eq coauthor-margin-view 'note) (user-error "Open a note first"))
+   (let ((note (coauthor--note)))
+     (setq coauthor-margin-expanded (unless (eq note coauthor-margin-expanded) note))
+     (coauthor--show 'note 'top note))))
 
 (defun coauthor-reply ()
   "Go to the field under the note the margin is on, to write in it."
@@ -135,24 +218,36 @@ BEG is nil when the page is empty."
   "Put TEXT on the margin as yours; if ASK, have the co-author answer it."
   (when (string-empty-p text) (user-error "Nothing written"))
   (coauthor--in-doc
-   (coauthor-margin-sent)
-   (pcase coauthor-margin-view
-     (`(,beg ,end ,_)
-      (let ((note (coauthor-notes-add beg end "You" text)))
-        (cond (ask (coauthor-agent-discuss note text)
-                   (coauthor--show 'note 'top note t))
-              ;; A note of your own asks nobody: you go on writing.
-              (t (coauthor--show nil 'top note t)
-                 (coauthor--to-text)))))
-     (_ (let ((note (coauthor--note)))
-          (coauthor-agent--say note "You" text)
-          (when ask (coauthor-agent-discuss note text))
-          (coauthor--show 'note 'top note t))))))
+    (if (coauthor-margin-local-p)
+        (coauthor--save-local text coauthor-margin-view)
+      (coauthor-margin-sent)
+      (pcase coauthor-margin-view
+        (`(,beg ,end ,_)
+         (let ((note (coauthor-notes-add beg end "You" text)))
+           (cond (ask (coauthor-agent-discuss note text)
+                      (coauthor--show 'note 'top note t))
+                 ;; A note of your own asks nobody: you go on writing.
+                 (t (coauthor--show nil 'top note t)
+                    (coauthor--to-text)))))
+        (_ (let ((note (coauthor--note)))
+             (coauthor-agent--say note "You" text)
+             (when ask (coauthor-agent-discuss note text))
+             (coauthor--show 'note 'top note t)))))))
 
 (defun coauthor-send ()
-  "Say what you wrote in the field to the co-author."
+  "Submit the field or save locally in a local composer."
   (interactive)
   (coauthor--write (coauthor-margin-field) t))
+
+(defun coauthor-discard ()
+  "Discard this unsent draft and return to the list."
+  (interactive)
+  (unless coauthor-margin--field (user-error "No draft here"))
+  (when (or (string-empty-p (coauthor-margin-field))
+            (yes-or-no-p "Discard unsaved input? "))
+    (coauthor--in-doc
+     (coauthor-margin-sent)
+     (coauthor--show nil 'top))))
 
 (defun coauthor-keep ()
   "Keep what you wrote in the field as a note of your own."
@@ -179,7 +274,12 @@ BEG is nil when the page is empty."
     (unless key (user-error "No hidden draft"))
     (coauthor--in-doc
      (if (consp key)
-         (coauthor--show key 'field)
+         (if (eq (car key) 'edit)
+             (let ((note (seq-find (lambda (item) (equal (plist-get item :id) (cadr key)))
+                                   (coauthor-notes-open))))
+               (unless note (user-error "Note no longer available"))
+               (coauthor--show key 'field note))
+           (coauthor--show key 'field))
        (let ((note (seq-find (lambda (item) (equal (plist-get item :id) key))
                              coauthor-notes)))
          (unless note (user-error "Note no longer available"))
@@ -193,7 +293,7 @@ BEG is nil when the page is empty."
          (items
           (with-current-buffer doc
             (cl-loop for note in (coauthor-notes-open) for n from 1
-                     collect (cons (format "%d  %s  %s" n (coauthor-agent-title note)
+                     collect (cons (format "%d  %s  %s" n (or (plist-get note :topic) (coauthor-agent-title note))
                                            (mapconcat (lambda (msg) (cdr msg))
                                                       (plist-get note :messages) " "))
                                    note)))))
@@ -218,20 +318,33 @@ BEG is nil when the page is empty."
 (defun coauthor-next (&optional count)
   "Go COUNT notes on."
   (interactive "p")
-  (coauthor--in-doc
-   (let* ((open (coauthor-notes-open))
-          (index (seq-position open coauthor-notes-current #'eq)))
-     (unless open (user-error "Nothing on the margin"))
-     (let ((target (nth (if index (max 0 (min (+ index count) (1- (length open)))) 0)
-                        open)))
-       (if coauthor-margin-view
-           (coauthor--show (and (eq coauthor-margin-view 'note) 'note) 'top target)
-         (coauthor-margin-move target))))))
+  (setq count (or count 1))
+  (let ((near (when (and coauthor-notes-doc
+                         (not (buffer-local-value 'coauthor-margin-view coauthor-notes-doc))
+                         (not (get-text-property (point) 'coauthor-note)))
+                (if (> count 0)
+                    (text-property-not-all (point) (point-max) 'coauthor-note nil)
+                  (let ((pos (if (and (> (point) (point-min))
+                                      (get-text-property (1- (point)) 'coauthor-note))
+                                 (point)
+                               (previous-single-property-change (point) 'coauthor-note))))
+                    (when (and pos (> pos (point-min))) (1- pos)))))))
+    (let ((neighbor (and near (get-text-property near 'coauthor-note))))
+      (coauthor--in-doc
+       (let* ((open (coauthor-notes-open))
+              (index (seq-position open (or neighbor coauthor-notes-current) #'eq))
+              (step (if neighbor (- count (cl-signum count)) count)))
+         (unless open (user-error "Nothing on the margin"))
+         (let ((target (nth (if index (max 0 (min (+ index step) (1- (length open))))
+                              (if (< count 0) 0 (1- (length open)))) open)))
+           (if coauthor-margin-view
+               (coauthor--show (and (eq coauthor-margin-view 'note) 'note) 'top target)
+             (coauthor-margin-move target))))))))
 
 (defun coauthor-previous (&optional count)
   "Go COUNT notes back."
   (interactive "p")
-  (coauthor-next (- count)))
+  (coauthor-next (- (or count 1))))
 
 (defun coauthor-open ()
   "Open the note the cursor of the margin is on."
@@ -402,6 +515,7 @@ BEG is nil when the page is empty."
   (cond
    (coauthor-mode
     (coauthor-notes-load)
+    (add-hook 'kill-buffer-hook #'coauthor-margin-close-log nil t)
     (add-hook 'emacs-harness-progress-hook #'coauthor-margin-refresh nil t)
     (add-hook 'coauthor-notes-changed-hook #'coauthor--redraw nil t)
     (add-hook 'post-command-hook #'force-mode-line-update nil t)
@@ -409,6 +523,8 @@ BEG is nil when the page is empty."
     (coauthor-margin-show))
    (t
     (setq coauthor-notes-loading nil coauthor-notes-after-load nil)
+    (coauthor-margin-close-log)
+    (remove-hook 'kill-buffer-hook #'coauthor-margin-close-log t)
     (remove-hook 'emacs-harness-progress-hook #'coauthor-margin-refresh t)
     (remove-hook 'coauthor-notes-changed-hook #'coauthor--redraw t)
     (remove-hook 'post-command-hook #'force-mode-line-update t)
@@ -427,6 +543,7 @@ BEG is nil when the page is empty."
 ;;;###autoload
 (defun coauthor (&optional overview)
   "Go to the co-author, with prefix OVERVIEW open the list.
+With two universal prefixes, create a local-only note.
 From the text: on a note, open it; anywhere else, write about the place —
 the selection, the paragraph, the empty line or the empty page."
   (interactive "P")
@@ -447,6 +564,7 @@ the selection, the paragraph, the empty line or the empty page."
       (coauthor-notes-check)
     (let ((note (and (not (use-region-p)) (coauthor-notes-at (point)))))
       (cond
+       ((equal overview '(16)) (coauthor-say t))
        (overview
         (coauthor--show nil 'top (or note (car (coauthor-notes-open))))
         (select-window (coauthor-margin-show)))
@@ -468,7 +586,9 @@ the selection, the paragraph, the empty line or the empty page."
                    ("RET" . coauthor-open) ("q" . coauthor-back)
                    ("a" . coauthor-accept) ("k" . coauthor-reject)
                    ("r" . coauthor-reply) ("TAB" . coauthor-reply)
-                   ("d" . coauthor-done) ("c" . coauthor-say)
+                   ("d" . coauthor-done) ("c" . coauthor-local-note)
+                   ("e" . coauthor-edit-note) ("D" . coauthor-delete-note)
+                   ("h" . coauthor-history) ("L" . coauthor-log)
                    ("P" . coauthor-proofread) ("A" . coauthor-accept-fixes)
                    ("w" . coauthor-check-materials) ("+" . coauthor-add-materials)
                    ("?" . coauthor-help) ("x" . coauthor-stop)
@@ -482,6 +602,18 @@ the selection, the paragraph, the empty line or the empty page."
                             :filter ,(lambda (command)
                                        (unless (coauthor-margin-in-field-p)
                                          command)))))
+  (pcase-dolist (`(,key . ,command)
+                 '(("C-n" . coauthor-next) ("C-p" . coauthor-previous)
+                   ("<down>" . coauthor-next) ("<up>" . coauthor-previous)))
+    (keymap-set map key
+                `(menu-item "" ,command
+                            :filter ,(lambda (cmd)
+                                       (when (and (buffer-live-p coauthor-notes-doc)
+                                                  (not (buffer-local-value
+                                                        'coauthor-margin-view coauthor-notes-doc)))
+                                         cmd)))))
+  (keymap-set map "C-c C-a" #'coauthor-log)
+  (keymap-set map "C-c C-q" #'coauthor-discard)
   (keymap-set map "C-c C-j" #'coauthor-toggle-field)
   (keymap-set map "C-c ?" #'emacs-harness-ui-choose)
   (keymap-set map "C-c C-l" #'emacs-harness-views)

@@ -244,13 +244,34 @@ inserted where the note is"))
           ((= (car range) (cdr range))
            (format "line %d" (line-number-at-pos (car range))))
           (t (coauthor-agent--quote
-              (buffer-substring-no-properties (car range) (cdr range)))))))
+              (save-excursion
+                (goto-char (car range))
+                (if (and (looking-at-p "---[ \t]*$")
+                         (re-search-forward "^title:[ \t]+\\(.+\\)$" (cdr range) t))
+                    (match-string-no-properties 1)
+                  (buffer-substring-no-properties (car range) (cdr range)))))))))
+
+(defun coauthor-agent-split (answer)
+  "Split ANSWER into a short topic and the normal reply."
+  (if (string-match "\\`Topic:[ \t]*\\([^\r\n]+\\)\r?\n+\\(.\\|\n\\)" answer)
+      (let ((topic (string-trim (match-string 1 answer)))
+            (body (string-trim (substring answer (match-beginning 2)))))
+        (if (or (string-empty-p topic) (string-empty-p body)) (cons nil answer)
+          (cons (truncate-string-to-width topic 140 nil nil "…") body)))
+    (cons nil answer)))
 
 (defun coauthor-agent-discuss (note text)
   "Ask the co-author to answer TEXT, your last message in NOTE."
   (let ((range (coauthor-notes-range note)))
     (coauthor-agent-ask
-     (format "The author writes to you on the margin, in note [%s], about %s\n\n%s"
+     (format (concat "First line of the final reply must be Topic: followed by a single "
+                     "sentence in the author's language (up to 100 characters). "
+                     "Summarize this thread's current decision, unresolved question or next step. "
+                     "Distinguish proposals from agreement. Never claim consensus without evidence. "
+                     "Then a newline and your normal answer. Keep numbered choices in the answer.\n"
+                     "Previous topic for this note: %s\n"
+                     "The author writes to you on the margin, in note [%s], about %s\n\n%s")
+             (or (plist-get note :topic) "none")
              (plist-get note :id)
              (cond ((= (point-min) (point-max)) "the draft: the page is still empty.")
                    ((null range) "the whole draft.")
@@ -264,7 +285,9 @@ above it is written; what comes next is not yet."
              text)
      (lambda (answer)
        (unless (string-empty-p (or answer ""))
-         (coauthor-agent--say note "Coauthor" answer)
+         (pcase-let ((`(,topic . ,reply) (coauthor-agent-split answer)))
+           (plist-put note :topic topic)
+           (coauthor-agent--say note "Coauthor" reply))
          (plist-put note :new (not (eq note coauthor-notes-current)))))
      (concat "answering about " (coauthor-agent-title note))
      note)))

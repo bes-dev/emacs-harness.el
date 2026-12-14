@@ -17,7 +17,7 @@ sidebar, Markdown renderer, live editor tools or application.
 | [Minimal module](examples/harness-example.el) | One command, one explicit selection, no chat or editor tools |
 | [ADE](modules/ade/README.md) | Keyboard workspace, attention queue, persistent groups, confirmed fan-out, worktrees and session recovery |
 | [Genie](modules/genie/README.md) | Reversible configuration changes, live commands, validation and Git review |
-| [Coauthor](modules/coauthor/README.md) | On-demand prose review, anchored discussions, local sources and tracked edits |
+| [Coauthor](modules/coauthor/README.md) | Local margin notes, discussion summaries, on-demand review and tracked edits |
 | [Wiki](modules/wiki/README.md) | Local Markdown knowledge base, backlinks, agenda, citation chat and optional Coauthor review |
 | [Agent development skill](.agents/skills/emacs-harness/SKILL.md) | Discover the complete local documentation and test extension points |
 | [UI cookbook](docs/ui-cookbook.md) | Layout, native input, graphics, streaming and practical measurements |

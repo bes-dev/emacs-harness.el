@@ -17,6 +17,8 @@
     (audit-wait)
     (unless (equal (cdar (last (plist-get (car coauthor-notes) :messages))) "OK")
       (error "No reply %S" emacs-harness-report))
+    (unless (equal (plist-get (car coauthor-notes) :topic) "Open question about the draft")
+      (error "Missing discussion topic"))
     (let ((id (emacs-harness-acp-session-id emacs-harness-session)))
       (if (zerop i)
           (setq first id)

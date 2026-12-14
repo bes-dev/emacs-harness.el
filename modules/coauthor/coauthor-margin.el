@@ -35,7 +35,15 @@
   "In a document: what its margin shows.
 Nil is the list of the notes, `note' the note the margin is on, and a list
 \(BEG END WHAT) a note you are about to write on the passage from BEG to
-END, which is WHAT.")
+END, which is WHAT.  The local composer prefixes that list with
+LOCAL.  An edit stores EDIT, the note ID, message index and original text.")
+
+(defvar-local coauthor-margin-expanded nil "Thread displaying older messages.")
+(defvar-local coauthor-margin-log-buffer nil "Activity viewer for this document.")
+
+(defun coauthor-margin-local-p ()
+  "Return non-nil for a local-only composer in the document."
+  (memq (car-safe coauthor-margin-view) '(local edit)))
 
 (defvar-local coauthor-margin-place nil
   "In a document: where the cursor of its margin goes when it is next shown.
@@ -101,8 +109,15 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
               (coauthor-notes-error " Failed to load notes · re-enable to retry")
               ((stringp coauthor-notes-unsaved) " Notes unsaved · M-x coauthor-save-notes")
               (emacs-harness-job
-            (concat (if field " C-c C-x stop · " " x stop · ") (emacs-harness-status)))
-          (t " Coauthor · Ready · on request only"))))))
+               (format " %s stop · Working %ds%s" (if field "C-c C-x" "x")
+                       (- (float-time) (emacs-harness-turn-start emacs-harness-job))
+                       (if emacs-harness-queue (format " · %d queued" (length emacs-harness-queue)) "")))
+              ((coauthor-margin-local-p) " Local note · no agent")
+              ((and emacs-harness-report (not (string-search "  Answered · " emacs-harness-report)))
+               (concat " " (if field "C-c C-a" "L") " log · "
+                       (if (string-search "  Failed · " emacs-harness-report)
+                           "Request failed" (string-trim-left emacs-harness-report "[0-9: ]+"))))
+              (t (if field " Coauthor · C-c C-a log" " Coauthor · L log · ? keys")))))))
 
 (defun coauthor-margin--key (key what)
   "Return KEY and WHAT it does, as shown in the bottom line."
@@ -134,6 +149,8 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
              ((not selected)
               `((,(substitute-command-keys "\\[coauthor]")
                  . ,(coauthor-margin--here))))
+             ((and in-field (coauthor-margin-local-p))
+              '(("C-c C-c" . "save locally") ("C-c C-k" . "hide")))
              (in-field
               (append (and emacs-harness-job '(("C-c C-x" . "stop")))
                       '(("C-c C-c" . "send") ("C-c C-n" . "keep")
@@ -145,10 +162,10 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
                             "^1\\."
                             (or (cdar (last (plist-get note :messages))) ""))
                            '(("1-9" . "pick")))
-                      '(("r" . "reply") ("d" . "done") ("n/p" . "move")
+                      '(("r" . "reply") ("e" . "edit") ("D" . "delete") ("d" . "done")
                         ("q" . "list"))))
              (coauthor-margin-view '(("r" . "write") ("q" . "list")))
-             (t '(("n/p" . "move") ("RET" . "open") ("s" . "find") ("q" . "text")
+             (t '(("n/p" . "move") ("RET" . "open") ("c" . "local") ("e" . "edit") ("D" . "delete") ("q" . "text")
                   ("?" . "more"))))
             "  ")))))))
 
@@ -172,10 +189,18 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
          "✎ an edit is suggested in the text"))
      'face 'coauthor-inserted)))
 
+(defun coauthor-margin-topic (note)
+  "Return the current topic of NOTE or an attributed reply excerpt."
+  (or (plist-get note :topic)
+      (let ((last (car (last (plist-get note :messages)))))
+        (when (and (equal (car last) "Coauthor") (not (plist-get note :kind)))
+          (concat "Latest · " (coauthor-margin--one-line (cdr last) 92))))))
+
 (defun coauthor-margin--card (note number)
   "Return NOTE, the one numbered NUMBER, as a card in the list."
   (let ((current (eq note coauthor-notes-current))
         (last (car (last (plist-get note :messages))))
+        (topic (coauthor-margin-topic note))
         (edit (coauthor-margin--edit note)))
     (propertize
      (string-join
@@ -183,10 +208,10 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
             (list (concat (if current "▸" " ")
                           (propertize (format "%2d " number) 'face 'coauthor-number)
                           " "
-                          (propertize (coauthor-agent-title note)
+                          (propertize (or topic (coauthor-agent-title note))
                                       'face (if current 'coauthor-passage 'bold))
                           (and (plist-get note :new) " · new"))
-                  (and last
+                  (and last (or (not topic) (equal (car last) "You"))
                        (concat "     "
                                (coauthor-margin--one-line
                                 (concat (car last) ": " (cdr last))
@@ -199,8 +224,12 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
   "Return the list of the keys you rarely need."
   (mapconcat
    (lambda (key) (concat " " (coauthor-margin--key (car key) (cdr key))))
-   `(("c" . "new note at the document cursor")
-     ("s" . "find by passage or message")
+   `(("c" . "new local note at the document cursor")
+     ("e" . "edit your last message locally · C-u e choose")
+     ("D" . "delete note and replies · d resolve")
+     ("h" . "show or hide earlier exchanges in a note")
+     ("L" . "activity log · C-c C-a in the field")
+     ("s" . "find by topic or message")
      ("b" . "resume a hidden draft")
      ("o" . "visit the selected passage")
      ("C-c ?" . "choose an action")
@@ -244,7 +273,8 @@ there."))
   (concat
    "\n" (propertize title 'face 'bold) "\n\n"
    (and passage (not (string-blank-p passage))
-        (concat (propertize (coauthor-margin--one-line passage 300)
+        (not (string-prefix-p "---\n" passage))
+        (concat (propertize (coauthor-margin--one-line passage 96)
                             'face 'shadow 'line-prefix " ▎ " 'wrap-prefix " ▎ ")
                 "\n\n"))
    (mapconcat (lambda (message)
@@ -252,8 +282,7 @@ there."))
                         (cdr message) "\n\n"))
               messages "")
    (and edit (concat edit "\n\n"))
-   (propertize "Write below.  C-c C-c sends it to the co-author; C-c C-n \
-keeps it as a note of your own.\nC-c C-w materials   C-c C-p proofread   C-c ? actions\n"
+   (propertize "C-c C-c send   C-c C-n keep locally   C-c ? actions\n"
                'face 'shadow)))
 
 (defun coauthor-margin--page-p ()
@@ -270,36 +299,76 @@ A view of one note ends where its field starts."
          (range (and note (coauthor-notes-range note))))
     (cond
      ((not (coauthor-margin--page-p)) (coauthor-margin--list help))
+     ((coauthor-margin-local-p)
+      (concat (propertize (if (eq (car coauthor-margin-view) 'edit)
+                              "Edit your note" "New local note") 'face 'bold)
+              "\n\nC-c C-c save   C-c C-k hide   C-c C-q discard\n\n"))
      ((eq coauthor-margin-view 'note)
-      (coauthor-margin--page
-       (format "Note %d of %d · %s" (1+ (seq-position open note #'eq))
-               (length open) (coauthor-agent-title note))
-       (and range (/= (car range) (cdr range))
-            (buffer-substring-no-properties (car range) (cdr range)))
-       (append (plist-get note :messages)
-               (when (and emacs-harness-job
-                          (eq note (emacs-harness-context :note))
-                          (not (string-empty-p emacs-harness-text)))
-                 (list (cons "Coauthor · writing" emacs-harness-text))))
-       (coauthor-margin--edit note)))
+      (let* ((messages (plist-get note :messages))
+             (stream (when (and (eq note (emacs-harness-context :note))
+                                (not (string-empty-p emacs-harness-text)))
+                       (coauthor-agent-split emacs-harness-text)))
+             (topic (or (car stream) (coauthor-margin-topic note)))
+             (hidden (if (eq note coauthor-margin-expanded) 0
+                       (max 0 (- (length messages) (if stream 1 2))))))
+        (coauthor-margin--page
+         (concat (format "Note %d of %d · %s" (1+ (seq-position open note #'eq))
+                         (length open) (or topic (coauthor-agent-title note)))
+                 (cond ((> hidden 0) (format "\nh  %d earlier messages" hidden))
+                       ((> (length messages) 2) "\nh  Hide earlier messages")
+                       (t "")))
+         (and range (/= (car range) (cdr range))
+              (not (save-excursion (goto-char (car range)) (looking-at-p "---[ \t]*$")))
+              (buffer-substring-no-properties (car range) (cdr range)))
+         (append (nthcdr hidden messages)
+                 (when (and stream (not (string-prefix-p "Topic:" (cdr stream))))
+                   (list (cons "Coauthor · writing" (cdr stream)))))
+         (coauthor-margin--edit note))))
      (t (pcase-let ((`(,beg ,end ,what) coauthor-margin-view))
           (coauthor-margin--page
            (concat "New note · about " what)
            (and beg (buffer-substring-no-properties beg end)) nil nil))))))
 
-(defun coauthor-margin--progress (help)
-  "Show jobs, the last outcome and recent activity with HELP."
-  (concat
-   (when emacs-harness-job
-     (concat (emacs-harness-turn-what emacs-harness-job) "\n"
-             (mapconcat (lambda (job)
-                          (concat "Queued · " (emacs-harness-turn-what job) "\n"))
-                        emacs-harness-queue "")))
-   (when emacs-harness-report
-     (concat (propertize emacs-harness-report 'face 'italic) "\n"))
-   (when help
-     (concat "\nModel · " (or coauthor-model "agent default") "\n"
-             (mapconcat #'identity emacs-harness-activity "\n") "\n"))))
+(defun coauthor-margin-close-log ()
+  "Release this document's activity buffer."
+  (when (buffer-live-p coauthor-margin-log-buffer)
+    (kill-buffer coauthor-margin-log-buffer))
+  (setq coauthor-margin-log-buffer nil))
+
+(defun coauthor-margin--log ()
+  "Refresh an existing activity viewer without selecting it."
+  (when (buffer-live-p coauthor-margin-log-buffer)
+    (let ((text (concat "Model · " (or coauthor-model "agent default") "\n\n"
+                        (when emacs-harness-job
+                          (concat (emacs-harness-status) "\n"
+                                  (mapconcat (lambda (turn)
+                                               (concat "Queued · " (emacs-harness-turn-what turn) "\n"))
+                                             emacs-harness-queue "") "\n"))
+                        (or (and emacs-harness-activity
+                                 (string-join emacs-harness-activity "\n"))
+                            "No activity yet."))))
+      (with-current-buffer coauthor-margin-log-buffer
+        (unless (equal text (buffer-string))
+          (let ((inhibit-read-only t) (pos (point)))
+            (erase-buffer)
+            (insert text)
+            (goto-char (min pos (point-max)))
+            (set-buffer-modified-p nil)))))))
+
+(defun coauthor-log ()
+  "Open recent activity in a separate read-only buffer."
+  (interactive)
+  (let ((log (with-current-buffer (coauthor-notes-doc)
+               (unless (buffer-live-p coauthor-margin-log-buffer)
+                 (setq coauthor-margin-log-buffer
+                       (generate-new-buffer (format "*Coauthor log: %s*" (buffer-name))))
+                 (with-current-buffer coauthor-margin-log-buffer
+                   (special-mode)
+                   (visual-line-mode 1)
+                   (setq header-line-format " Coauthor activity · newest first · q return")))
+               (coauthor-margin--log)
+               coauthor-margin-log-buffer)))
+    (pop-to-buffer log)))
 
 (defun coauthor-margin-sent ()
   "Forget the submitted draft in this document's margin."
@@ -320,6 +389,17 @@ A view of one note ends where its field starts."
             coauthor-margin--drafts))))
 
 (defvar-local coauthor-margin--shown nil "Note highlighted in the rendered list.")
+
+(defvar-local coauthor-margin--selection nil "Overlay covering the selected card.")
+
+(defun coauthor-margin--highlight (note)
+  "Highlight the whole card of NOTE in a list."
+  (when coauthor-margin--selection (delete-overlay coauthor-margin--selection))
+  (when-let* ((note)
+              (start (text-property-any (point-min) (point-max) 'coauthor-note note)))
+    (setq coauthor-margin--selection
+          (make-overlay start (next-single-property-change start 'coauthor-note nil (point-max))))
+    (overlay-put coauthor-margin--selection 'face 'highlight)))
 
 (defun coauthor-margin-move (note)
   "Select NOTE in the list, updating just the two affected cards."
@@ -344,17 +424,20 @@ A view of one note ends where its field starts."
                 (goto-char start)
                 (when-let* ((win (get-buffer-window view)))
                   (set-window-point win start))))))
+        (coauthor-margin--highlight note)
         (setq coauthor-margin--shown note)
         (set-buffer-modified-p nil)))))
 
 (defun coauthor-margin-refresh ()
   "Update the presentation without replacing a live editable suffix."
+  (coauthor-margin--log)
   (when-let* ((buffer (get-buffer (format "*Coauthor: %s*" (buffer-name)))))
     (let* ((place (prog1 coauthor-margin-place (setq coauthor-margin-place nil)))
            (page (and (coauthor-margin--page-p) t))
            (help (buffer-local-value 'coauthor-margin-help buffer))
-           (text (concat (coauthor-margin--progress help)
-                         (coauthor-margin--text help)))
+           (text (concat (coauthor-margin--text help)
+                         (when (and help (eq coauthor-margin-view 'note))
+                           (concat (coauthor-margin--help) "\n"))))
            (current coauthor-notes-current)
            (key (and page (if (consp coauthor-margin-view) coauthor-margin-view
                             (plist-get current :id)))))
@@ -389,7 +472,7 @@ A view of one note ends where its field starts."
                    (setq coauthor-margin--field (and page (point-marker))
                          coauthor-margin--editing key buffer-read-only (not page))
                    (when page
-                     (insert (or (cadr saved) ""))
+                     (insert (or (cadr saved) (and (eq (car-safe key) 'edit) (nth 3 key)) ""))
                      (setq coauthor-margin--shade
                            (make-overlay coauthor-margin--field (point-max) nil nil t))
                      (overlay-put coauthor-margin--shade 'face 'coauthor-field)))))
@@ -398,12 +481,14 @@ A view of one note ends where its field starts."
                                                            'coauthor-note target)))
                      (to (cond
                           ((and page (eq place 'field))
-                           (+ coauthor-margin--field (or (nth 2 saved) 0)))
+                           (if (and (not saved) (eq (car-safe key) 'edit)) (point-max)
+                             (+ coauthor-margin--field (or (nth 2 saved) 0))))
                           (start (+ start (if place 0 (or offset 0))))
                           (place (point-min))
                           (typing (+ coauthor-margin--field typing))
                           (t old))))
                 (goto-char (min to (point-max)))
+                (coauthor-margin--highlight (and (not page) current))
                 (when place
                   (dolist (win (get-buffer-window-list buffer nil t))
                     (set-window-point win (point))))))))))
@@ -417,17 +502,23 @@ A view of one note ends where its field starts."
       (let ((note (if (eq coauthor-margin-view 'note) coauthor-notes-current row)))
         (append
          (when emacs-harness-job '(("Stop and clear queue" . coauthor-stop)))
+         '(("Activity log" . coauthor-log))
+         (when (eq coauthor-margin-view 'note) '(("Toggle history" . coauthor-history)))
+         (when field '(("Discard draft" . coauthor-discard)))
          (if field
-             '(("Keep locally" . coauthor-keep) ("Send" . coauthor-send)
-               ("Hide draft" . coauthor-back))
+             (if (coauthor-margin-local-p)
+                 '(("Save locally" . coauthor-keep) ("Hide draft" . coauthor-back))
+               '(("Keep locally" . coauthor-keep) ("Send" . coauthor-send)
+               ("Hide draft" . coauthor-back)))
            (append
             (when note
               (append (when (plist-get note :edit)
                         '(("Accept change" . coauthor-accept)
                           ("Reject change" . coauthor-reject)))
                       '(("Reply" . coauthor-reply) ("Visit passage" . coauthor-visit)
+                        ("Edit locally" . coauthor-edit-note) ("Delete thread" . coauthor-delete-note)
                         ("Resolve" . coauthor-done))))
-            '(("New note" . coauthor-say) ("Back" . coauthor-back))))
+            '(("New local note" . coauthor-local-note) ("Ask about passage" . coauthor-say) ("Back" . coauthor-back))))
          '(("Find note" . coauthor-find) ("Resume draft" . coauthor-resume)
            ("Proofread" . coauthor-proofread) ("Check sources" . coauthor-check-materials)
            ("Live conversations" . emacs-harness-views)))))))

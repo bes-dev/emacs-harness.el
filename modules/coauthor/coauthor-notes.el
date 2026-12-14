@@ -62,7 +62,7 @@
   "Add a note by WHO saying TEXT about the passage from BEG to END.
 PROPS may give :kind, :edit and :new.  Return the note."
   (let ((note (list :id (format "%x" (random #xffffff)) :ov nil :who who
-                    :kind (plist-get props :kind)
+                    :kind (plist-get props :kind) :topic nil
                     :messages (and text (list (cons who text)))
                     :edit (plist-get props :edit)
                     :base (and beg (plist-get props :edit)
@@ -147,7 +147,7 @@ Any white space in QUOTE stands for any white space in the text."
     (append (and range (list :pos (car range)
                              :quote (buffer-substring-no-properties
                                      (car range) (cdr range))))
-            (cl-loop for key in '(:id :who :kind :messages :edit :base :done :new)
+            (cl-loop for key in '(:id :who :kind :topic :messages :edit :base :done :new)
                      nconc (list key (plist-get note key))))))
 
 (defun coauthor-notes-load ()
@@ -186,7 +186,7 @@ Any white space in QUOTE stands for any white space in the text."
            (lambda (saved)
              (let* ((pos (plist-get saved :pos))
                     (quote (plist-get saved :quote))
-                    (note (cl-loop for key in '(:id :ov :who :kind :messages
+                    (note (cl-loop for key in '(:id :ov :who :kind :topic :messages
                                                 :edit :base :done :new)
                                    nconc (list key (plist-get saved key))))
                     (range (and pos

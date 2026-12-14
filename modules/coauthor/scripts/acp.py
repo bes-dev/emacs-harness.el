@@ -68,6 +68,8 @@ class Provider(BaseHTTPRequestHandler):
             message["content"] = "source.md"
         elif "Test run" not in str(messages[-1]):
             message["content"] = "Missing draft"
+        elif "First line of the final reply must be Topic:" in str(messages):
+            message["content"] = "Topic: Open question about the draft\nOK"
         self.reply({"choices": [{"message": message}],
                     "usage": {"prompt_tokens": 7, "completion_tokens": 2}})
 

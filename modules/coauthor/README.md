@@ -3,7 +3,8 @@
 Ask for feedback while writing an essay in Emacs. Opening a document,
 typing and saving are local. Only explicit requests start the agent.
 Requires Emacs 30.1, [Emacs Harness](../../README.md#install) 0.2.0
-and an ACP agent supporting MCP over ACP. The default is elmee with an
+for local notes. Discussions require an ACP agent supporting MCP over ACP.
+The default is elmee with an
 allowlist of four Coauthor tools. The model and effort default to the
 agent's configuration.
 
@@ -39,46 +40,73 @@ cursor is, and the bottom line of the margin always says which:
 | on an empty line | ask from there: the co-author reads the draft and knows the place |
 | on a note | open it |
 
-Use `C-u C-c d` to open the overview directly. `C-c ?` offers
+Use `C-u C-c d` to open the overview directly. Use `C-u C-u C-c d` or
+`M-x coauthor-local-note` to start a local note on the selection or paragraph. `C-c ?` offers
 contextual actions with completion and `C-c C-l` opens the ADE sidebar when installed, otherwise the buffer switcher.
 
 ## The margin
 
 The margin opens on the right, or below the text on narrower frames.
 
-**The list** holds the notes — yours and the co-author's — in the order of
-the text; each has a number, shown beside its passage.  **A note**, opened
-with `RET`, fills the column: its passage, the whole talk, and a field to
-write in.  A note you are about to write looks the same, with the cursor
-already in the field.  What you write there you end with `C-c C-c`, to send
-it to the co-author, or with `C-c C-n`, to keep it as a note of your own,
-which asks nobody.  Text the co-author suggests is drawn in the document as
-a tracked change.
+### Local notes
+
+Press `c` in the overview, type and press `C-c C-c` to save locally. Press
+`e` to edit your last message or `C-u e` to choose an earlier one. When a
+thread contains only agent messages, `e` adds your own annotation. Both
+save keys in the local composer keep the text on this device. The header
+identifies this mode. Local editing leaves the source document untouched.
+
+Use `d` to resolve a thread or `D` to delete it after confirmation.
+Deletion removes its anchor, proposals, conversation and hidden drafts
+from the local notes. Previously submitted turns remain in the agent
+session. Finish or stop outstanding requests for that thread before
+editing or deleting it.
+
+### Discussions
+
+Open a card with Return. The heading shows the latest decision, open
+question or next step. Each discussion request asks for a one-line topic
+alongside its answer, without a second model call. A reply without a topic
+uses an excerpt marked **Latest**. Old conversations work without migration.
+The topic records the agent's interpretation at its last reply. It does
+not accept changes or resolve a thread.
+
+The most recent two messages are visible by default. Press `h` to see the
+full history. Press `r` to reply. In the regular discussion field,
+`C-c C-c` sends the message and `C-c C-n` saves it locally. Suggested
+edits appear in the document for review.
 
 | In the list | |
 |---|---|
-| `n` `p` | next, previous note |
+| `n` `p`, `C-n` `C-p`, down/up arrows | move by whole cards, including multiline cards |
 | `s` / `o` | search open notes / visit the selected passage |
 | `b` | resume the latest hidden draft in this margin |
 | `q` from the list | close and return to the original writing position |
 | `RET` | open the note |
-| `c` | write about where the cursor is in the text |
+| `c` | create a local note at the document cursor |
+| `e` / `C-u e` | edit your latest message / select one |
+| `d` / `D` | resolve / delete the selected thread |
+| `L` | open this document’s activity log |
+| `?` | show shortcuts |
 | `P` | proofread the selection, or the whole draft |
 | `A` | accept all the fixes of proofreading |
 | `w` | check materials once for this paragraph or selection |
 | `+` | add a directory of materials |
 | `x` | cancel this document’s active and queued requests |
-| `q` | back to the text |
 
 | In a note | |
 |---|---|
 | `r` or `TAB` | to the field |
+| `h` | toggle earlier exchanges |
+| `e` / `D` | edit your message locally / delete this thread |
+| `L` or `C-c C-a` | open the log outside or inside the field |
 | `a` `k` | accept, reject the suggested text |
 | `1`–`9` | pick the way the co-author numbered |
 | `d` | done: take the note off the margin |
-| `n` `p` | next, previous note |
+| `n` `p`, `C-n` `C-p`, down/up arrows | move by whole cards, including multiline cards |
 | `q` | back to the list |
-| `C-c C-c` `C-c C-n` `C-c C-k` | in the field: send, keep, back to the list |
+| `C-c C-c` / `C-c C-n` | send / keep in a discussion. Both save locally in a local composer |
+| `C-c C-q` | discard unsaved input after confirmation |
 | `C-c C-w` / `C-c C-p` | check materials / proofread from the field |
 | `C-c C-x` | stop from the field |
 | `C-c C-j` | switch between the field and the note |
@@ -87,10 +115,11 @@ a tracked change.
 ## Working asynchronously
 
 Keep writing after sending a request. One session handles each document’s
-requests in order. The header shows the current stage, elapsed time and
-queue length. The margin lists pending work and the last outcome. Open a
-discussion to see the reply as it arrives. Press `?` outside the field for
-recent activity, including tool calls. The timer stops when work ends.
+requests in order. The header shows elapsed time, queue length and
+the stop key while work runs. Open a discussion to see the reply as it arrives.
+Press `L` from the list or note, or `C-c C-a` from the field, for a separate
+read-only activity buffer showing the model, pending work and recent tool
+events. Press `q` to leave the log. The timer stops when work ends.
 Stopping drops queued requests. A transport failure also clears the queue
 and reports how many requests were dropped. To leave a conversation or
 recover from a missing session, use `M-x coauthor-new-session`.

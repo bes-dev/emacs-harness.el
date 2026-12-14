@@ -523,6 +523,13 @@ Try an explicit multiline composer while keeping one-line input fast. Open two w
 
 ### Coauthor
 
+Try a multi-line note between two short ones. Check that `n/p`, `C-n/C-p`
+and arrow keys in the list select entire cards, while letters type in the field.
+Use `c` and `e` for local work. Summarize the thread in the same model turn,
+keep the latest exchange visible and let `h` expand earlier messages. Put
+tool activity in a separate read-only buffer on `L`. Check that a late reply
+does not steal focus or overwrite an unsent local edit.
+
 `coauthor-margin-refresh` updates a service prefix above the draft. List navigation changes two cards and one highlight. `b` returns to a hidden draft, `o` visits a quote and `q` from the list returns to the interrupted location.
 
 ```text
