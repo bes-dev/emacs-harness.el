@@ -42,6 +42,10 @@
 This writes plain text.  Attachments and pending tool calls are excluded."
   :type 'boolean :group 'emacs-ade)
 
+(defvar emacs-ade--preferences nil "Pinned and folded project directories.")
+(defvar-local emacs-ade--archived nil "Whether this live chat is archived.")
+(defvar-local emacs-ade--alias nil "Optional workspace label for this chat.")
+
 (defvar emacs-ade--snapshot nil "Ordered list of open chat IDs and selection.")
 (defvar emacs-ade--after-load nil "Commands to run after the first metadata read.")
 
@@ -64,6 +68,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
              (setq emacs-ade--catalog (plist-get data :chats)
                    emacs-ade--groups (plist-get data :groups)
                    emacs-ade--trees (plist-get data :trees)
+                   emacs-ade--preferences (plist-get data :preferences)
                    emacs-ade--active-group (plist-get data :selected)
                    emacs-ade--snapshot (plist-get data :snapshot)
                    emacs-ade--loaded file
@@ -89,7 +94,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
      emacs-ade-state-file
      (copy-tree (list :version 1 :chats emacs-ade--catalog :groups emacs-ade--groups
                       :trees emacs-ade--trees :snapshot emacs-ade--snapshot
-                      :selected emacs-ade--active-group))
+                      :selected emacs-ade--active-group :preferences emacs-ade--preferences))
      (lambda (_ok why)
        (setq emacs-ade--state-error why)
        (emacs-ade--notify))))
@@ -114,7 +119,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                                                       (float-time) (random)))))
       (unless id
         (push (list emacs-ade--id :directory default-directory
-                    :name (buffer-name) :session (emacs-harness-chat-id))
+                    :name (buffer-name) :alias emacs-ade--alias :archived emacs-ade--archived
+                    :session (emacs-harness-chat-id))
               emacs-ade--catalog)
         (emacs-ade--save))
       (add-hook 'emacs-harness-chat-ready-hook #'emacs-ade--record nil t))
@@ -133,6 +139,9 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                     dir :name (generate-new-buffer-name (plist-get entry :name))
                     :resume session)))
           (emacs-ade--manage buf id)
+          (with-current-buffer buf
+            (setq emacs-ade--alias (plist-get entry :alias)
+                  emacs-ade--archived (plist-get entry :archived)))
           (when-let* ((text (and emacs-ade-save-drafts
                                  (cdr (assoc id (plist-get emacs-ade--snapshot :drafts))))))
             (emacs-harness-chat-draft buf text))
@@ -266,8 +275,15 @@ This writes plain text.  Attachments and pending tool calls are excluded."
     map)
   "Keys for group drafts.")
 
+(define-key emacs-ade-compose-mode-map (kbd "C-c ?") #'emacs-harness-ui-choose)
+
 (define-derived-mode emacs-ade-compose-mode text-mode "Group draft"
   "Prepare a message for explicit, confirmed recipients."
+  (setq-local emacs-harness-ui-actions
+              (lambda ()
+                (append (when (and emacs-ade--recipients (not (string-blank-p (buffer-string))))
+                          '(("Confirm and send to group" . emacs-ade-send)))
+                        '(("Hide draft" . quit-window)))))
   (visual-line-mode 1))
 
 (defun emacs-ade-compose ()
@@ -284,7 +300,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
         (user-error "A draft for different sessions is still open"))
       (setq emacs-ade--recipients targets)
       (setq-local header-line-format
-                  (emacs-harness-ui-format (concat " C-c C-c send · C-c C-k hide · " names))))
+                  (emacs-harness-ui-format (concat " C-c ? actions · C-c C-c send · C-c C-k hide · " names))))
     (pop-to-buffer buf)))
 
 (defun emacs-ade-save-workspace ()

@@ -510,13 +510,14 @@ validates your edits, commits them and switches them on itself."
   "Return the chat about this configuration, creating it when needed.
 It is an ordinary `genie-chat' whose turns are bracketed by the
 pipeline: a snapshot before, change detection and validation after."
-  (let ((chat (emacs-harness-chat-open (genie--root) :name genie-buffer
+  (let ((chat (genie-chat-open (genie--root) :name genie-buffer
                                        :command (genie--command)
                                        :start #'genie--turn-starting
                                        :finish #'genie--turn-ended)))
     ;; A wish is judged by what Emacs becomes, not by reading its Lisp:
     ;; the files of the configuration are not put on the screen.
-    (with-current-buffer chat (setq-local genie-follow-seconds nil))
+    (with-current-buffer chat
+      (setq-local genie-follow-seconds nil))
     chat))
 
 (defun genie--abandon ()
@@ -787,16 +788,23 @@ nothing was changed"
     map)
   "Review keys; wins over `diff-mode-shared-map' in the read-only buffer.")
 
+(emacs-harness-ui-list-keys genie-diff--override-map #'diff-hunk-next #'diff-hunk-prev)
+
 (define-derived-mode genie-diff-mode diff-mode "genie-diff"
   "Review a pending wish: \\`a' applies, \\`r' rejects."
-  (setq-local header-line-format " n/p hunk   a apply wish   r reject   ? actions   q back"
+  (setq-local header-line-format
+              (emacs-harness-ui-bar
+               '(("?" "actions" emacs-harness-ui-choose) ("n" "next" diff-hunk-next)
+                 ("p" "previous" diff-hunk-prev) ("a" "apply" genie-apply)
+                 ("r" "reject" genie-reject) ("q" "back" quit-window)))
+              emacs-harness-ui-target (lambda () (list genie--state genie--wish))
               emacs-harness-ui-actions
               (lambda ()
-                '(("Next hunk" . diff-hunk-next)
-                  ("Previous hunk" . diff-hunk-prev)
-                  ("Apply wish" . genie-apply)
-                  ("Reject wish" . genie-reject)
-                  ("Close" . quit-window))))
+                (append '(("Next hunk" . diff-hunk-next)
+                          ("Previous hunk" . diff-hunk-prev))
+                        (when (eq genie--state 'reviewing)
+                          '(("Apply wish" . genie-apply) ("Reject wish" . genie-reject)))
+                        '(("Close" . quit-window)))))
   (setq buffer-read-only t)
   (push (cons 'buffer-read-only genie-diff--override-map)
         minor-mode-overriding-map-alist))

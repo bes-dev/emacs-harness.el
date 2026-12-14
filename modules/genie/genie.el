@@ -69,6 +69,7 @@
 (require 'genie-live)
 (require 'emacs-harness)
 (require 'genie-chat)
+(require 'emacs-harness-ui)
 (require 'genie-pipeline)
 (require 'genie-spell)
 (require 'genie-habits)
@@ -99,6 +100,16 @@
       (define-key map (number-to-string digit) #'genie-cast-register))
     map)
   "Everything genie does, one key each; `genie-setup' puts it on \\`C-c g'.")
+(emacs-harness-ui-prefix
+ genie-command-map "Genie"
+ '((genie . "Make a wish") (genie-chat . "Open Genie chat")
+   (genie-ask . "Ask about project") (genie-task . "Run project task")
+   (genie-reflect . "Review habits") (genie-lamp . "Browse wishes")
+   (genie-diff . "Review changes") (genie-undo . "Undo last action")
+   (genie-abort . "Stop request") (genie-spell . "Create spell")
+   (genie-cast . "Cast spell") (genie-cast-register . "Cast register")
+   (genie-cantrip . "Run one-off command") (genie-manual . "Open manual")
+   (genie-runtime-mode . "Toggle runtime mode") (genie-keep . "Keep runtime changes")))
 (fset 'genie-command-map genie-command-map)
 
 (defun genie--cleanup ()

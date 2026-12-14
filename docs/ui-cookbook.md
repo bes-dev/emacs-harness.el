@@ -232,6 +232,74 @@ Give each task one named entry command. Keep `n/p`, `RET`, `g`, `q` and `?` in r
 - Use [Transient](https://docs.magit.vc/transient/Transient-State.html) for related options before a command, a local map for read-only lists and a repeat map for repeated steps. Remove temporary maps before the next prose keystroke.
 - Show a pending agent question as Waiting for input. Open the minibuffer only after selection. On `C-g` either complete the protocol request or keep a visible way to answer later.
 
+<a id="keyboard-api"></a>
+### 4.5. Add keyboard support to a module
+
+Require `emacs-harness-ui` only in the interactive layer. Keep the module's
+commands and target identity in that layer. The framework supplies the
+picker, labels, list bindings and window policy. This example runs without
+an agent.
+
+```elisp
+(require 'emacs-harness-ui)
+(require 'tabulated-list)
+
+(defvar review-inbox-mode-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map tabulated-list-mode-map)
+    (define-key map (kbd "RET") #'review-inbox-open)
+    (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row
+                               #'emacs-harness-ui-previous-row)))
+
+(defun review-inbox-open ()
+  (interactive)
+  (message "Selected %s" (or (tabulated-list-get-id) (user-error "Select a row"))))
+
+(define-derived-mode review-inbox-mode tabulated-list-mode "Review"
+  (setq tabulated-list-format [("Item" 28 t)]
+        tabulated-list-entries '(("first" ["Check references"]) ("next" ["Read conclusion"])))
+  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
+              emacs-harness-ui-actions
+              (lambda ()
+                (append (when (tabulated-list-get-id)
+                          '(("Open" . review-inbox-open)))
+                        '(("Close" . quit-window))))
+              mode-line-format
+              (emacs-harness-ui-bar
+               '(("?" "actions" emacs-harness-ui-choose)
+                 ("RET" "open" review-inbox-open) ("q" "back" quit-window))))
+  (tabulated-list-init-header)
+  (tabulated-list-print))
+
+(pop-to-buffer "*Review inbox*")
+(review-inbox-mode)
+```
+
+- Install `emacs-harness-ui-list-keys` only on a read-only map. It binds
+  movement, `?` and `C-c ?`. In editors bind only `C-c ?` to
+  `emacs-harness-ui-choose`. Use a buffer-local
+  `emacs-harness-ui-action-functions` hook for additional providers.
+  Return fresh action pairs without side effects. Harness rechecks the
+  selected identity and action before dispatch. The command still owns
+  validation and confirmation.
+- Call `(emacs-harness-ui-prefix map "Review" '((review-inbox-open . "Open")))`
+  on a module prefix map. It adds native named bindings and a searchable
+  `?` menu. Users choose their global prefix and can remap individual
+  commands. Which-key can display the names. The compact bar omits
+  shadowed bindings. Set `emacs-harness-ui-show-actions` to nil to defer
+  standard candidate display until completion is requested.
+- `emacs-harness-ui-display` accepts `:side 'left` or `:side 'right`.
+  Use `emacs-harness-ui-main-window` for an explicit visit from a side panel.
+  Avoid changing focus from a callback.
+- `emacs-harness-ui-read-latest` accepts a starter taking a callback and
+  returning a cancellation function or nil. Its second argument receives
+  results in the owning buffer. Starting another read, changing mode or
+  killing the buffer revokes the first callback. Use one read per view.
+  Keep mutations and queued conversations on their own lifecycle.
+  `emacs-harness-ui-process-view` is a convenience for trusted read-only
+  commands with bounded text output. See ADE project files, Wiki search
+  and the shared session browser for working examples.
+
 <a id="visuals"></a>
 ## 5. Expressive interfaces built from text
 

@@ -21,6 +21,15 @@ that fits:
 You do not choose the form. A wish that could mean two things is asked about
 first, in the minibuffer.
 
+## Keyboard discovery
+
+After binding `genie-command-map` to `C-c g`, press `C-c g ?` to choose
+a command by name. Digits remain available for spell registers.
+Open Lamp with `C-c g l`. Use `n/p`, Control+n/p or arrows to move,
+`RET` to visit and `N` or `w` to start a wish. In the diff these movement
+keys step between hunks. Press `?` for contextual actions or `C-c ?`
+from a chat field. Running Genie keeps its reply prefix local to its chat.
+
 ## What genie holds to
 
 Emacs is the editor that is made of its own extension language, documents

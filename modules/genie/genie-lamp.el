@@ -60,21 +60,30 @@
     map)
   "Keymap for `genie-lamp-mode'.")
 
+(define-key genie-lamp-mode-map "N" #'genie)
+(emacs-harness-ui-list-keys genie-lamp-mode-map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
+
 (define-derived-mode genie-lamp-mode tabulated-list-mode "genie-lamp"
   "The wishes this Emacs was granted.
 \\<genie-lamp-mode-map>\\[genie-lamp-toggle] switches the wish at point off \
 or back on, \\[genie-lamp-effects] shows what it changed,
 \\[genie-lamp-visit] opens its file, \\[genie-lamp-forget] forgets it for \
 good, \\[genie] makes a new one."
-  (setq-local mode-line-format " n/p move  RET visit  t toggle  e effects  ? actions  q back"
+  (setq-local mode-line-format
+              (emacs-harness-ui-bar
+               '(("?" "actions" emacs-harness-ui-choose)
+                 ("RET" "visit" genie-lamp-visit) ("t" "toggle" genie-lamp-toggle)
+                 ("e" "effects" genie-lamp-effects) ("N" "new" genie) ("q" "back" quit-window)))
+              emacs-harness-ui-target #'tabulated-list-get-id
               emacs-harness-ui-actions
               (lambda ()
-                '(("Visit wish" . genie-lamp-visit)
-                  ("Toggle" . genie-lamp-toggle)
-                  ("Effects" . genie-lamp-effects)
-                  ("New wish" . genie)
-                  ("Forget" . genie-lamp-forget)
-                  ("Close" . quit-window))))
+                (append (when (tabulated-list-get-id)
+                          '(("Visit wish" . genie-lamp-visit)
+                            ("Toggle" . genie-lamp-toggle)
+                            ("Effects" . genie-lamp-effects)
+                            ("Forget" . genie-lamp-forget)))
+                        '(("New wish" . genie) ("Refresh" . revert-buffer)
+                          ("Close" . quit-window)))))
   (setq tabulated-list-format [("" 1 nil) ("Wish" 24 t) ("What was asked" 0 nil)]
         tabulated-list-padding 2)
   (add-hook 'tabulated-list-revert-hook #'genie-lamp--fill nil t)

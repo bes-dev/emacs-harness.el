@@ -33,8 +33,6 @@
 (require 'emacs-harness-chat)
 (require 'emacs-harness-sessions)
 
-(setq emacs-harness-chat-prefix "🧞")
-
 ;;;###autoload
 (defalias 'genie-ask #'emacs-harness-ask)
 ;;;###autoload
@@ -42,7 +40,11 @@
 ;;;###autoload
 (defalias 'genie-sessions #'emacs-harness-sessions)
 (defalias 'genie-chat-command #'emacs-harness-chat-command)
-(defalias 'genie-chat-open #'emacs-harness-chat-open)
+(defun genie-chat-open (directory &rest options)
+  "Open a Genie conversation in DIRECTORY with Harness OPTIONS."
+  (let ((chat (apply #'emacs-harness-chat-open directory options)))
+    (with-current-buffer chat (setq-local emacs-harness-chat-prefix "🧞"))
+    chat))
 (defalias 'genie-chat-note #'emacs-harness-chat-note)
 (defalias 'genie-chat-touched #'emacs-harness-chat-touched)
 (defalias 'genie-chat-say #'emacs-harness-chat-say)

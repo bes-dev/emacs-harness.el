@@ -263,10 +263,18 @@ has it — or nil when the turn is over.")
   "Return the applicable keyboard actions."
   (append
    (and emacs-harness-chat--questions '(("Answer question" . emacs-harness-chat-answer)))
-   (and emacs-harness-chat--busy '(("Stop turn" . emacs-harness-chat-abort)))
+   (if emacs-harness-chat--busy
+       '(("Stop turn" . emacs-harness-chat-abort))
+     (append '(("New conversation" . emacs-harness-chat-new))
+             (when (and emacs-harness-chat--session
+                        (emacs-harness-acp-session-id emacs-harness-chat--session))
+               '(("Rewind" . emacs-harness-chat-rewind)
+                 ("Switch branch" . emacs-harness-chat-branches)))))
    (if (emacs-harness-chat--reading-p)
        '(("Return to draft" . emacs-harness-chat-input)
          ("Quote in reply" . emacs-harness-chat-reply-here)
+         ("Next message" . emacs-harness-chat-next-block)
+         ("Previous message" . emacs-harness-chat-previous-block)
          ("Next link" . emacs-harness-chat-next-link))
      '(("Read latest message" . emacs-harness-chat-jump)
        ("Complete skill" . emacs-harness-chat-skill)))
@@ -342,6 +350,8 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
   (setq-local header-line-format '(:eval (emacs-harness-chat--header))
               mode-line-format '(:eval (emacs-harness-chat--keys))
               emacs-harness-ui-actions #'emacs-harness-chat--actions
+              emacs-harness-ui-target
+              (lambda () (list emacs-harness-chat--session (emacs-harness-chat--reading-p)))
               emacs-harness-reply-function #'emacs-harness-chat--draft-reply)
   (add-hook 'post-command-hook #'emacs-harness-chat--ack nil t)
   ;; A conversation is not a file: a wish for line numbers everywhere is
@@ -461,7 +471,7 @@ The buffer is emptied; a resumed conversation is played back into it."
   (when emacs-harness-chat--preparing (user-error "Preparation in progress"))
   (when emacs-harness-chat--session
     (let ((id (emacs-harness-acp-session-id emacs-harness-chat--session)))
-      (when (and id emacs-harness-chat--input)
+      (when emacs-harness-chat--input
         (let ((draft (buffer-substring-no-properties emacs-harness-chat--input (point-max))))
           (setq emacs-harness-chat--drafts (assoc-delete-all id emacs-harness-chat--drafts))
           (when (or emacs-harness-chat--attached (not (string-empty-p draft)))
@@ -469,7 +479,8 @@ The buffer is emptied; a resumed conversation is played back into it."
     (emacs-harness-acp-close emacs-harness-chat--session))
   (emacs-harness-chat--clear (not resume))
   (when-let* ((draft (assoc resume emacs-harness-chat--drafts)))
-    (setq emacs-harness-chat--attached (nth 2 draft))
+    (setq emacs-harness-chat--drafts (assoc-delete-all resume emacs-harness-chat--drafts)
+          emacs-harness-chat--attached (nth 2 draft))
     (insert (cadr draft))
     (setq buffer-undo-list nil))
   (setq emacs-harness-chat--usage nil emacs-harness-chat--title nil)
@@ -882,17 +893,18 @@ STOP is the agent's stop reason, or `failed' or `exited'."
 For someone who is not looking at that chat.  A few lines are said
 whole; of more, the first line and where the rest is — a window nobody
 asked for is never opened."
-  (let* ((reply (buffer-local-value 'emacs-harness-chat--reply buffer))
+  (let* ((prefix (buffer-local-value 'emacs-harness-chat-prefix buffer))
+         (reply (buffer-local-value 'emacs-harness-chat--reply buffer))
          (lines (and reply (split-string (substring reply 0 (min (length reply)
                                                                  (1+ (* 3 (frame-width)))))
                                          "\n" t))))
     (cond ((get-buffer-window buffer))
-          ((null lines) (message "%s done" emacs-harness-chat-prefix))
+          ((null lines) (message "%s done" prefix))
           ((and (<= (length lines) 3)
                 (<= (length reply) (* 3 (frame-width)))
                 (<= (string-width reply) (* 3 (frame-width))))
-           (message "%s %s" emacs-harness-chat-prefix reply))
-          (t (message "%s %s\n   … the rest is in %s" emacs-harness-chat-prefix
+           (message "%s %s" prefix reply))
+          (t (message "%s %s\n   … the rest is in %s" prefix
                       (truncate-string-to-width (car lines) (- (frame-width) 6)
                                                 nil nil "…")
                       (buffer-name buffer))))))

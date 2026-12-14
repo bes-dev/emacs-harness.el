@@ -591,7 +591,7 @@ the selection, the paragraph, the empty line or the empty page."
                    ("h" . coauthor-history) ("L" . coauthor-log)
                    ("P" . coauthor-proofread) ("A" . coauthor-accept-fixes)
                    ("w" . coauthor-check-materials) ("+" . coauthor-add-materials)
-                   ("?" . coauthor-help) ("x" . coauthor-stop)
+                   ("?" . emacs-harness-ui-choose) ("H" . coauthor-help) ("x" . coauthor-stop)
                    ("1" . coauthor-pick) ("2" . coauthor-pick)
                    ("3" . coauthor-pick) ("4" . coauthor-pick)
                    ("5" . coauthor-pick) ("6" . coauthor-pick)

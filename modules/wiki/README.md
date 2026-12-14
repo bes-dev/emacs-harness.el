@@ -54,6 +54,13 @@ See [[projects/demo/notes/field-test|field notes]].
 
 Use `[[journey]]`, `[[first-trip#First trip]]` or a path without the extension. Several matches prompt for a choice. The link report lists unresolved and ambiguous names, articles with no incoming references and old dates. Age defaults to 90 days. The report checks page names, not heading freshness.
 
+## Discover actions
+
+With the example prefix, press `C-c k ?` to browse Wiki commands. In an
+article use `C-c ?` for page operations. In the overview use `?`. Read-only
+source pages omit editing actions. Jump and capture can start the first
+local index on demand. Continuing to type cancels the pending navigation.
+
 ## Keyboard routes
 
 | Location | Keys | Action |

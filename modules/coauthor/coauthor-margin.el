@@ -63,7 +63,13 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
   "The margin of a document."
   (visual-line-mode 1)
   (add-hook 'post-command-hook #'force-mode-line-update nil t)
-  (setq-local emacs-harness-ui-actions #'coauthor-margin-actions)
+  (setq-local emacs-harness-ui-actions #'coauthor-margin-actions
+              emacs-harness-ui-target
+              (lambda ()
+                (let ((row (get-text-property (point) 'coauthor-note)))
+                  (with-current-buffer coauthor-notes-doc
+                    (list (plist-get (or row coauthor-notes-current) :id)
+                          coauthor-margin-view)))))
   (setq line-prefix " "
         wrap-prefix " "
         header-line-format '(:eval (emacs-harness-ui-format (or (coauthor-margin--status) "")))
@@ -502,7 +508,7 @@ A view of one note ends where its field starts."
       (let ((note (if (eq coauthor-margin-view 'note) coauthor-notes-current row)))
         (append
          (when emacs-harness-job '(("Stop and clear queue" . coauthor-stop)))
-         '(("Activity log" . coauthor-log))
+         '(("Activity log" . coauthor-log) ("Toggle key reference" . coauthor-help))
          (when (eq coauthor-margin-view 'note) '(("Toggle history" . coauthor-history)))
          (when field '(("Discard draft" . coauthor-discard)))
          (if field

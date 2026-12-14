@@ -87,7 +87,7 @@ edits appear in the document for review.
 | `e` / `C-u e` | edit your latest message / select one |
 | `d` / `D` | resolve / delete the selected thread |
 | `L` | open this document’s activity log |
-| `?` | show shortcuts |
+| `?` / `H` | choose an action / toggle the inline key reference |
 | `P` | proofread the selection, or the whole draft |
 | `A` | accept all the fixes of proofreading |
 | `w` | check materials once for this paragraph or selection |

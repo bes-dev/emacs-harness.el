@@ -85,7 +85,7 @@ the agent's to commit and to take back."
   "Run BODY in a fresh chat buffer about a throwaway directory."
   (declare (indent 0))
   `(let* ((directory (make-temp-file "genie-tests-chat" t))
-          (chat (emacs-harness-chat-open directory :name " *genie-tests-chat*")))
+          (chat (genie-chat-open directory :name " *genie-tests-chat*")))
      (unwind-protect
          (with-current-buffer chat ,@body)
        (kill-buffer chat)
@@ -2143,6 +2143,26 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
         (should-error (genie-undo) :type 'user-error))
       (should (string-match-p "changed after genie made it" asked))
       (should (equal (genie-tests--read "init.el") ";; base\n;; mine\n;; the agent's\n")))))
+
+(ert-deftest genie-keyboard-review-and-empty-lamp ()
+  (with-temp-buffer
+    (genie-lamp-mode)
+    (should (eq (key-binding "N") #'genie))
+    (should (eq (key-binding "w") #'genie))
+    (should (eq (key-binding "?") #'emacs-harness-ui-choose))
+    (should-not (assoc "Forget" (emacs-harness-ui-available)))
+    (setq tabulated-list-entries '(("first" ["" "Test" "A wish"])))
+    (tabulated-list-print)
+    (goto-char (point-min))
+    (should (assoc "Toggle" (emacs-harness-ui-available))))
+  (with-temp-buffer
+    (genie-diff-mode)
+    (let ((genie--state 'idle))
+      (should-not (assoc "Apply wish" (emacs-harness-ui-available)))
+      (setq genie--state 'reviewing)
+      (should (assoc "Apply wish" (emacs-harness-ui-available)))
+      (should (eq (key-binding (kbd "C-n")) #'diff-hunk-next))
+      (should (eq (key-binding (kbd "C-c ?")) #'emacs-harness-ui-choose)))))
 
 (provide 'genie-tests)
 (ert-deftest genie-keyboard-review-real-hunks ()

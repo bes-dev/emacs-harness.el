@@ -1,6 +1,6 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
-FILES = emacs-ade-state.el emacs-ade-worktrees.el emacs-ade.el
+FILES = emacs-ade-files.el emacs-ade-state.el emacs-ade-worktrees.el emacs-ade.el
 BATCH = $(EMACS) -Q --batch -L "$(HARNESS_DIR)" -L .
 .PHONY: all compile checkdoc test clean
 all: compile checkdoc test

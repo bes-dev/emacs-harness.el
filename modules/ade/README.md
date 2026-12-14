@@ -22,6 +22,10 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 
 | Key after C-c h | Action |
 |---|---|
+| o | Toggle workspace layout |
+| f / d | Files / Git status |
+| G | Select a numbered group |
+| ? | Workspace actions |
 | b | Focus the sidebar or return |
 | a | Visit the longest waiting view |
 | k | Search live chats and recent excerpts |
@@ -36,6 +40,49 @@ In the sidebar, `n/p` move, `RET` visits, `a` jumps to attention,
 `?` lists actions, and `q` returns. `N` creates a chat in a directory.
 Live documents and reviews can also appear here without granting them
 any additional tools.
+
+## Working across projects
+
+The examples below use the optional `C-c h` prefix. A custom prefix
+such as `C-c a` works identically. Use `?` immediately after the prefix
+for the module menu or inside any list for contextual actions.
+
+Press `C-c h o` from the buffer you are working on. On a wide frame the
+sidebar opens on the left and the file inspector on the right, with focus
+in the main window. On narrower frames ADE prioritizes the current buffer.
+The sidebar moves below when a side column would crowd the document.
+Press the same sequence again to hide the side windows. The layout follows
+Emacs display rules. Set `emacs-ade-keep-sidebar` to nil to leave the sidebar
+when visiting a conversation even in a wide frame.
+
+| In the sidebar | Action |
+|---|---|
+| `TAB` / `P` | Fold the selected project / pin it above the rest |
+| `e` | Set a workspace label, or enter an empty label to reset |
+| `A` / `v` | Archive or restore the live conversation / show the archive shelf |
+| `z` / `C-u 5 z` | Snooze attention for ten or five minutes. Repeat to wake |
+| `t` | Replace marks with the current directory's live, unarchived chats and show their feed |
+| `/` or `s` | Search live views and recent excerpts |
+| `f` / `d` | Browse project files / show local Git status |
+| `W` | Manage worktrees |
+
+The archive hides a live row without killing its process. Outstanding
+attention still appears unless snoozed. Archived chats remain reachable
+through search. Managed chat labels, archive flags, pins and folds are
+saved with the local workspace. Snooze timers end with the buffer.
+Use `C-c h G` and a digit to select one of the first nine saved groups.
+Plain digits still visit individual conversations.
+
+### Files and changes
+
+Use `C-c h f` or `C-c h d` directly from a project buffer. A batch worker
+reads the Git root, tracked files and untracked paths. Outside Git the
+inspector lists the current directory's non-hidden entries.
+`TAB` switches views. The table shows up to 500 paths. `/` searches the
+full in-memory path index. `g` requests a new snapshot. `RET` visits a file
+in the main area. `d` runs a read-only Git diff against HEAD. Open untracked
+files directly. Git sees saved contents only. A new request supersedes a
+pending read and never reopens a closed view.
 
 ## Groups and messages
 

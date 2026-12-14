@@ -159,11 +159,35 @@
     map)
   "Keymap for linked worktrees.")
 
+(define-key emacs-ade-worktrees-mode-map "N" #'emacs-ade-worktrees-add)
+(emacs-harness-ui-list-keys emacs-ade-worktrees-mode-map #'emacs-harness-ui-next-row
+                            #'emacs-harness-ui-previous-row)
+
+(defun emacs-ade-worktrees--actions ()
+  "List operations for the selected worktree."
+  (let ((path (tabulated-list-get-id)))
+    (append
+     (when path
+       '(("Visit directory" . emacs-ade-worktrees-visit)
+         ("New chat here" . emacs-ade-worktrees-chat)))
+     (unless emacs-ade-worktrees--busy
+       (append '(("Add worktree" . emacs-ade-worktrees-add)
+                 ("Refresh" . revert-buffer))
+               (when (and path (equal (aref (tabulated-list-get-entry) 0) "managed"))
+                 '(("Remove clean worktree" . emacs-ade-worktrees-remove)))))
+     '(("Close" . quit-window)))))
+
 (define-derived-mode emacs-ade-worktrees-mode tabulated-list-mode "Worktrees"
   "Manage linked worktrees without changing the branch in the main directory."
   (setq tabulated-list-format [("State" 10 t) ("Branch" 24 t) ("Path" 0 t)]
         revert-buffer-function #'emacs-ade-worktrees-refresh
-        mode-line-format " n/p move   + new   c chat   RET visit   d remove   g refresh   q back")
+        mode-line-format
+        (emacs-harness-ui-bar
+         '(("?" "actions" emacs-harness-ui-choose) ("RET" "visit" emacs-ade-worktrees-visit)
+           ("+" "new" emacs-ade-worktrees-add) ("c" "chat" emacs-ade-worktrees-chat)
+           ("g" "refresh" revert-buffer) ("q" "back" quit-window))))
+  (setq-local emacs-harness-ui-target #'tabulated-list-get-id
+              emacs-harness-ui-actions #'emacs-ade-worktrees--actions)
   (tabulated-list-init-header))
 
 ;;;###autoload

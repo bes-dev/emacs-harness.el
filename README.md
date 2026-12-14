@@ -103,6 +103,33 @@ a buffer's queued work. **M-x emacs-harness-undo** takes back a journaled
 live buffer edit. Other changes, including files written independently by
 the agent, require their own recovery mechanism.
 
+## Keyboard conventions
+
+Press `?` in a read-only list or `C-c ?` in a conversation, group draft,
+Wiki article or Coauthor margin. The palette uses the current completion
+frontend. Standard minibuffer completion shows the candidates immediately.
+Type part of an action name or press `C-g` to leave. Printable keys keep
+their ordinary meaning in text fields.
+
+Module prefixes belong to the user. For example, after loading the modules,
+bind `emacs-ade-map` to `C-c a`, `genie-command-map` to `C-c g` and
+`harness-wiki-map` to `C-c k`. Each prefix accepts `?` for a searchable
+menu. Pause after a prefix for named key hints when which-key is enabled.
+On Emacs 30.1 or later, `(which-key-mode 1)` enables the built-in version.
+
+| In a list | Behavior |
+|---|---|
+| `n p`, `C-n C-p`, arrows | Move by logical item |
+| `RET` | Visit or open |
+| `g` / `q` | Refresh where supported / return |
+| `N` | Create in ADE, worktrees, Lamp, saved sessions and Wiki |
+| `?` / `C-c ?` | Choose an applicable action with its current binding |
+
+Use `python3 scripts/keyboard-tour.py` in an interactive terminal or add
+`--gui` on a graphical installation. It launches a disposable Emacs 30.1+
+with synthetic files and no model. See [the extension contract](docs/ui-cookbook.md#keyboard-api)
+for adding a view or sharing actions with an existing one.
+
 ## UI cookbook and offline lab
 
 [Emacs UI cookbook](docs/ui-cookbook.md) covers

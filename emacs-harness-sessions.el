@@ -15,7 +15,7 @@
 ;; directory, newest first: when each was last spoken in, how much was
 ;; asked, and what about.
 ;;
-;;   RET  return to it      n  start a new one
+;;   RET  return to it      N  start a new one
 ;;   r    give it a name    d  delete it, for good
 ;;
 ;; A conversation is a file elmee keeps; nothing about it lives in Emacs,
@@ -44,21 +44,29 @@
     map)
   "Keymap for `emacs-harness-sessions-mode'.")
 
+(emacs-harness-ui-list-keys emacs-harness-sessions-mode-map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
+
 (define-derived-mode emacs-harness-sessions-mode tabulated-list-mode "emacs-harness-sessions"
   "The conversations kept for one directory, newest first.
 \\<emacs-harness-sessions-mode-map>\\[emacs-harness-sessions-open] returns to the one at \
 point, \\[emacs-harness-sessions-new] starts a new one,
 \\[emacs-harness-sessions-rename] renames one, \\[emacs-harness-sessions-delete] deletes \
 one, \\[revert-buffer] reads the list again."
-  (setq-local mode-line-format " n/p move  RET open  N new  r rename  ? actions  q back"
+  (setq-local mode-line-format
+              (emacs-harness-ui-bar
+               '(("?" "actions" emacs-harness-ui-choose)
+                 ("RET" "open" emacs-harness-sessions-open)
+                 ("N" "new" emacs-harness-sessions-new)
+                 ("r" "rename" emacs-harness-sessions-rename) ("q" "back" quit-window)))
+              emacs-harness-ui-target #'tabulated-list-get-id
               emacs-harness-ui-actions
               (lambda ()
-                '(("Open" . emacs-harness-sessions-open)
-                  ("New session" . emacs-harness-sessions-new)
-                  ("Rename" . emacs-harness-sessions-rename)
-                  ("Delete" . emacs-harness-sessions-delete)
-                  ("Refresh" . revert-buffer)
-                  ("Close" . quit-window))))
+                (append (when (tabulated-list-get-id)
+                          '(("Open" . emacs-harness-sessions-open)
+                            ("Rename" . emacs-harness-sessions-rename)
+                            ("Delete" . emacs-harness-sessions-delete)))
+                        '(("New session" . emacs-harness-sessions-new)
+                          ("Refresh" . revert-buffer) ("Close" . quit-window)))))
   (setq tabulated-list-format [("When" 12 nil) ("Asked" 6 nil :right-align t)
                                ("About" 0 nil)]
         tabulated-list-padding 2)
@@ -78,18 +86,19 @@ one, \\[revert-buffer] reads the list again."
 
 (defun emacs-harness-sessions--fetch ()
   "Ask the agent for this list's conversations and show them."
-  (let ((buffer (current-buffer))
-        (chat emacs-harness-sessions--chat))
+  (let ((chat emacs-harness-sessions--chat))
     (unless (buffer-live-p chat) (user-error "Its chat is gone"))
-    (let ((current (emacs-harness-acp-session-id
-                    (buffer-local-value 'emacs-harness-chat--session chat))))
-      (emacs-harness-acp-list
-       (buffer-local-value 'emacs-harness-chat--agent chat)
-       (buffer-local-value 'emacs-harness-chat--directory chat)
-       (lambda (sessions reason)
-         (when (buffer-live-p buffer)
-           (with-current-buffer buffer
-             (when reason (message "◆ %s" reason))
+    (emacs-harness-ui-read-latest
+     (lambda (done)
+       (emacs-harness-acp-list
+        (buffer-local-value 'emacs-harness-chat--agent chat)
+        (buffer-local-value 'emacs-harness-chat--directory chat) done)
+       nil)
+     (lambda (sessions reason)
+       (when (buffer-live-p chat)
+         (if reason (message "◆ %s" reason)
+           (let ((current (emacs-harness-acp-session-id
+                           (buffer-local-value 'emacs-harness-chat--session chat))))
              (setq tabulated-list-entries
                    (mapcar
                     (lambda (session)
@@ -180,7 +189,7 @@ Its chat is filled with what was said and continues from there."
          (buffer (current-buffer)))
     (when (equal id (emacs-harness-acp-session-id
                      (buffer-local-value 'emacs-harness-chat--session chat)))
-      (user-error "That is the open conversation — start a new one first (n)"))
+      (user-error "That is the open conversation — start a new one first (N)"))
     (when (yes-or-no-p "Delete this conversation for good? ")
       (emacs-harness-acp-delete
        (buffer-local-value 'emacs-harness-chat--agent chat) id

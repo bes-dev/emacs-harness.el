@@ -62,7 +62,6 @@
 (defvar-local harness-wiki--status nil "Current operation.")
 (defvar-local harness-wiki--folds nil "Section overlays.")
 (defvar-local harness-wiki--query nil "Active search token.")
-(defvar-local harness-wiki--cancel nil "Function cancelling a search.")
 
 (defun harness-wiki-root ()
   "Return the current local root."
@@ -266,9 +265,22 @@
     (harness-wiki--pages "Links to" (seq-remove (lambda (to) (string-prefix-p "raw/" to)) links))
     (harness-wiki--pages "Sources" (seq-filter (lambda (to) (string-prefix-p "raw/" to)) links))))
 
+(defvar-local harness-wiki--intent nil "Command, point and tick waiting for the first index.")
+
+(defun harness-wiki--abandon ()
+  "Cancel the pending action on further user input."
+  (setq harness-wiki--intent nil)
+  (remove-hook 'pre-command-hook #'harness-wiki--abandon t))
+
+(defun harness-wiki--untouched-p ()
+  "Return non-nil if the command still has its original location."
+  (and harness-wiki--intent (= (point) (nth 1 harness-wiki--intent))
+       (= (buffer-chars-modified-tick) (nth 2 harness-wiki--intent))))
+
 (defun harness-wiki--render (&optional focus)
   "Render the current route and preserve FOCUS or the selected entry."
-  (let ((current (or focus (harness-wiki--target))) (inhibit-read-only t)
+  (let ((resume (harness-wiki--untouched-p))
+        (current (or focus (harness-wiki--target))) (inhibit-read-only t)
         (graph (harness-wiki-current t)) (view harness-wiki--view))
     (mapc #'delete-overlay harness-wiki--folds)
     (setq harness-wiki--folds nil)
@@ -306,6 +318,8 @@
             (when (equal current target) (setq found (point)))))
         (forward-line 1))
       (goto-char (or found first (point-min))))
+    (when resume
+      (setcdr harness-wiki--intent (list (point) (buffer-chars-modified-tick))))
     (set-buffer-modified-p nil)
     (force-mode-line-update)))
 
@@ -382,8 +396,7 @@
     (unless (file-regular-p file) (user-error "Missing page: %s" id))
     (xref-push-marker-stack)
     (when (window-parameter (selected-window) 'window-side)
-      (when-let* ((main (get-largest-window nil nil nil t)))
-        (select-window main)))
+      (select-window (emacs-harness-ui-main-window)))
     (find-file file)
     (setq-local harness-wiki-root root)
     (harness-wiki-page-mode 1)
@@ -451,10 +464,42 @@
 (defun harness-wiki-related ()
   "Show backlinks, outgoing links, sources and headings beside this page."
   (interactive)
-  (let* ((id (harness-wiki-id)) (view (harness-wiki--view-buffer (harness-wiki-root))))
-    (if (eq view (current-buffer)) (harness-wiki--route (list 'related id))
-      (with-current-buffer view (harness-wiki--route (list 'related id)))
-      (select-window (or (emacs-harness-ui-display view) (user-error "No room for links"))))))
+  (unless (harness-wiki-defer #'harness-wiki-related)
+    (let* ((id (harness-wiki-id)) (view (harness-wiki--view-buffer (harness-wiki-root))))
+      (if (eq view (current-buffer)) (harness-wiki--route (list 'related id))
+        (with-current-buffer view (harness-wiki--route (list 'related id)))
+        (select-window (or (emacs-harness-ui-display view) (user-error "No room for links")))))))
+
+(defun harness-wiki--resume-command (doc win root intent prefix why)
+  "Resume INTENT in DOC and WIN under ROOT with PREFIX unless WHY or stale."
+  (when (buffer-live-p doc)
+    (with-current-buffer doc
+      (when (eq intent harness-wiki--intent)
+        (let ((ready (and (eq win (selected-window)) (eq doc (window-buffer win))
+                          (not (active-minibuffer-window)) (harness-wiki--untouched-p))))
+          (harness-wiki--abandon)
+          (when ready
+            (if why (message "Wiki: %s" why)
+              (when (equal root (harness-wiki-root))
+                (let ((current-prefix-arg prefix))
+                  (call-interactively (car intent)))))))))))
+
+(defun harness-wiki-defer (command)
+  "Queue COMMAND for a cold wiki.  Return nil if already indexed."
+  (unless (harness-wiki-current t)
+    (let* ((root (harness-wiki-root)) (doc (current-buffer))
+           (win (selected-window)) (prefix current-prefix-arg)
+           (intent (list command (point) (buffer-chars-modified-tick)))
+           (ready (lambda (_graph why)
+                    (run-at-time 0 nil #'harness-wiki--resume-command
+                                 doc win root intent prefix why))))
+      (setq harness-wiki--intent intent)
+      (add-hook 'pre-command-hook #'harness-wiki--abandon nil t)
+      (message "Indexing wiki…")
+      (if-let* ((ticket (gethash root harness-wiki--requests)))
+          (push ready (cdr ticket))
+        (harness-wiki-index root ready)))
+    t))
 
 (defun harness-wiki-choose-page (&optional prompt)
   "Pick a page by title, path or alias using PROMPT."
@@ -472,47 +517,46 @@
 (defun harness-wiki-jump ()
   "Jump to a page by name, alias or path."
   (interactive)
-  (harness-wiki-goto (harness-wiki-choose-page)))
+  (unless (harness-wiki-defer #'harness-wiki-jump)
+    (harness-wiki-goto (harness-wiki-choose-page))))
 
 (defun harness-wiki-tag ()
   "Choose a tag and browse its articles."
   (interactive)
-  (let (tags)
-    (maphash (lambda (id page)
-               (dolist (tag (plist-get page :tags))
-                 (push id (alist-get tag tags nil nil #'equal))))
-             (harness-wiki-graph-pages (harness-wiki-current)))
-    (unless tags (user-error "No tags"))
-    (let ((tag (completing-read "Tag: " tags nil t)))
-      (harness-wiki--show (list 'list (concat "#" tag) (cdr (assoc tag tags)))))))
+  (unless (harness-wiki-defer #'harness-wiki-tag)
+    (let (tags)
+      (maphash (lambda (id page)
+                 (dolist (tag (plist-get page :tags))
+                   (push id (alist-get tag tags nil nil #'equal))))
+               (harness-wiki-graph-pages (harness-wiki-current)))
+      (unless tags (user-error "No tags"))
+      (let ((tag (completing-read "Tag: " tags nil t)))
+        (harness-wiki--show (list 'list (concat "#" tag) (cdr (assoc tag tags))))))))
 
 (defun harness-wiki-cancel ()
   "Cancel the active search."
   (interactive)
-  (when harness-wiki--cancel (funcall harness-wiki--cancel))
-  (setq harness-wiki--cancel nil harness-wiki--query nil harness-wiki--status nil)
+  (emacs-harness-ui-cancel-read)
+  (setq harness-wiki--query nil harness-wiki--status nil)
   (force-mode-line-update))
 
 (defun harness-wiki-search (terms)
   "Search titles, descriptions and page contents for TERMS."
   (interactive "sWiki search: ")
   (when (string-blank-p terms) (user-error "Enter a search term"))
-  (let* ((root (harness-wiki-root)) (view (harness-wiki--view-buffer root))
-         (token (list terms)))
+  (let* ((root (harness-wiki-root)) (view (harness-wiki--view-buffer root)))
     (pop-to-buffer-same-window view)
-    (harness-wiki-cancel)
-    (unless (harness-wiki-current t) (harness-wiki-index root))
-    (setq harness-wiki--query token harness-wiki--status "Searching…")
-    (setq harness-wiki--cancel
-          (emacs-harness-job
-           "harness-wiki-index" 'harness-wiki-index-job (list 'search root terms nil)
-           (lambda (hits why)
-             (when (buffer-live-p view)
-               (with-current-buffer view
-                 (when (eq token harness-wiki--query)
-                   (setq harness-wiki--query nil harness-wiki--status why harness-wiki--cancel nil)
-                   (unless why (harness-wiki--route (list 'search terms hits)))
-                   (force-mode-line-update)))))))))
+    (unless (or (harness-wiki-current t) (gethash root harness-wiki--requests))
+      (harness-wiki-index root))
+    (setq harness-wiki--query terms harness-wiki--status "Searching…")
+    (emacs-harness-ui-read-latest
+     (lambda (done)
+       (emacs-harness-job
+        "harness-wiki-index" 'harness-wiki-index-job (list 'search root terms nil) done))
+     (lambda (hits why)
+       (setq harness-wiki--query nil harness-wiki--status why)
+       (unless why (harness-wiki--route (list 'search terms hits)))
+       (force-mode-line-update)))))
 
 (defun harness-wiki-sync ()
   "Invoke the configured external synchronization command."
@@ -522,12 +566,18 @@
 
 (defun harness-wiki--actions ()
   "Return actions for this view."
-  (append '(("Find page" . harness-wiki-jump) ("Search" . harness-wiki-search)
+  (append (when harness-wiki--query '(("Cancel search" . harness-wiki-cancel)))
+          (when harness-wiki--past '(("Back" . harness-wiki-back)))
+          (when harness-wiki--future '(("Forward" . harness-wiki-forward)))
+          (when (harness-wiki--target) '(("Open" . harness-wiki-visit)))
+          '(("Home" . harness-wiki) ("Browse tag" . harness-wiki-tag)
+            ("Refresh" . harness-wiki-refresh) ("Close" . quit-window)
+            ("Find page" . harness-wiki-jump) ("Search" . harness-wiki-search)
             ("Agenda" . harness-wiki-agenda) ("Link health" . harness-wiki-health)
             ("New article" . harness-wiki-article) ("Capture evidence" . harness-wiki-capture)
             ("Chat" . harness-wiki-chat) ("Review changes" . harness-wiki-changes))
           (when (eq (car-safe (harness-wiki--target)) 'page)
-            '(("Visit" . harness-wiki-visit) ("Connections" . harness-wiki-related)
+            '(("Connections" . harness-wiki-related)
               ("Ask about page" . harness-wiki-discuss) ("Diff" . harness-wiki-diff)
               ("History" . harness-wiki-history)))))
 
@@ -548,18 +598,27 @@
   "k" #'harness-wiki-chat "D" #'harness-wiki-discuss
   "?" #'emacs-harness-ui-choose "C-c ?" #'emacs-harness-ui-choose)
 
+(define-key harness-wiki-mode-map "s" #'harness-wiki-search)
+(emacs-harness-ui-list-keys harness-wiki-mode-map #'harness-wiki-next #'harness-wiki-previous)
+
 (define-derived-mode harness-wiki-mode special-mode "Wiki"
   "Browse local wiki views with the keyboard.
 \\{harness-wiki-mode-map}"
   (setq-local revert-buffer-function #'harness-wiki-refresh
               emacs-harness-ui-actions #'harness-wiki--actions
+              emacs-harness-ui-target #'harness-wiki--target
               truncate-lines t
               header-line-format
               '(:eval (emacs-harness-ui-format
                        (format " Wiki  /  %s    %s"
                                (capitalize (symbol-name (car harness-wiki--view)))
                                (or harness-wiki--status "j page   / search   ? actions"))))
-              mode-line-format " n/p move   RET open   TAB fold   l/r history   k chat   g refresh   q back")
+              mode-line-format
+              (emacs-harness-ui-bar
+               '(("?" "actions" emacs-harness-ui-choose)
+                 ("RET" "open" harness-wiki-visit) ("TAB" "fold" harness-wiki-toggle)
+                 ("l" "back" harness-wiki-back) ("/" "search" harness-wiki-search)
+                 ("k" "chat" harness-wiki-chat) ("q" "quit" quit-window))))
   (add-hook 'kill-buffer-hook #'harness-wiki-cancel nil t)
   (hl-line-mode 1))
 
@@ -571,6 +630,18 @@
   "i" #'harness-wiki-ingest "r" #'harness-wiki-review
   "s" #'harness-wiki-sync "v" #'harness-wiki-changes "!" #'harness-wiki-health
   "l" #'harness-wiki-insert-link "o" #'harness-wiki-follow "T" #'harness-wiki-toc)
+
+(emacs-harness-ui-prefix
+ harness-wiki-map "Wiki"
+ '((harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
+   (harness-wiki-search . "Search contents") (harness-wiki-agenda . "Agenda")
+   (harness-wiki-tag . "Browse tag") (harness-wiki-related . "Connections")
+   (harness-wiki-capture . "Capture evidence") (harness-wiki-article . "New article")
+   (harness-wiki-chat . "Open chat") (harness-wiki-discuss . "Discuss page or selection")
+   (harness-wiki-ingest . "Draft evidence in chat") (harness-wiki-review . "Review in Coauthor")
+   (harness-wiki-sync . "Sync") (harness-wiki-changes . "Review changes")
+   (harness-wiki-health . "Link health") (harness-wiki-insert-link . "Insert link")
+   (harness-wiki-follow . "Follow link") (harness-wiki-toc . "Update contents")))
 
 (provide 'harness-wiki)
 ;;; harness-wiki.el ends here

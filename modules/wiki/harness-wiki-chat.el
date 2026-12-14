@@ -84,8 +84,9 @@
   (if (use-region-p)
       (harness-wiki--draft "Discuss this selection. "
                            (buffer-substring-no-properties (region-beginning) (region-end)))
-    (let ((id (or (ignore-errors (harness-wiki-id)) (harness-wiki-choose-page))))
-      (harness-wiki--draft (format "Read [[%s]]. " id)))))
+    (let ((id (ignore-errors (harness-wiki-id))))
+      (when (or id (not (harness-wiki-defer #'harness-wiki-discuss)))
+        (harness-wiki--draft (format "Read [[%s]]. " (or id (harness-wiki-choose-page))))))))
 
 (defun harness-wiki-ingest (beg end)
   "Stage the passage between BEG and END for an evidence draft."
