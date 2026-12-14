@@ -76,6 +76,13 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 (defvar-local emacs-ade--archived nil "Whether this live chat is archived.")
 (defvar-local emacs-ade--alias nil "Optional workspace label for this chat.")
 
+(defun emacs-ade-display-name (buffer)
+  "Prefer the user alias and module label when displaying BUFFER."
+  (if (buffer-live-p buffer)
+      (or (buffer-local-value 'emacs-ade--alias buffer) (emacs-harness-chat-name buffer))
+    "closed"))
+
+
 (defvar emacs-ade--pending-drafts
   (unless (bound-and-true-p emacs-ade-checkpoint--recovered)
     (plist-get (emacs-ade--field :snapshot) :compositions))

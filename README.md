@@ -10,7 +10,7 @@ buffers, keyboard actions, previews and background updates.
 **You decide when to ask the agent.** Loading the core starts no process.
 You can write local notes, browse a Wiki and organize tasks without a model.
 
-[Install](#install) · [First chat](#project-chat) · [Keyboard guide](#keyboard-conventions) · [Build a module](#how-to-build-a-module) · [Architecture](docs/architecture.md) · [Verification](#source-and-verification)
+[Install](#install) · [First chat](#project-chat) · [Wiki](#read-and-edit-a-wiki) · [Keyboard guide](#keyboard-conventions) · [Build a module](#how-to-build-a-module) · [Architecture](docs/architecture.md) · [Verification](#source-and-verification)
 
 ## One checkout, independent packages
 
@@ -24,7 +24,7 @@ requests here, including changes to Genie and Coauthor.
 | [ADE](modules/ade/README.md) | Organize agent chats, compare replies, inspect worktrees and review tasks | `C-c h b` opens the sidebar | 28.1+ |
 | [Genie](modules/genie/README.md) | Change your configuration through Git-backed wishes, inspect effects and undo changes | `C-c g l` opens the Lamp | 28.1+ |
 | [Coauthor](modules/coauthor/README.md) | Annotate prose, discuss a passage and review suggested edits | `M-x coauthor-local-note` creates a local note | 30.1+ |
-| [Wiki](modules/wiki/README.md) | Browse Markdown, follow backlinks, query the agenda and preview page moves | `M-x harness-wiki-open` selects a directory | 30.1+ |
+| [Wiki](modules/wiki/README.md) | Read and fold Markdown, follow backlinks, edit in place and query the agenda | `M-x harness-wiki-open` selects a directory | 30.1+ |
 
 **Try the workspace without credentials.** From a source checkout, run
 `python3 modules/ade/scripts/workspace-demo.py` in a terminal, or add
@@ -179,6 +179,25 @@ During long sessions the most recent 240 message blocks stay visible at
 the tail. Older text stays in memory for search and can be revealed with
 `C-c C-v`. Widen a narrowed draft with `C-x n w` before sending.
 
+### Read and edit a Wiki
+
+With the [Wiki module](modules/wiki/README.md#open-a-directory) loaded,
+run `M-x harness-wiki-open` and choose a local Markdown directory. Home
+shows open articles, the vault index, projects and resources. Press `m`
+for maintenance or `N` to start an article in an empty directory.
+
+| Goal | Keys |
+|---|---|
+| Read an article | Open a page with `RET`. Use `i` for contents, `M-n` and `M-p` for headings, and `TAB` to fold a section. |
+| Follow a link | Move with `n` or `p`, follow with `RET` and return with `l`. |
+| Find where a page is mentioned | Press `b` and choose an excerpt under **Linked from**. Use `SPC` to preview or `RET` to visit the reference. |
+| Rearrange a section | Press `e` to edit, then `C-c <up>` or `C-c <down>` to move the section and its children among siblings. |
+
+Reading and editing share one buffer and undo history. Save with `C-x C-s`
+and resume reading with `C-c C-r`. The [reader](modules/wiki/README.md#reading-a-wiki)
+works offline. Use `D` to draft a question about a page or selection when
+you want agent assistance.
+
 ### Workspaces and graph navigation
 
 Use `C-c h z` with ADE's optional prefix to organize chats and tasks into
@@ -200,7 +219,7 @@ for the shared APIs.
 ## Keyboard conventions
 
 Use `M-n` and `M-p` to navigate command groups in the action panel.
-`SPC` previews a selection in Wiki, Genie Lamp, ADE review and task lists.
+`SPC` previews a selection in Wiki lists, Genie Lamp, ADE review and task lists.
 Return with `q` or `C-g`. In paged tables, `[` and `]` change pages.
 
 Press `?` in a read-only list or `C-c ?` in a conversation, group draft,
@@ -337,8 +356,14 @@ Use `emacs-harness-live-when-free` before prompting or acting on an answer.
 (pop-to-buffer
  (emacs-harness-chat-open
   default-directory :name "*Code questions*"
+  :group "Development" :label "Code questions"
   :tools (emacs-harness-select-tools "context" "describe" "source")))
 ```
+
+Use `:name` for the buffer identity, `:label` for its readable name and
+`:group` for the displayed directory heading. Wiki uses these options to
+keep its private working directory out of the ADE sidebar. Display labels
+can repeat. ADE tracks draft recipients by session.
 
 A named chat owns its own process. Supply `:command` for the agent,
 `:start` to validate before sending, `:finish` to handle the stop reason,

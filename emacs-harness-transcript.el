@@ -38,8 +38,11 @@
 
 (defun emacs-harness-chat--display-name ()
   "Return the module label or the working directory's short name."
-  (or emacs-harness-chat--label
-      (file-name-nondirectory (directory-file-name emacs-harness-chat--directory))))
+  (string-join (delq nil (list emacs-harness-chat-group
+                               (or emacs-harness-chat--label
+                                   (file-name-nondirectory
+                                    (directory-file-name emacs-harness-chat--directory)))))
+               " · "))
 
 (defun emacs-harness-chat--clear (&optional intro)
   "Empty this chat down to its prompt, with the keys said first when INTRO."

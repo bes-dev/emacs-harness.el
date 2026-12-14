@@ -13,7 +13,7 @@
 (require 'seq)
 
 (defconst harness-wiki-index-link-re
-  "\\[\\[\\([^]|#\n]+\\)\\(?:#\\([^]|\n]+\\)\\)?\\(?:|[^]\n]*\\)?\\]\\]"
+  "\\[\\[\\([^]|#\n]+\\)\\(?:#\\([^]|\n]+\\)\\)?\\(?:|\\([^]\n]+\\)\\)?\\]\\]"
   "A vault-root path or unique basename, optional fragment and label.")
 
 (defun harness-wiki-index-safe (root id &optional archive)
@@ -95,6 +95,49 @@ Reject traversal, dotfiles, transcripts and symlink components."
       (forward-line 1))
     fields))
 
+(defun harness-wiki-index--walk (visit)
+  "Call VISIT on each body line outside fenced code, starting at point.
+Pass the line number and heading depth (nil for ordinary text).
+On a heading, visit the first character after the Markdown prefix.
+Return a non-nil value for an unterminated code block."
+  (let ((line (line-number-at-pos)) fence)
+    (while (not (eobp))
+      (cond
+       ((looking-at " *\\(```+\\|~~~+\\)")
+        (let ((run (match-string-no-properties 1)))
+          (cond ((null fence) (setq fence run))
+                ((and (string-prefix-p fence run)
+                      (string-match-p "\\`[ \t]*\\'"
+                                      (buffer-substring-no-properties (match-end 0) (line-end-position))))
+                 (setq fence nil)))))
+       ((not fence)
+        (save-excursion
+          (let ((level (when (looking-at "\\(#+\\) +[^ \n]")
+                         (prog1 (- (match-end 1) (point))
+                           (goto-char (1- (match-end 0)))))))
+            (funcall visit line level)))))
+      (forward-line 1)
+      (cl-incf line))
+    fence))
+
+(defconst harness-wiki-index-inline-re
+  (concat "`[^`\n]*`\\|" harness-wiki-index-link-re)
+  "Inline code or a Wiki link with a captured target.")
+
+(defun harness-wiki-index--excerpt (position)
+  "Return a short readable excerpt around the link at POSITION."
+  (let* ((start (max (line-beginning-position) (- position 56)))
+         (end (min (line-end-position) (+ position 112)))
+         (text (buffer-substring-no-properties start end)))
+    (concat (when (> start (line-beginning-position)) "…")
+            (string-trim
+             (replace-regexp-in-string
+              harness-wiki-index-link-re
+              (lambda (link) (or (match-string 3 link)
+                                 (file-name-nondirectory (match-string 1 link))))
+              text t t))
+            (when (< end (line-end-position)) "…"))))
+
 (defun harness-wiki-index--page (root id headings)
   "Return metadata for ID in ROOT with agenda section HEADINGS."
   (let* ((file (expand-file-name (concat id ".md") root))
@@ -111,32 +154,27 @@ Reject traversal, dotfiles, transcripts and symlink components."
                            (context 'context)
                            ((member (file-name-nondirectory id) '("index" "log")) 'home)
                            (t 'article)))
-               (line (line-number-at-pos)) links sections agenda kind fence)
-          (while (not (eobp))
-            (cond
-             ((looking-at " *\\(```\\|~~~\\)") (setq fence (not fence)))
-             (fence nil)
-             ((looking-at "\\(#+\\) +\\(.+\\)$")
-              (let ((label (match-string 2)) (level (length (match-string 1))))
-                (when (and (= level 1) (string-empty-p (or title ""))) (setq title label))
-                (push (cons label line) sections)
-                (when (and context (<= level 2))
-                  (setq kind (cl-loop for (re . value) in headings
-                                      when (string-match-p re label) return value)))))
-             ((looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[ \\] +\\(.+\\)$")
-              (push (list 'task line (match-string 1)) agenda))
-             ((looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[[xX]\\]") nil)
-             ((and kind (looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\(.+\\)$"))
-              (push (list kind line (match-string 1)) agenda)))
-            (unless fence
-              (let ((text (replace-regexp-in-string "`[^`]*`" ""
-                                                    (buffer-substring (point) (line-end-position))))
-                    (start 0))
-                (while (string-match harness-wiki-index-link-re text start)
-                  (push (cons (string-trim (match-string 1 text)) line) links)
-                  (setq start (match-end 0)))))
-            (cl-incf line)
-            (forward-line 1))
+               links sections agenda kind excerpts)
+          (harness-wiki-index--walk
+           (lambda (line level)
+             (cond
+              (level
+               (let ((label (buffer-substring-no-properties (point) (line-end-position))))
+                 (when (and (= level 1) (string-empty-p (or title ""))) (setq title label))
+                 (push (cons label line) sections)
+                 (when (and context (<= level 2))
+                   (setq kind (cl-loop for (re . value) in headings
+                                       when (string-match-p re label) return value)))))
+              ((looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[ \\] +\\(.+\\)$")
+               (push (list 'task line (match-string 1)) agenda))
+              ((looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[[xX]\\]") nil)
+              ((and kind (looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\(.+\\)$"))
+               (push (list kind line (match-string 1)) agenda)))
+             (while (re-search-forward harness-wiki-index-inline-re (line-end-position) t)
+               (when (match-beginning 1)
+                 (push (cons (string-trim (match-string 1)) line) links)
+                 (unless (eq tier 'map)
+                   (push (harness-wiki-index--excerpt (match-beginning 0)) excerpts))))))
           (list :id id :tier tier :title (if (string-empty-p (or title ""))
                                              (file-name-nondirectory id) title)
                 :description (cdr (assoc "description" fields))
@@ -144,7 +182,7 @@ Reject traversal, dotfiles, transcripts and symlink components."
                 :updated (or (cdr (assoc "updated" fields)) (cdr (assoc "created" fields)))
                 :category (cdr (assoc "category" fields))
                 :sources (cdr (assoc "sources" fields))
-                :links (nreverse links) :sections (nreverse sections)
+                :links (nreverse links) :excerpts (nreverse excerpts) :sections (nreverse sections)
                 :agenda (nreverse agenda)))))))
 
 (defun harness-wiki-index-names (pages)

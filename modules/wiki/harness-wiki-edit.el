@@ -16,12 +16,16 @@
          (id (cond ((null ids) (user-error "Unknown page %s" link))
                    ((cdr ids) (completing-read "Which page? " ids nil t))
                    (t (car ids)))))
-    (harness-wiki-goto id)
+    (if (or (bound-and-true-p harness-wiki-reader-mode)
+            (derived-mode-p 'emacs-harness-chat-mode))
+        (harness-wiki-read id)
+      (harness-wiki-goto id))
     (when (cadr parts)
-      (goto-char (point-min))
-      (unless (re-search-forward (concat "^#+ +" (regexp-quote (cadr parts)) "[ \t]*$") nil t)
-        (user-error "Heading no longer present"))
-      (beginning-of-line))))
+      (let ((heading (cl-find (string-trim (cadr parts)) (harness-wiki--outline)
+                              :key #'cadddr :test #'string-equal-ignore-case)))
+        (unless heading (user-error "Heading no longer present"))
+        (goto-char (car heading)))
+      (harness-wiki-reveal))))
 
 (defun harness-wiki-follow ()
   "Follow the wiki link at point."
@@ -71,20 +75,69 @@
     (unless (looking-at "[ \t]*\\(?:[-*]\\|[0-9]+[.]\\) +\\[\\([ xX]\\)\\]") (user-error "No task here"))
     (replace-match (if (equal (match-string 1) " ") "x" " ") t t nil 1)))
 
+(defun harness-wiki--outline (&optional strict)
+  "List (POSITION LEVEL LINE TITLE) entries, rejecting open fences if STRICT."
+  (save-excursion
+    (harness-wiki-index--front)
+    (let (entries)
+      (when (and (harness-wiki-index--walk
+                  (lambda (line level)
+                    (when level
+                      (push (list (line-beginning-position) level line
+                                  (string-trim-right
+                                   (buffer-substring-no-properties (point) (line-end-position))))
+                            entries))))
+                 strict)
+        (user-error "Close the code fence before moving sections"))
+      (nreverse entries))))
+
 (defun harness-wiki-heading ()
   "Jump to a heading, including unsaved edits."
   (interactive)
-  (let (entries)
-    (save-excursion
-      (goto-char (point-min))
-      (while (re-search-forward "^#+ +\\(.+\\)$" nil t)
-        (push (cons (format "%s  · %d" (match-string-no-properties 1) (line-number-at-pos))
-                    (line-beginning-position)) entries)))
+  (let ((entries (cl-loop for (start _level line title) in (harness-wiki--outline)
+                          collect (cons (format "%s  · %d" title line) start))))
     (unless entries (user-error "No headings"))
-    (setq entries (nreverse entries))
     (let ((where (completing-read "Heading: " entries nil t)))
       (xref-push-marker-stack)
-      (goto-char (cdr (assoc where entries))))))
+      (goto-char (cdr (assoc where entries)))
+      (harness-wiki-reveal))))
+
+(defun harness-wiki--move-section (down)
+  "Exchange the current section with its previous sibling, or next if DOWN."
+  (barf-if-buffer-read-only)
+  (when (or (buffer-narrowed-p) (string-prefix-p "raw/" (harness-wiki-id)))
+    (user-error "Move sections only in a complete editable page"))
+  (let* ((outline (harness-wiki--outline t))
+         (current (cl-find-if (lambda (item) (<= (car item) (point))) outline :from-end t)))
+    (unless current (user-error "Move to a section first"))
+    (let* ((level (cadr current))
+           (peers (seq-filter (lambda (item) (<= (cadr item) level)) outline))
+           (index (cl-position current peers))
+           (tail (and (or down (> index 0)) (nthcdr (if down index (1- index)) peers))))
+      (unless (and (equal (cadar tail) level) (equal (cadadr tail) level))
+        (user-error "No sibling in that direction"))
+      (let* ((first (caar tail))
+             (second (caadr tail))
+             (stop (or (car (nth 2 tail)) (point-max)))
+             (end-a (save-excursion (goto-char second) (skip-chars-backward "\n") (point)))
+             (end-b (save-excursion (goto-char stop) (skip-chars-backward "\n") (point)))
+             (offset (- (point) (car current))))
+        (when (save-excursion (goto-char first) (re-search-forward "^<!-- toc:" stop t))
+          (user-error "Keep generated contents in place"))
+        (atomic-change-group
+          (transpose-regions first end-a second end-b)
+          (goto-char (+ (if down (+ first (- end-b end-a)) first)
+                        (min offset (if down (- end-a first) (- end-b second))))))))))
+
+(defun harness-wiki-section-up ()
+  "Move this section and all its children before the previous sibling."
+  (interactive)
+  (harness-wiki--move-section nil))
+
+(defun harness-wiki-section-down ()
+  "Move this section and all its children after the next sibling."
+  (interactive)
+  (harness-wiki--move-section t))
 
 (defun harness-wiki--saved ()
   "Request a fresh graph for the saved file."
@@ -108,16 +161,27 @@
 
 (defun harness-wiki-page-actions ()
   "Offer page operations while respecting read-only source material."
-  (append '(("Link graph" . harness-wiki-links) ("Heading" . harness-wiki-heading) ("Connections" . harness-wiki-related)
+  (append (if (bound-and-true-p harness-wiki-reader-mode)
+              '(("Show Markdown" . harness-wiki-reader-mode) ("Fold section" . harness-wiki-reader-fold)
+                ("Next link" . harness-wiki-reader-next) ("Previous link" . harness-wiki-reader-previous)
+                ("Next section" . harness-wiki-reader-section)
+                ("Previous section" . harness-wiki-reader-previous-section)
+                ("Back" . xref-go-back) ("Forward" . xref-go-forward))
+            '(("Read page" . harness-wiki-reader-mode)))
+          '(("Link graph" . harness-wiki-links) ("Heading" . harness-wiki-heading) ("Connections" . harness-wiki-related)
             ("Follow link" . harness-wiki-follow) ("Find page" . harness-wiki-jump)
             ("Search" . harness-wiki-search) ("Home" . harness-wiki)
             ("Discuss" . harness-wiki-discuss) ("Chat" . harness-wiki-chat)
             ("History" . harness-wiki-history) ("Diff" . harness-wiki-diff))
           (when emacs-harness-task-create-function '(("Create local task" . harness-wiki-task)))
           (unless (or buffer-read-only (string-prefix-p "raw/" (harness-wiki-id)))
-            '(("Insert link" . harness-wiki-insert-link) ("Toggle task" . harness-wiki-toggle-task)
+            '(("Move section up" . harness-wiki-section-up) ("Move section down" . harness-wiki-section-down)
+              ("Insert link" . harness-wiki-insert-link) ("Toggle task" . harness-wiki-toggle-task)
               ("Local note" . harness-wiki-annotate) ("Review" . harness-wiki-review)))))
 
+(define-key harness-wiki-page-mode-map (kbd "C-c <up>") #'harness-wiki-section-up)
+(define-key harness-wiki-page-mode-map (kbd "C-c <down>") #'harness-wiki-section-down)
+(define-key harness-wiki-page-mode-map (kbd "C-c C-r") #'harness-wiki-reader-mode)
 (define-key harness-wiki-page-mode-map (kbd "C-c ?") #'emacs-harness-ui-choose)
 
 (defvar-local harness-wiki--prior-access nil "Saved material lookup policy.")
@@ -140,6 +204,7 @@
         (unless (or (harness-wiki-current t)
                     (gethash (harness-wiki-root) harness-wiki--requests))
           (harness-wiki--saved)))
+    (when (bound-and-true-p harness-wiki-reader-mode) (harness-wiki-reader-mode -1))
     (when harness-wiki--prior-access
       (if (car harness-wiki--prior-access)
           (setq-local coauthor-agent-allow-materials (cdr harness-wiki--prior-access))
@@ -223,6 +288,7 @@
            (ids (gethash project (harness-wiki-graph-projects (harness-wiki-current))))
            (index (concat project "/index")))
       (harness-wiki-goto index)
+      (when (bound-and-true-p harness-wiki-reader-mode) (harness-wiki-reader-mode -1))
       (save-excursion
         (goto-char (point-min))
         (unless (re-search-forward "^<!-- toc:start -->$" nil t) (user-error "Missing TOC start"))

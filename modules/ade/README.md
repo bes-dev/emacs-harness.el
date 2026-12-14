@@ -94,6 +94,11 @@ when visiting a conversation even in a wide frame.
 | `f` / `d` | Browse project files / show local Git status |
 | `W` | Manage worktrees |
 
+The sidebar uses your alias first, then the module label, then the buffer
+name. For example, a Wiki conversation appears under **Wiki** while its
+agent keeps a dedicated working directory. Renaming a conversation with
+`e` leaves its session and draft recipients intact.
+
 The archive hides a live row without killing its process. Outstanding
 attention still appears unless snoozed. Archived chats remain reachable
 through search. Managed chat labels, archive flags, pins and folds are

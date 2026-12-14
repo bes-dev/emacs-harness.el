@@ -18,6 +18,51 @@ Open an existing local directory with `M-x harness-wiki-open` or press `C-c k w`
 
 For an empty directory wait for the first index, press `N`, enter `demo`, `guides` and `First trip`, add a task such as `- [ ] Check the timetable`, then save with `C-x C-s`. Press `C-c k a`, visit the task with Return and toggle it with `C-c C-t`. Save, then open the overview again. The project exists without a hand-written index.
 
+## Reading a Wiki
+
+Home lists open articles in buffer recency order, the authored vault index,
+projects and resources. A project starts with its contents and current state
+when available. Descriptions help you pick an article. Use `m` for maintenance,
+source maps and the activity log. Agenda, changes and link diagnostics open
+the file directly for work.
+
+Return on an article opens a read-only view of the same file buffer.
+Follow links by title or alias. The reader hides front matter and adds
+foldable ATX headings. Install `markdown-mode` for inline Markdown formatting.
+Direct file visits keep the editor and unsaved buffers stay editable.
+Use `e` to see the source and `C-c C-r` to resume reading. Toggling applies
+to every window showing that buffer. Read-only sources stay protected.
+On pages of 250,000 characters or more the reader skips heading and link
+decoration. Use `i` and `M-.` there. Wiki keeps no separate reading history on disk.
+
+| Reader keys | Action |
+|---|---|
+| `M-n M-p` and `TAB` | Visit visible headings and fold or expand a subtree |
+| `i` and `b` | Pick a heading or open contents and backlinks |
+| `n p RET` | Visit visible Wiki links and follow one |
+| `l r` | Travel back and forward through xref history |
+| `/ j h` | Search, jump to a page, return home |
+| `k D C` | Open chat, draft a discussion, switch to the editor for a local note |
+| `?` | Show available actions |
+
+## Rearrange an article
+
+Press `e` to edit. Place point in a section and press `C-c <up>` or
+`C-c <down>` to swap it with a sibling, including all its subsections.
+The command uses the latest buffer text. It cannot cross a parent heading,
+move across a generated contents marker or operate on a narrowed page.
+One undo restores the move. Save with `C-x C-s` when ready.
+
+## Read mentions in context
+
+Press `b` in the reader or `C-c C-b` in the editor. Under **Linked from**,
+each referring line has a short excerpt. The count is the number of referring
+pages. Multiple links to the same page on one line share a row.
+Use `n` and `p` to choose a mention, `SPC` to preview it or Return to visit
+the link. Press `l` in the reader to return to the row. Source declarations
+open in Markdown so their metadata is visible. Refresh with `g` to include
+unsaved edits. The index worker builds the excerpts locally.
+
 ## Link graph
 
 Press `G` on a page row or `C-c k G` in an article. The graph follows

@@ -30,7 +30,7 @@
              for kind = (emacs-harness-review-item-kind item)
              when (or (not emacs-ade-review--kind) (eq kind emacs-ade-review--kind))
              collect (list key
-                           (vector (capitalize (symbol-name kind)) (buffer-name (car key))
+                           (vector (capitalize (symbol-name kind)) (emacs-ade-display-name (car key))
                                    (replace-regexp-in-string
                                     "[\n\r\t]+" " " (emacs-harness-review-item-title item)))))))
 
@@ -41,7 +41,7 @@
          (text (if (functionp detail) (with-current-buffer (car key) (funcall detail)) detail)))
     (emacs-harness-ui-preview "Review"
       (format "%s · %s\n\n%s\n\n%s" (emacs-harness-review-item-kind entry)
-                     (buffer-name (car key)) (emacs-harness-review-item-title entry)
+                     (emacs-ade-display-name (car key)) (emacs-harness-review-item-title entry)
                      (or text "Open the source for details.")))))
 
 (defun emacs-ade-review-filter (&optional _)

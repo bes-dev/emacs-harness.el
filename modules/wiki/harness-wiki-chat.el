@@ -63,7 +63,8 @@
          (hash (secure-hash 'sha256 root))
          (dir (expand-file-name (concat "wiki-chats/" hash) user-emacs-directory))
          (name (format "*Wiki chat · %s*" (substring hash 0 10)))
-         (label (concat "Wiki · " (file-name-nondirectory (directory-file-name root))))
+         (vault (file-name-nondirectory (directory-file-name root)))
+         (label (if (string-prefix-p "." vault) "Knowledge base" vault))
          (live (get-buffer name)))
     (make-directory dir t)
     ;; Retain the tools already bound to this vault on a live reload.
@@ -73,8 +74,8 @@
                                      (equal root harness-wiki-root)
                                      (eq emacs-harness-markdown-page-function
                                          #'harness-wiki-visit-link))))
-                    (emacs-harness-chat-open dir :name name :label label)
-                  (emacs-harness-chat-open dir :name name :label label :command harness-wiki-command
+                    (emacs-harness-chat-open dir :name name :label label :group "Wiki")
+                  (emacs-harness-chat-open dir :name name :label label :group "Wiki" :command harness-wiki-command
                                            :tools (harness-wiki--tools root)))))
       (with-current-buffer chat
         (setq-local harness-wiki-root root

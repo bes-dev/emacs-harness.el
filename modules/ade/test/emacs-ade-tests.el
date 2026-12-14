@@ -747,3 +747,38 @@
 
 (provide 'emacs-ade-tests)
 ;;; emacs-ade-tests.el ends here
+
+(ert-deftest ade-module-labels-keep-directory-identity ()
+  (ade-keys-with-chats
+    (setq-local default-directory "/tmp/private-identifier/"
+                emacs-harness-chat-group "Library"
+                emacs-harness-chat--label "Notebook")
+    (execute-kbd-macro (kbd "C-c C-l"))
+    (should (string-search "Library" (buffer-string)))
+    (should (string-search "Notebook" (buffer-string)))
+    (should-not (string-search "private-identifier" (buffer-string)))
+    (with-current-buffer a (setq emacs-ade--alias "Personal"))
+    (should (string-search "Personal" (emacs-ade--label a)))))
+
+(ert-deftest ade-same-label-different-drafts ()
+  (ade-keys-with-chats
+    (let ((emacs-ade--marks (list a)) first second)
+      (unwind-protect
+          (cl-letf (((symbol-function 'emacs-ade--recipient) (lambda (buf) (list buf "test"))))
+            (dolist (buf (list a b))
+              (with-current-buffer buf (setq emacs-harness-chat--label "Notebook")))
+            (emacs-ade-compose)
+            (setq first (current-buffer))
+            (insert "Private to A")
+            (setq emacs-ade--marks (list b))
+            (emacs-ade-compose)
+            (setq second (current-buffer))
+            (should-not (eq first second))
+            (should (zerop (buffer-size)))
+            (should (eq b (caar emacs-ade--recipients)))
+            (setq emacs-ade--marks (list a))
+            (emacs-ade-compose)
+            (should (eq first (current-buffer)))
+            (should (equal "Private to A" (buffer-string))))
+        (dolist (buf (list first second))
+          (when (buffer-live-p buf) (kill-buffer buf)))))))

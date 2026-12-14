@@ -323,6 +323,11 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
   (add-hook 'change-major-mode-hook #'emacs-harness-chat--shutdown nil t)
   (add-hook 'kill-buffer-hook #'emacs-harness-chat--shutdown nil t))
 
+(defun emacs-harness-chat-name (&optional buffer)
+  "Return the human label of BUFFER, falling back to its buffer name."
+  (with-current-buffer (or buffer (current-buffer))
+    (or emacs-harness-chat--label (buffer-name))))
+
 (defun emacs-harness-chat-open (directory &rest options)
   "Return the chat buffer for DIRECTORY, creating it when needed.
 OPTIONS is a plist: `:name' is the buffer's name, `:command' the agent's
@@ -330,7 +335,8 @@ argv (default `emacs-harness-chat-command'), `:start' a function called before
 every turn with what was asked (or the symbol `note'), free to refuse it
 by signalling, and `:finish' one called with why it stopped whenever a
 turn ends.  Pass `:tools nil' for a chat without editor tools.
-Use `:label' for the display name, `:origin' for the editor location and
+Use `:label' for the display name, `:group' for a display group,
+`:origin' for the editor location and
 `:confirm-risky' for a local confirmation policy for Lisp tools."
   (let* ((origin (or (plist-get options :origin)
                      (unless (or (minibufferp) (derived-mode-p 'emacs-harness-chat-mode))
@@ -352,6 +358,7 @@ Use `:label' for the display name, `:origin' for the editor location and
         (setq emacs-harness-chat--standard
               (not (cl-some (lambda (k) (plist-member options k))
                             '(:tools :command :start :finish :confirm-risky)))
+              emacs-harness-chat-group (plist-get options :group)
               emacs-harness-chat--label (plist-get options :label)
               emacs-harness-chat--directory directory
               default-directory directory
@@ -365,6 +372,8 @@ Use `:label' for the display name, `:origin' for the editor location and
                                          (or (plist-get options :command)
                                              (emacs-harness-chat-command))))
         (emacs-harness-chat--converse (plist-get options :resume)))
+      (when (plist-member options :group)
+        (setq emacs-harness-chat-group (plist-get options :group)))
       (when (plist-member options :label)
         (setq emacs-harness-chat--label (plist-get options :label)))
       (when origin (setq emacs-harness-chat--origin origin)))

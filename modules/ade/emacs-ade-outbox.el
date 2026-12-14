@@ -48,7 +48,7 @@
   (interactive)
   (unless emacs-ade--addressed (user-error "This is a fixed group draft"))
   (let* ((choices (cl-loop for (buf _) in emacs-ade--recipients for i from 1
-                           collect (cons (format "@%d  %s" i (or (buffer-name buf) "closed")) i)))
+                           collect (cons (format "@%d  %s" i (emacs-ade-display-name buf)) i)))
          (choice (completing-read "Add recipient: " choices nil t)))
     (let ((address (format "@%d " (or (cdr (assoc choice choices))
                                       (user-error "Pick a recipient"))))
@@ -81,7 +81,7 @@
                                    ((bound-and-true-p emacs-ade-checkpoint--copy) "Copy only")
                                    (t "Draft"))
                              (buffer-name)
-                             (mapconcat (lambda (pair) (or (buffer-name (car pair)) "Closed"))
+                             (mapconcat (lambda (pair) (emacs-ade-display-name (car pair)))
                                         (or (mapcar #'car emacs-ade--deliveries)
                                             emacs-ade--recipients) ", ")))))))
 
@@ -111,7 +111,7 @@
               collect
               (list target (vector
                             (symbol-name (emacs-harness-delivery-state receipt))
-                            (or (buffer-name (car target)) "Closed chat")
+                            (emacs-ade-display-name (car target))
                             (replace-regexp-in-string
                              "[\r\n]+" " "
                              (or (emacs-harness-delivery-reason receipt) ""))))))
@@ -174,7 +174,7 @@
       (when (yes-or-no-p
              (format "%sSend to %s? "
                      (if uncertain "Delivery unknown. This may repeat work. " "")
-                     (mapconcat (lambda (target) (buffer-name (car target))) targets ", ")))
+                     (mapconcat (lambda (target) (emacs-ade-display-name (car target))) targets ", ")))
         (unless (= tick (buffer-chars-modified-tick)) (user-error "Draft changed.  Review again"))
         (mapc #'check targets)
         (unless emacs-ade--deliveries
@@ -223,7 +223,7 @@
            when (memq state '(failed cancelled unknown))
            collect (emacs-harness-review-item
                     :id (list emacs-ade--sent-tick target state) :kind 'delivery
-                    :title (format "%s · %s" (or (buffer-name (car target)) "Closed") state)
+                    :title (format "%s · %s" (emacs-ade-display-name (car target)) state)
                     :detail (emacs-harness-delivery-reason receipt)
                     :visit (lambda () (message "C-c C-s to inspect delivery outcomes")))))
 
@@ -249,9 +249,16 @@
   (interactive)
   (unless emacs-ade--marks (user-error "Mark recipients with m"))
   (let* ((targets (mapcar #'emacs-ade--recipient emacs-ade--marks))
-         (names (mapconcat (lambda (target) (buffer-name (car target))) targets ", "))
+         (names (mapconcat (lambda (target) (emacs-ade-display-name (car target))) targets ", "))
          (name (format "*ADE draft: %s*" names))
-         (buf (get-buffer-create name)))
+         (buf (or (seq-find
+                   (lambda (candidate)
+                     (with-current-buffer candidate
+                       (and (derived-mode-p 'emacs-ade-compose-mode)
+                            (string-prefix-p "*ADE draft: " (buffer-name))
+                            (equal emacs-ade--recipients targets))))
+                   (buffer-list))
+                  (generate-new-buffer name))))
     (with-current-buffer buf
       (unless (derived-mode-p 'emacs-ade-compose-mode) (emacs-ade-compose-mode))
       (when (and emacs-ade--recipients (not (equal emacs-ade--recipients targets)))

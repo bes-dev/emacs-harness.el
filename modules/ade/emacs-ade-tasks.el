@@ -183,7 +183,7 @@
     (let ((target (emacs-ade--recipient chat)))
       (unless (and (cadr target) (equal (cadr target) (plist-get task :session)))
         (user-error "Session changed.  Assign the task again"))
-      (when (yes-or-no-p (format "Send only “%s” to %s? " title (buffer-name chat)))
+      (when (yes-or-no-p (format "Send only “%s” to %s? " title (emacs-ade-display-name chat)))
         (unless (and (eq chat (emacs-ade--live (plist-get task :owner)))
                      (equal target (emacs-ade--recipient chat))
                      (eq task (emacs-ade-tasks--item id)))

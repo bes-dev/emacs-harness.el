@@ -20,16 +20,10 @@
 (defvar-local emacs-ade-room--filter nil "Optional solo member.")
 (defvar-local emacs-ade-room--draft nil "The room's private editor.")
 
-(defun emacs-ade-room--name (member)
-  "Return the display label of MEMBER."
-  (if (buffer-live-p member)
-      (or (buffer-local-value 'emacs-ade--alias member) (buffer-name member))
-    "closed"))
-
 (defun emacs-ade-room--member (member)
   "Return the stable address of MEMBER in this room."
   (format "@%d %s" (1+ (cl-position member emacs-ade--marks))
-          (emacs-ade-room--name member)))
+          (emacs-ade-display-name member)))
 
 (defun emacs-ade-room--event ()
   "Return the event at point."
@@ -80,7 +74,7 @@ With FORCE, rebuild labels and excerpts."
           (emacs-harness-ui-format
            (concat " Room   " (mapconcat #'emacs-ade-room--member emacs-ade--marks "    ")
                    (when emacs-ade-room--filter
-                     (concat "   ·   only " (emacs-ade-room--name emacs-ade-room--filter))))))))
+                     (concat "   ·   only " (emacs-ade-display-name emacs-ade-room--filter))))))))
 
 (defun emacs-ade-room-notify ()
   "Schedule at most one update per visible room."

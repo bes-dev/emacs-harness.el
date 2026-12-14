@@ -32,7 +32,7 @@
     (emacs-harness-archive-record
      (emacs-ade-history-directory)
      (list :source emacs-ade--id :session (emacs-harness-chat-id)
-           :name (or emacs-ade--alias (buffer-name)) :at (format-time-string "%F %R")
+           :name (emacs-ade-display-name (current-buffer)) :at (format-time-string "%F %R")
            :author author :state state :text (substring-no-properties text)))))
 
 (defvar-local emacs-ade-history--sources nil "Selected stable chat IDs.")
