@@ -141,15 +141,34 @@ Other messages go through unchanged.  Requires a local Python 3."
   "Return the last LINES (default 10) AGENT wrote to stderr, or nil.
 Stderr is kept apart from the protocol stream, so a process that dies
 at startup has a readable reason."
-  (when-let* ((buf (and agent (emacs-harness-acp-agent-stderr agent))))
-    (when (buffer-live-p buf)
-      (with-current-buffer buf
-        (save-excursion
-          (goto-char (point-max))
-          (forward-line (- (or lines 10)))
-          (let ((tail (string-trim
-                       (buffer-substring-no-properties (point) (point-max)))))
-            (unless (string-empty-p tail) tail)))))))
+  (when-let* ((log (and agent (emacs-harness-acp-agent-stderr agent)))
+              (text (cdr-safe log)))
+    (with-temp-buffer
+      (insert text)
+      (forward-line (- (or lines 10)))
+      (let ((tail (string-trim (buffer-substring-no-properties (point) (point-max)))))
+        (unless (string-empty-p tail) tail)))))
+
+(defun emacs-harness-acp-exit-reason (agent)
+  "Describe how AGENT exited without copying diagnostics into activity logs."
+  (let ((proc (emacs-harness-acp-agent-proc agent)))
+    (pcase (and (processp proc) (process-status proc))
+      ('signal (format "Agent terminated by signal %d" (process-exit-status proc)))
+      ('exit (format "Agent exited with code %d" (process-exit-status proc)))
+      (_ "Agent exited"))))
+
+(defun emacs-harness-acp--diagnostics (log)
+  "Drain stderr into bounded LOG independently of the editor's buffers."
+  ;; A nil :buffer makes a new named buffer on Emacs 30.  Detach explicitly.
+  (let ((pipe (make-pipe-process
+               :name "emacs-harness-acp-stderr" :buffer (current-buffer)
+               :noquery t :coding 'utf-8-unix :sentinel #'ignore
+               :filter (lambda (_proc chunk)
+                         (let ((text (concat (cdr log) chunk)))
+                           (setcdr log (if (> (length text) 16384)
+                                           (substring text -16384) text)))))))
+    (set-process-buffer pipe nil)
+    pipe))
 
 (defvar emacs-harness-acp--ready nil "FIFO of agents with work in this event loop.")
 (defvar emacs-harness-acp--timer nil "Single scheduler shared by all agents.")
@@ -162,11 +181,9 @@ at startup has a readable reason."
         (emacs-harness-acp-agent-incoming agent) nil
         (emacs-harness-acp-agent-offset agent) 0
         (emacs-harness-acp-agent-eof agent) nil)
-  (let ((errbuf (or (and (buffer-live-p (emacs-harness-acp-agent-stderr agent))
-                         (emacs-harness-acp-agent-stderr agent))
-                    (setf (emacs-harness-acp-agent-stderr agent)
-                          (generate-new-buffer " *emacs-harness-acp stderr*")))))
-    (with-current-buffer errbuf (erase-buffer))
+  ;; Each process owns its tail.  A late write cannot reach a new session.
+  (let ((log (cons 'stderr "")))
+    (setf (emacs-harness-acp-agent-stderr agent) log)
     (setf (emacs-harness-acp-agent-acc agent) nil
           (emacs-harness-acp-agent-next-id agent) 0
           (emacs-harness-acp-agent-pending agent) nil
@@ -176,9 +193,7 @@ at startup has a readable reason."
            :name "emacs-harness-acp" :buffer nil :noquery t :connection-type 'pipe
            :coding 'utf-8-unix
            :command (emacs-harness-acp--command agent)
-           :stderr (make-pipe-process :name "emacs-harness-acp-stderr"
-                                      :buffer errbuf :noquery t
-                                      :sentinel #'ignore)
+           :stderr (emacs-harness-acp--diagnostics log)
            :filter (lambda (proc string)
                      (when (eq proc (emacs-harness-acp-agent-proc agent))
                        (emacs-harness-acp--enqueue agent string)))

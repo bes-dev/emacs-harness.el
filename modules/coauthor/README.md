@@ -97,6 +97,7 @@ edits appear in the document for review.
 | In a note | |
 |---|---|
 | `r` or `TAB` | to the field |
+| `R` | confirm sending the last unanswered message again, without duplicating it locally |
 | `h` | toggle earlier exchanges |
 | `e` / `D` | edit your message locally / delete this thread |
 | `L` or `C-c C-a` | open the log outside or inside the field |
@@ -127,7 +128,11 @@ the stop key while work runs. Open a discussion to see the reply as it arrives.
 Press `L` from the list or note, or `C-c C-a` from the field, for a separate
 read-only activity buffer showing the model, pending work and recent tool
 events. Press `q` to leave the log. The timer stops when work ends.
-Stopping drops queued requests. A transport failure also clears the queue
+After a process exit, the log includes the exit code or signal when available.
+Open the note, leave the input field with `C-c C-j` if needed and press `R`.
+Check the message before confirming. This uses the current passage and may
+repeat work the previous agent completed before disconnecting. No request
+is retried automatically. Stopping drops queued requests. A transport failure also clears the queue
 and reports how many requests were dropped. To leave a conversation or
 recover from a missing session, use `M-x coauthor-new-session`.
 

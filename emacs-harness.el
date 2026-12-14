@@ -177,7 +177,11 @@ CHANGED refreshes the module view when a request starts or ends."
                                      (emacs-harness--finish
                                       (equal reason "end_turn") reason)))
                    :on-fail (guard (lambda (why _code) (emacs-harness--finish nil why)))
-                   :on-exit (guard (lambda () (emacs-harness--finish nil "Agent exited")))
+                   :on-exit (guard
+                             (lambda ()
+                               (emacs-harness--finish
+                                nil (emacs-harness-acp-exit-reason
+                                     (emacs-harness-acp-session-agent session)))))
                    (when-let* ((options (emacs-harness-module-options emacs-harness-owner)))
                      (funcall options)))))))
 

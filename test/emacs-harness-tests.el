@@ -51,6 +51,34 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
                                               :update update))))
 
 
+(ert-deftest emacs-harness-acp-diagnostics-survive-buffer-cleanup ()
+  (let* ((agent (emacs-harness-acp-agent
+                 '("sh" "-c" "read hello; read go; printf 'first\\nlast\\n' >&2; exit 23")))
+         (emacs-harness-acp-worker nil))
+    (emacs-harness-acp--start agent)
+    (let ((proc (emacs-harness-acp-agent-proc agent)))
+      (unwind-protect
+          (progn
+            (should-not (bufferp (emacs-harness-acp-agent-stderr agent)))
+            (process-send-string proc "continue\n")
+            (with-timeout (4 (ert-fail "No diagnostic"))
+              (while (or (process-live-p proc) (not (emacs-harness-acp-stderr agent)))
+                (accept-process-output nil .01)))
+            (should (equal "last" (emacs-harness-acp-stderr agent 1)))
+            (should (equal "Agent exited with code 23" (emacs-harness-acp-exit-reason agent))))
+        (emacs-harness-acp-shutdown agent)))))
+
+(ert-deftest emacs-harness-acp-bounded-stderr-is-not-a-process-buffer ()
+  (let* ((log (cons 'stderr "")) (pipe (emacs-harness-acp--diagnostics log)))
+    (unwind-protect
+        (progn
+          (should-not (process-buffer pipe))
+          (funcall (process-filter pipe) pipe (make-string 30000 ?a))
+          (funcall (process-filter pipe) pipe "end")
+          (should (= (length (cdr log)) 16384))
+          (should (string-suffix-p "end" (cdr log))))
+      (delete-process pipe))))
+
 (ert-deftest emacs-harness-acp-line-framing ()
   "JSON lines split across arbitrary chunks are reassembled, UTF-8 and all."
   (emacs-harness-tests--with-agent agent sent

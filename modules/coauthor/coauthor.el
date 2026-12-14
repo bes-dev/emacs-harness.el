@@ -239,6 +239,27 @@ BEG is nil when the page is empty."
   (interactive)
   (coauthor--write (coauthor-margin-field) t))
 
+(defun coauthor-retry ()
+  "Ask again about the last unanswered message in the open note.
+Confirm before sharing the saved text and current passage.  Keep the
+local thread and any unsent input intact."
+  (interactive)
+  (coauthor--in-doc
+   (unless (eq coauthor-margin-view 'note) (user-error "Open a note first"))
+   (when (or emacs-harness-job emacs-harness-queue) (user-error "Wait for the current request"))
+   (let* ((note (coauthor--note))
+          (last (car (last (plist-get note :messages))))
+          (text (cdr last)))
+     (unless (and (equal (car last) "You") (stringp text))
+       (user-error "No unanswered message"))
+     (when (yes-or-no-p (format "Send “%s” and the current passage to the agent? "
+                                (coauthor-margin--one-line text 60)))
+       (unless (and (eq note (coauthor--note))
+                    (eq last (car (last (plist-get note :messages))))
+                    (equal text (cdr last)) (not emacs-harness-job))
+         (user-error "The note changed.  Check it and try again"))
+       (coauthor-agent-discuss note text)))))
+
 (defun coauthor-discard ()
   "Discard this unsent draft and return to the list."
   (interactive)
@@ -585,7 +606,7 @@ the selection, the paragraph, the empty line or the empty page."
                    ("s" . coauthor-find) ("o" . coauthor-visit) ("b" . coauthor-resume)
                    ("RET" . coauthor-open) ("q" . coauthor-back)
                    ("a" . coauthor-accept) ("k" . coauthor-reject)
-                   ("r" . coauthor-reply) ("TAB" . coauthor-reply)
+                   ("r" . coauthor-reply) ("R" . coauthor-retry) ("TAB" . coauthor-reply)
                    ("d" . coauthor-done) ("c" . coauthor-local-note)
                    ("e" . coauthor-edit-note) ("D" . coauthor-delete-note)
                    ("h" . coauthor-history) ("L" . coauthor-log)

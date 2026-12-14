@@ -861,7 +861,8 @@ SEVERITY is the agent's word for how much it matters."
 (defun emacs-harness-chat--on-exit ()
   "Report that the agent process died, with whatever it said last."
   (when emacs-harness-chat--busy
-    (emacs-harness-chat-note "[the agent process exited]\n" 'error)
+    (setq emacs-harness-chat--failure (emacs-harness-acp-exit-reason emacs-harness-chat--agent))
+    (emacs-harness-chat-note (format "[%s]\n" emacs-harness-chat--failure) 'error)
     (when-let* ((said (emacs-harness-acp-stderr emacs-harness-chat--agent)))
       (emacs-harness-chat-note (concat said "\n") 'error))
     (emacs-harness-chat--finish-turn 'exited)))
