@@ -301,10 +301,18 @@ second kind, and they are the ones left waiting if nobody tells them."
 
 ;;;; The wire
 
+(define-error 'emacs-harness-acp-encoding-error "Could not encode an ACP message")
+
+(defun emacs-harness-acp-text (value)
+  "Return VALUE as editor text, decoding UTF-8 byte strings exactly once."
+  (if (multibyte-string-p value) value (decode-coding-string value 'utf-8-unix)))
+
 (defun emacs-harness-acp--send (agent message)
   "Send plist MESSAGE to AGENT as one JSON line."
-  (process-send-string (emacs-harness-acp-agent-proc agent)
-                       (concat (json-serialize message) "\n")))
+  ;; A JSON type error can carry the entire payload in its error data.
+  (let ((json (condition-case nil (json-serialize message)
+                (error (signal 'emacs-harness-acp-encoding-error nil)))))
+    (process-send-string (emacs-harness-acp-agent-proc agent) (concat json "\n"))))
 
 (defun emacs-harness-acp--request (agent method params handler)
   "Send METHOD with PARAMS to AGENT; HANDLER gets (RESULT ERROR)."
@@ -378,7 +386,7 @@ second kind, and they are the ones left waiting if nobody tells them."
   "Dispatch MESSAGE from AGENT without losing later lines on error."
   (condition-case err
       (emacs-harness-acp--dispatch agent message)
-    (error (message "emacs-harness-acp: %S" err))))
+    (error (message "Harness: agent event failed (%s)" (car err)))))
 
 (defun emacs-harness-acp--pending-input-p (agent)
   "Whether AGENT still has input to process."
@@ -502,11 +510,17 @@ when the tool answers, which may be later: nothing is waited for here."
                               (eq process (emacs-harness-acp-agent-proc agent))
                               (emacs-harness-acp-live-p agent))
                      (setq answered t)
-                     (emacs-harness-acp--send
-                      agent (list :jsonrpc "2.0" :id id :result result)))))
+                     (condition-case nil
+                         (emacs-harness-acp--send
+                          agent (list :jsonrpc "2.0" :id id :result result))
+                       (emacs-harness-acp-encoding-error
+                        ;; No bytes were sent. Settle this request without echoing private data.
+                        (emacs-harness-acp--send
+                         agent (list :jsonrpc "2.0" :id id
+                                     :result '(:error (:code -32603 :message "Cannot encode tool result")))))))))
          (said (lambda (text &optional failed)
                  (funcall answer
-                          `(:result (:content [(:type "text" :text ,text)]
+                          `(:result (:content [(:type "text" :text ,(emacs-harness-acp-text text))]
                                               :isError ,(if failed t :false)))))))
     (pcase (plist-get params :method)
       ("tools/list"

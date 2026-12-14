@@ -18,6 +18,18 @@
   "ACP command for wiki conversations."
   :group 'harness-wiki :type '(repeat string))
 
+(defun harness-wiki--search-json (hits)
+  "Encode up to twelve HITS within the tool budget, preserving whole rows."
+  (let ((remaining 5998) rows)
+    (dolist (hit (seq-take hits 12))
+      (let* ((snippet (or (plist-get hit :snippet) ""))
+             (row (plist-put (copy-sequence hit) :snippet (seq-take snippet 240)))
+             (json (emacs-harness-acp-text (json-serialize row))))
+        (when (<= (length json) remaining)
+          (push json rows)
+          (cl-decf remaining (1+ (length json))))))
+    (concat "[" (string-join (nreverse rows) ",") "]")))
+
 (defun harness-wiki--tools (root)
   "Return scoped tools for ROOT."
   (list
@@ -30,7 +42,8 @@
         (emacs-harness-job
          "harness-wiki-index" 'harness-wiki-index-job (list 'search root terms nil)
          (lambda (hits why)
-           (funcall done (unless why (json-serialize (vconcat (seq-take hits 12)))) why)))))
+           (let ((text (unless why (ignore-errors (harness-wiki--search-json hits)))))
+             (funcall done text (unless text (or why "Cannot encode Wiki search results"))))))))
     :async t)
    (emacs-harness-tool
     "wiki_read" "Read a page by exact root-relative ID without .md. Raw sources expose maps only."
@@ -49,10 +62,20 @@
   (let* ((root (harness-wiki-root))
          (hash (secure-hash 'sha256 root))
          (dir (expand-file-name (concat "wiki-chats/" hash) user-emacs-directory))
-         (name (format "*Wiki chat · %s*" (substring hash 0 10))))
+         (name (format "*Wiki chat · %s*" (substring hash 0 10)))
+         (label (concat "Wiki · " (file-name-nondirectory (directory-file-name root))))
+         (live (get-buffer name)))
     (make-directory dir t)
-    (let ((chat (emacs-harness-chat-open dir :name name :command harness-wiki-command
-                                         :tools (harness-wiki--tools root))))
+    ;; Retain the tools already bound to this vault on a live reload.
+    ;; Recreating closures can change their identity even for the same root.
+    (let ((chat (if (and live (with-current-buffer live
+                                (and (derived-mode-p 'emacs-harness-chat-mode)
+                                     (equal root harness-wiki-root)
+                                     (eq emacs-harness-markdown-page-function
+                                         #'harness-wiki-visit-link))))
+                    (emacs-harness-chat-open dir :name name :label label)
+                  (emacs-harness-chat-open dir :name name :label label :command harness-wiki-command
+                                           :tools (harness-wiki--tools root)))))
       (with-current-buffer chat
         (setq-local harness-wiki-root root
                     emacs-harness-markdown-page-function #'harness-wiki-visit-link))

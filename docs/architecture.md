@@ -122,6 +122,8 @@ local state files and enabled configuration as trusted inputs. Wiki agent
 reads exclude unsaved overlays. Refactoring checks saved files again
 before applying a move. Multi-file rollback cannot guarantee crash safety.
 
+Tool results cross the MCP boundary as text. Decode UTF-8 bytes before limiting character counts. Structured results must fit as complete records. If encoding fails, respond with a short protocol error and keep the rejected payload out of the echo area.
+
 Process filters schedule bounded work. UI refreshes coalesce by owner.
 Batch workers handle heavy reads, transcript path verification and Git
 jobs. A file link becomes active only after verification and a match

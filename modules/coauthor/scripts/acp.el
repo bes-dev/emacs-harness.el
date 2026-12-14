@@ -56,12 +56,16 @@
   (setq harness-wiki-directory default-directory
         harness-wiki-command (append harness-wiki-command '("-m" "ollama/stub")))
   (make-directory "projects/demo" t)
-  (write-region "---\ntitle: Sample\n---\nSynthetic evidence" nil "projects/demo/item.md")
+  (write-region "---\ntitle: Sample\n---\nSynthetic evidence sample \u041f\u0440\u0438\u0432\u0435\u0442 \U0001f30d"
+                nil "projects/demo/item.md")
   (let ((chat (harness-wiki-chat-buffer)))
     (unwind-protect
         (progn
           (emacs-harness-chat-submit chat "Find sample")
           (while (emacs-harness-chat-busy-p chat) (accept-process-output nil .05))
+          (with-current-buffer "*Messages*"
+            (when (string-search "Synthetic evidence" (buffer-string))
+              (error "Wiki tool data leaked into Messages")))
           (unless (equal (emacs-harness-chat-reply chat) "See [[projects/demo/item]]")
             (error "Wiki tools failed %S" (emacs-harness-chat-reply chat)))
           (princ "Wiki search and read returned a citation.\n"))

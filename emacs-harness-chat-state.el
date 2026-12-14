@@ -55,6 +55,7 @@ a chat is what was said.")
 
 (defvar-local emacs-harness-chat--agent nil "The agent process of this chat.")
 (defvar-local emacs-harness-chat--session nil "The conversation this chat shows.")
+(defvar-local emacs-harness-chat--label nil "Display label independent of the working directory.")
 (defvar-local emacs-harness-chat--directory nil "The directory this chat is about.")
 (defvar-local emacs-harness-chat--preparing nil "Token for an asynchronous preflight.")
 (defvar-local emacs-harness-chat--busy nil

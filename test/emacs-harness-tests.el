@@ -576,5 +576,39 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
       (should-not emacs-harness-latest)
       (should-not emacs-harness-job))))
 
+(ert-deftest harness-tool-encoding-failure-is-private-and-answered-once ()
+  (let ((agent (emacs-harness-acp-agent '("true"))) pending sent
+        (serialize (symbol-function 'json-serialize))
+        (secret (make-string 12000 ?z)))
+    (setf (emacs-harness-acp-agent-servers agent)
+          (list (list "fixture" (list :name "search"
+                                      :call (lambda (_args done) (setq pending done))))))
+    (cl-letf (((symbol-function 'emacs-harness-acp-live-p) (lambda (_) t))
+              ((symbol-function 'process-send-string) (lambda (_proc text) (push text sent)))
+              ((symbol-function 'json-serialize)
+               (lambda (packet)
+                 (if (plist-get (plist-get packet :result) :result)
+                     (signal 'wrong-type-argument (list 'json-value-p secret))
+                   (funcall serialize packet)))))
+      (emacs-harness-acp--serve agent 77
+                               '(:serverId "fixture" :method "tools/call" :params (:name "search")))
+      (funcall pending secret)
+      (funcall pending "duplicate")
+      (should (= 1 (length sent)))
+      (should (< (length (car sent)) 200))
+      (let ((packet (json-parse-string (car sent) :object-type 'plist)))
+        (should (= (plist-get packet :id) 77))
+        (should (= (plist-get (plist-get (plist-get packet :result) :error) :code) -32603))))))
+
+(ert-deftest harness-event-error-does-not-echo-data ()
+  (let ((secret "PRIVATE-TOOL-PAYLOAD") shown)
+    (cl-letf (((symbol-function 'emacs-harness-acp--dispatch)
+               (lambda (&rest _) (signal 'wrong-type-argument (list 'json-value-p secret))))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args) (setq shown (apply #'format fmt args)))))
+      (emacs-harness-acp--deliver nil nil)
+      (should (string-match-p "wrong-type-argument" shown))
+      (should-not (string-search secret shown)))))
+
 (provide 'emacs-harness-tests)
 ;;; emacs-harness-tests.el ends here

@@ -36,6 +36,11 @@
   (setq emacs-harness-chat--full (not emacs-harness-chat--full))
   (emacs-harness-chat--window-history))
 
+(defun emacs-harness-chat--display-name ()
+  "Return the module label or the working directory's short name."
+  (or emacs-harness-chat--label
+      (file-name-nondirectory (directory-file-name emacs-harness-chat--directory))))
+
 (defun emacs-harness-chat--clear (&optional intro)
   "Empty this chat down to its prompt, with the keys said first when INTRO."
   (emacs-harness-markdown-reset)
@@ -59,8 +64,7 @@
     (emacs-harness-chat--stop-clock)
     (when intro
       (emacs-harness-chat--insert
-       (format "◆ %s\n" (file-name-nondirectory
-                         (directory-file-name emacs-harness-chat--directory)))
+       (format "◆ %s\n" (emacs-harness-chat--display-name))
        'emacs-harness-markdown-heading)
       (emacs-harness-chat--insert
        "Write below.  C-c ? opens commands.\n" 'emacs-harness-chat-note))
@@ -91,9 +95,7 @@
          (plan emacs-harness-chat--plan)
          (step (cl-find "in_progress" plan :test #'equal
                         :key (lambda (item) (plist-get item :status))))
-         (title (or emacs-harness-chat--title
-                    (file-name-nondirectory
-                     (directory-file-name emacs-harness-chat--directory))))
+         (title (or emacs-harness-chat--title (emacs-harness-chat--display-name)))
          (subject (propertize (truncate-string-to-width
                                (car (split-string title "\n")) 48 nil nil "…")
                               'face 'bold))

@@ -32,7 +32,9 @@ class Provider(BaseHTTPRequestHandler):
         expected = {"mcp__coauthor__" + name for name in
                     ("read_draft", "note", "suggest", "materials")}
         if set(names) == {"mcp__emacs__wiki_search", "mcp__emacs__wiki_read"}:
-            if "Synthetic evidence" in str(messages[-1]) and "projects/demo/item" not in str(messages[-1]):
+            if messages[-1]["role"] == "tool" and "\u041f\u0440\u0438\u0432\u0435\u0442 \U0001f30d" not in str(messages[-1]):
+                message["content"] = "Missing Unicode in Wiki tool result"
+            elif "Synthetic evidence" in str(messages[-1]) and "projects/demo/item" not in str(messages[-1]):
                 message["content"] = "See [[projects/demo/item]]"
             else:
                 reading = "projects/demo/item" in str(messages[-1])

@@ -330,8 +330,8 @@ argv (default `emacs-harness-chat-command'), `:start' a function called before
 every turn with what was asked (or the symbol `note'), free to refuse it
 by signalling, and `:finish' one called with why it stopped whenever a
 turn ends.  Pass `:tools nil' for a chat without editor tools.
-Use `:origin' for the editor location and `:confirm-risky' for a local
-confirmation policy for Lisp tools."
+Use `:label' for the display name, `:origin' for the editor location and
+`:confirm-risky' for a local confirmation policy for Lisp tools."
   (let* ((origin (or (plist-get options :origin)
                      (unless (or (minibufferp) (derived-mode-p 'emacs-harness-chat-mode))
                        (emacs-harness-live-place))))
@@ -352,6 +352,7 @@ confirmation policy for Lisp tools."
         (setq emacs-harness-chat--standard
               (not (cl-some (lambda (k) (plist-member options k))
                             '(:tools :command :start :finish :confirm-risky)))
+              emacs-harness-chat--label (plist-get options :label)
               emacs-harness-chat--directory directory
               default-directory directory
               emacs-harness-chat--tools (if (plist-member options :tools)
@@ -364,6 +365,8 @@ confirmation policy for Lisp tools."
                                          (or (plist-get options :command)
                                              (emacs-harness-chat-command))))
         (emacs-harness-chat--converse (plist-get options :resume)))
+      (when (plist-member options :label)
+        (setq emacs-harness-chat--label (plist-get options :label)))
       (when origin (setq emacs-harness-chat--origin origin)))
     buffer))
 

@@ -47,6 +47,7 @@
 
 (defun emacs-harness-tools--clip (text)
   "Return TEXT, cut to what an answer may be."
+  (setq text (emacs-harness-acp-text text))
   (if (> (length text) emacs-harness-tools--limit)
       (concat (substring text 0 emacs-harness-tools--limit) "\n[cut]")
     text))
@@ -295,6 +296,7 @@ unfinished asynchronous work, or nil."
                                     (delq cancel (emacs-harness-acp-session-jobs session))))
                             (cond ((not (funcall active)) (funcall say "Request no longer active" t))
                                   (reason (funcall say reason t))
+                                  ((not (stringp text)) (funcall say "Tool returned non-text data" t))
                                   (t (funcall say (if limit
                                                       (let ((emacs-harness-tools--limit limit))
                                                         (emacs-harness-tools--clip text))

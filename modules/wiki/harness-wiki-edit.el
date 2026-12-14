@@ -194,7 +194,7 @@
     (find-file path)
     (setq-local harness-wiki-root root)
     (harness-wiki-page-mode 1)
-    (insert "---\ntitle: " (json-serialize title) "\ndescription: \ncategory: " category
+    (insert "---\ntitle: " (emacs-harness-acp-text (json-serialize title)) "\ndescription: \ncategory: " category
             "\ntags: []\nsources: []\ncreated: " today "\nupdated: " today "\n---\n\n# " title "\n\n")
     (when body (insert body "\n\n"))
     (when (equal category "notes")
