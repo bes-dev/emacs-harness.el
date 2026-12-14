@@ -1,4 +1,4 @@
-;;; genie-chat.el --- Conversations with the elmee agent -*- lexical-binding: t; -*-
+;;; workbench-chat.el --- Conversations with the elmee agent -*- lexical-binding: t; -*-
 
 ;; Copyright 2026 Sergei Belousov
 
@@ -6,7 +6,7 @@
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Version: 0.20.0
 ;; Keywords: tools, convenience
-;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/genie
+;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
 ;; This file is not part of GNU Emacs.
 
@@ -25,24 +25,24 @@
 
 ;;; Commentary:
 
-;; Retain Genie command names and shortcuts for the shared chat.
+;; Retain Workbench command names and shortcuts for the shared chat.
 
 ;;; Code:
 
-(require 'genie-live)
+(require 'workbench-live)
 (require 'emacs-harness-chat)
 (require 'emacs-harness-sessions)
 
 ;;;###autoload
-(defalias 'genie-ask #'emacs-harness-ask)
+(defalias 'workbench-ask #'emacs-harness-ask)
 ;;;###autoload
-(defalias 'genie-login #'emacs-harness-login)
+(defalias 'workbench-login #'emacs-harness-login)
 ;;;###autoload
-(defalias 'genie-sessions #'emacs-harness-sessions)
-(defun genie-chat-open (directory &rest options)
-  "Open a Genie conversation in DIRECTORY with Harness OPTIONS."
-  (let ((chat (apply #'emacs-harness-chat-open directory :confirm-risky #'genie--confirm-code options)))
-    (with-current-buffer chat (setq-local emacs-harness-chat-prefix "🧞"))
+(defalias 'workbench-sessions #'emacs-harness-sessions)
+(defun workbench-chat-open (directory &rest options)
+  "Open a Workbench conversation in DIRECTORY with Harness OPTIONS."
+  (let ((chat (apply #'emacs-harness-chat-open directory :confirm-risky #'workbench--confirm-code options)))
+    (with-current-buffer chat (setq-local emacs-harness-chat-prefix "Workbench ·"))
     chat))
-(provide 'genie-chat)
-;;; genie-chat.el ends here
+(provide 'workbench-chat)
+;;; workbench-chat.el ends here

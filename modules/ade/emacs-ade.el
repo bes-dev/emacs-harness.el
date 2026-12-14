@@ -847,6 +847,7 @@ On wide frames also inspect the current project's files."
   (interactive)
   (customize-group 'emacs-ade))
 
+(define-key emacs-ade-map "T" #'emacs-harness-project-task)
 (define-key emacs-ade-map "s" #'emacs-ade-save-workspace)
 (define-key emacs-ade-map "z" #'emacs-ade-spaces)
 (define-key emacs-ade-map "P" #'emacs-ade-privacy)
@@ -867,13 +868,13 @@ On wide frames also inspect the current project's files."
  '((emacs-ade-save-workspace . "Save layout") (emacs-ade-spaces . "Workspaces") (emacs-ade-privacy . "Storage settings") (emacs-ade-tasks . "Task board") (emacs-ade-history . "Message history") (emacs-ade-review . "Review center") (emacs-ade-inspect . "Inspect context")
    (emacs-ade-outbox . "Outbox") (emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
    (emacs-ade-files . "Project files") (emacs-ade-changes . "Git changes")
-   (emacs-ade-group-number . "Numbered group")
+   (emacs-harness-project-task . "Run project task") (emacs-ade-group-number . "Numbered group")
    (emacs-ade . "Browse conversations") (emacs-ade-new . "New chat")
    (emacs-ade-next-attention . "Oldest waiting") (emacs-ade-find . "Search activity")
    (emacs-ade-number . "Visit conversation") (emacs-ade-worktrees . "Worktrees")
    (emacs-ade-restore-workspace . "Restore workspace")
    (emacs-ade-cycle . "Next conversation") (emacs-ade-cycle-back . "Previous conversation"))
- '(("Conversations" emacs-ade-tasks emacs-ade-history emacs-ade emacs-ade-search emacs-ade-new emacs-ade-find emacs-ade-next-attention
+ '(("Conversations" emacs-harness-project-task emacs-ade-tasks emacs-ade-history emacs-ade emacs-ade-search emacs-ade-new emacs-ade-find emacs-ade-next-attention
      emacs-ade-cycle emacs-ade-cycle-back emacs-ade-number)
    ("Groups" emacs-ade-room emacs-ade-group-number)
    ("Workspace" emacs-ade-save-workspace emacs-ade-spaces emacs-ade-privacy emacs-ade-review emacs-ade-inspect emacs-ade-dashboard emacs-ade-files emacs-ade-changes

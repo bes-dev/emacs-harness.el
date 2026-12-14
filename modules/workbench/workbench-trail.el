@@ -1,4 +1,4 @@
-;;; genie-trail.el --- The steps the agent is taking, along the top -*- lexical-binding: t; -*-
+;;; workbench-trail.el --- The steps the agent is taking, along the top -*- lexical-binding: t; -*-
 
 ;; Copyright 2026 Sergei Belousov
 
@@ -6,7 +6,7 @@
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Version: 0.20.0
 ;; Keywords: lisp, tools
-;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/genie
+;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
 ;; This file is not part of GNU Emacs.
 
@@ -27,32 +27,32 @@
 ;; The mode line says what the agent is doing this second.  The trail
 ;; says how it got there: every step of the turn in order, the finished
 ;; ones ticked, in the tab bar — one line across the top of the frame,
-;; and no window of its own.  `genie-trail-mode' switches it on; a frame
+;; and no window of its own.  `workbench-trail-mode' switches it on; a frame
 ;; with a single tab gives the trail the whole bar.
 
 ;;; Code:
 
 (require 'tab-bar)
 
-(defvar genie-trail--steps nil "The steps of the latest turn, newest first.")
-(defvar genie-trail--over t "Non-nil once the latest step has ended too.")
+(defvar workbench-trail--steps nil "The steps of the latest turn, newest first.")
+(defvar workbench-trail--over t "Non-nil once the latest step has ended too.")
 
-(defvar genie-trail--format nil "What `tab-bar-format' was before the trail.")
+(defvar workbench-trail--format nil "What `tab-bar-format' was before the trail.")
 
-(defun genie-trail-step (fresh what)
+(defun workbench-trail-step (fresh what)
   "Add WHAT to the trail; with WHAT nil, the step under way has ended.
 FRESH non-nil begins a new trail."
-  (when fresh (setq genie-trail--steps nil))
+  (when fresh (setq workbench-trail--steps nil))
   ;; Thinking is a step only until there is something done to show for it.
-  (when (equal (car genie-trail--steps) "thinking") (pop genie-trail--steps))
-  (when what (push what genie-trail--steps))
-  (setq genie-trail--over (not what))
+  (when (equal (car workbench-trail--steps) "thinking") (pop workbench-trail--steps))
+  (when what (push what workbench-trail--steps))
+  (setq workbench-trail--over (not what))
   (force-mode-line-update t))
 
-(defun genie-trail ()
+(defun workbench-trail ()
   "Return the trail as an item of `tab-bar-format'.
 When it is longer than the frame is wide, its beginning gives way."
-  (let* ((now (and (not genie-trail--over) (car genie-trail--steps)))
+  (let* ((now (and (not workbench-trail--over) (car workbench-trail--steps)))
          (line (mapconcat
                 (lambda (step)
                   ;; Faces of their own: a theme may paint the bar's text
@@ -61,27 +61,27 @@ When it is longer than the frame is wide, its beginning gives way."
                       (propertize (concat "◦ " step) 'face '(bold default))
                     (concat (propertize "✓ " 'face 'success)
                             (propertize step 'face 'shadow))))
-                (reverse genie-trail--steps) "  ›  "))
+                (reverse workbench-trail--steps) "  ›  "))
          (room (- (frame-width) 5))
          (over (- (string-width line) room)))
-    `((genie-trail menu-item
-                   ,(concat " 🧞 " (if (> over 0)
+    `((workbench-trail menu-item
+                   ,(concat " Workbench · " (if (> over 0)
                                       (concat "…" (truncate-string-to-width line (+ room over) (1+ over)))
                                     line))
                    ignore))))
 
 ;;;###autoload
-(define-minor-mode genie-trail-mode
+(define-minor-mode workbench-trail-mode
   "Show the steps of the agent's turn in the tab bar."
-  :global t :group 'genie
-  (if genie-trail-mode
-      (progn (setq genie-trail--format tab-bar-format
+  :global t :group 'workbench
+  (if workbench-trail-mode
+      (progn (setq workbench-trail--format tab-bar-format
                    tab-bar-format (if (cdr (tab-bar-tabs))
-                                      (append tab-bar-format '(genie-trail))
-                                    '(genie-trail)))
+                                      (append tab-bar-format '(workbench-trail))
+                                    '(workbench-trail)))
              (tab-bar-mode 1))
-    (setq tab-bar-format genie-trail--format)
+    (setq tab-bar-format workbench-trail--format)
     (force-mode-line-update t)))
 
-(provide 'genie-trail)
-;;; genie-trail.el ends here
+(provide 'workbench-trail)
+;;; workbench-trail.el ends here

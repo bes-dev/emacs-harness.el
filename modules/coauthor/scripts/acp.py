@@ -87,8 +87,8 @@ if __name__ == "__main__":
                 env["WIKI_PATH"] = str(Path("../wiki").resolve())
             if "--worker" in sys.argv:
                 env["LAB_WORKER"] = "1"
-            if "--with-genie" in sys.argv:
-                env["GENIE_PATH"] = str(Path(os.environ.get("GENIE_PATH", "../genie")).resolve())
+            if "--with-workbench" in sys.argv:
+                env["WORKBENCH_PATH"] = str(Path(os.environ.get("WORKBENCH_PATH", "../workbench")).resolve())
             subprocess.run(["emacs", "-Q", "--batch", "-L", os.getcwd(),
                             "-L", Path(os.environ.get("HARNESS_DIR", "../..")).resolve(),
                             "-l", Path(__file__).resolve().with_suffix(".el")],

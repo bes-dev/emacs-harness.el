@@ -1,4 +1,4 @@
-;;; genie-packages.el --- Packages installed into a running Emacs -*- lexical-binding: t; -*-
+;;; workbench-packages.el --- Packages installed into a running Emacs -*- lexical-binding: t; -*-
 
 ;; Copyright 2026 Sergei Belousov
 
@@ -6,7 +6,7 @@
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Version: 0.20.0
 ;; Keywords: lisp, tools
-;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/genie
+;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
 ;; This file is not part of GNU Emacs.
 
@@ -32,16 +32,16 @@
 ;; package installed after it is compiled against the old macros and is
 ;; wrong on disk from then on.
 ;;
-;; `genie-packages-reload-shadowed' loads again what a package now
-;; provides in place of what was loaded.  The session calls it when a wish
-;; has brought packages; the Emacs that validates a wish, where they are
-;; installed, calls it after each one (`genie-packages-settle-installs').
+;; `workbench-packages-reload-shadowed' loads again what a package now
+;; provides in place of what was loaded.  The session calls it when an extension
+;; has brought packages; the Emacs that validates an extension, where they are
+;; installed, calls it after each one (`workbench-packages-settle-installs').
 
 ;;; Code:
 
 (require 'package)
 
-(defun genie-packages-reload-shadowed (&rest _)
+(defun workbench-packages-reload-shadowed (&rest _)
   "Load again each library an installed package now provides in its place."
   (dolist (entry load-history)
     (when-let* ((was (car entry))
@@ -49,9 +49,9 @@
                 (now (locate-library (symbol-name feature)))
                 ((file-in-directory-p now package-user-dir))
                 ((not (file-in-directory-p was package-user-dir))))
-      (with-demoted-errors "Genie: %S" (load now nil t)))))
+      (with-demoted-errors "Workbench: %S" (load now nil t)))))
 
-(defun genie-packages-mend-broken (&rest _)
+(defun workbench-packages-mend-broken (&rest _)
   "Install again each package that was left half unpacked.
 One whose install was interrupted has its files and no autoloads: it
 counts as installed, so nothing installs it again, and it cannot be
@@ -64,15 +64,15 @@ loaded, so everything that needs it fails from then on."
                 ((not (file-exists-p
                        (expand-file-name (format "%s-autoloads.el" (car entry))
                                          dir)))))
-      (with-demoted-errors "Genie: %S" (package-reinstall (car entry))))))
+      (with-demoted-errors "Workbench: %S" (package-reinstall (car entry))))))
 
-(defun genie-packages-settle-installs ()
+(defun workbench-packages-settle-installs ()
   "Have each package installed from now on replace at once what it shadows.
 The ones installed after it are then compiled against what it defines.
 What an earlier, interrupted install left broken is first installed
 again."
-  (advice-add 'package-initialize :after #'genie-packages-mend-broken)
-  (advice-add 'package-unpack :after #'genie-packages-reload-shadowed))
+  (advice-add 'package-initialize :after #'workbench-packages-mend-broken)
+  (advice-add 'package-unpack :after #'workbench-packages-reload-shadowed))
 
-(provide 'genie-packages)
-;;; genie-packages.el ends here
+(provide 'workbench-packages)
+;;; workbench-packages.el ends here

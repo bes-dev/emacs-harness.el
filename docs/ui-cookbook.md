@@ -739,18 +739,18 @@ Draft                         Review
 - Preserve explicit invocation. A surprise suggestion changes the writing environment, attention and cost.
 - Test hard-wrapped paragraphs and long logical paragraphs under `visual-line-mode` separately. Protect document width and measure the actual panel.
 
-### Genie
+### Workbench
 
-[Genie](../modules/genie/README.md) moves through request, validation, application and rollback. Model completion alone cannot establish that the configuration works. Name a verifiable fact at each stage.
+[Workbench](../modules/workbench/README.md) moves through request, validation, application and rollback. Model completion alone cannot establish that the configuration works. Name a verifiable fact at each stage.
 
 ```text
 Drafted     2 files changed
 Validating  Starting a clean Emacs…
 Review      1 warning · RET diff
-Applied     1 wish · u undo
+Applied     1 extension · u undo
 ```
 
-These are proposed labels. On failure report the last successful stage, what remains on disk and how to see validator output. `genie-trail.el` shares the tab bar. Check interaction with user tabs when extending it.
+These are proposed labels. On failure report the last successful stage, what remains on disk and how to see validator output. `workbench-trail.el` shares the tab bar. Check interaction with user tabs when extending it.
 
 ### A next module for task dependencies
 
@@ -762,7 +762,7 @@ Start with a searchable tree, stable IDs and an explicit command to visit a bloc
 |---|---|
 | Process lifecycle, cancellation and ordered events | Meaning of completion and domain-specific failure |
 | Display helpers and scheduling | Which window owns the decision |
-| Stable selection and input preservation | Quote matching, wish validation and task dependencies |
+| Stable selection and input preservation | Quote matching, extension validation and task dependencies |
 
 Before extracting another widget, compare state recovery requirements across consumers. Similar-looking views often diverge on reopening.
 

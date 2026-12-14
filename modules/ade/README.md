@@ -1,7 +1,7 @@
 # Emacs ADE
 
 A keyboard workspace for live agent conversations. This is a standalone
-application on top of Emacs Harness 0.2.0. Harness, Genie and Coauthor
+application on top of Emacs Harness 0.2.0. Harness, Workbench and Coauthor
 can all run without it. Loading ADE attaches an activity observer.
 It does not start agents until you open a chat or request a restore.
 
@@ -51,12 +51,16 @@ In the sidebar, `n/p` move, `RET` visits, `a` jumps to attention,
 Live documents and reviews can also appear here without granting them
 any additional tools.
 
+With the example prefix, `C-c h T` submits a background task to the
+current project chat. It includes the active selection and preserves
+the existing draft. This command works without loading Workbench.
+
 ## Review center
 
 Use `C-c h v` with the optional navigation mode, or `V` in the sidebar.
 The lowercase sidebar key `v` still opens the archive. The queue includes
 pending questions, failed requests, ambiguous anchors, incomplete deliveries,
-Genie wishes under review, proposed Coauthor edits and files reported by
+Workbench extensions under review, proposed Coauthor edits and files reported by
 chat tools. These entries come from live buffers. Tool reports may differ
 from the actual Git status. Use the project changes view to inspect Git.
 

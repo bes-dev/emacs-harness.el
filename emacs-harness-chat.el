@@ -316,7 +316,7 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
   (emacs-harness-review-register #'emacs-harness-chat--reviews)
   (add-hook 'after-change-functions #'emacs-harness-chat--input-changed nil t)
   (add-hook 'post-command-hook #'emacs-harness-chat--ack nil t)
-  ;; A conversation is not a file: a wish for line numbers everywhere is
+  ;; A conversation is not a file: a request for line numbers everywhere is
   ;; the first one most people make, and it numbered what the agent said.
   (add-hook 'display-line-numbers-mode-hook #'emacs-harness-chat--no-line-numbers nil t)
   (add-hook 'completion-at-point-functions #'emacs-harness-chat--complete-skill nil t)
@@ -700,6 +700,41 @@ stays as a line of its own, and \\[emacs-harness-chat-branches] returns to it."
     (if-let* ((project (project-current)))
         (project-root project)
       default-directory)))
+
+(defvar emacs-harness-project-task-history nil "History of project tasks.")
+
+(defconst emacs-harness-chat--project-guidance
+  "Prefer native Emacs commands for visible results. Use compile for builds, \
+rgrep for searches, Dired for directories and vc-diff for changes. Do not \
+block the editor waiting for subprocesses. Preserve the active window and \
+summarize the result briefly."
+  "Default guidance for a background project task.")
+
+(defun emacs-harness-chat-location ()
+  "Say where the person is, for an agent that will act there."
+  (format "[Asked from the buffer %s — %s%s, line %d%s.]"
+          (buffer-name) major-mode
+          (if buffer-file-name
+              (format ", visiting %s" (abbreviate-file-name buffer-file-name))
+            "")
+          (line-number-at-pos)
+          (if (use-region-p) ", with the attached region active" "")))
+
+;;;###autoload
+(defun emacs-harness-project-task (task)
+  "Submit TASK to the project chat without selecting its window.
+Include the active region and preserve the chat draft and attachments."
+  (interactive
+   (list (string-trim (read-string "Project task: " nil 'emacs-harness-project-task-history))))
+  (when (string-empty-p task) (user-error "Empty task"))
+  (emacs-harness-live-remember-place)
+  (let ((item (emacs-harness-chat-context))
+        (origin (emacs-harness-chat-location))
+        (chat (emacs-harness-chat-open (emacs-harness-chat-directory))))
+    (deactivate-mark)
+    (emacs-harness-chat-submit-isolated
+     chat (concat task "\n\n" origin "\n\n" emacs-harness-chat--project-guidance)
+     task (and item (list item)))))
 
 ;;;###autoload
 (defun emacs-harness-ask (&optional whole)

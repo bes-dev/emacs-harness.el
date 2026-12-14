@@ -10,19 +10,19 @@ buffers, keyboard actions, previews and background updates.
 **You decide when to ask the agent.** Loading the core starts no process.
 You can write local notes, browse a Wiki and organize tasks without a model.
 
-[Install](#install) · [First chat](#project-chat) · [Wiki](#read-and-edit-a-wiki) · [Keyboard guide](#keyboard-conventions) · [Build a module](#how-to-build-a-module) · [Architecture](docs/architecture.md) · [Verification](#source-and-verification)
+[Install](#install) · [First chat](#project-chat) · [Workbench](#configure-emacs-with-workbench) · [Wiki](#read-and-edit-a-wiki) · [Keyboard guide](#keyboard-conventions) · [Build a module](#how-to-build-a-module) · [Architecture](docs/architecture.md) · [Verification](#source-and-verification)
 
 ## One checkout, independent packages
 
 This repository is the development home for the runtime and all four
 applications. Install once and load only the modules you use. Submit
 [issues](https://github.com/bes-dev/emacs-harness.el/issues) and pull
-requests here, including changes to Genie and Coauthor.
+requests here, including changes to Workbench and Coauthor.
 
 | Module | What you can do | First action with the example bindings | Emacs |
 |---|---|---|---|
 | [ADE](modules/ade/README.md) | Organize agent chats, compare replies, inspect worktrees and review tasks | `C-c h b` opens the sidebar | 28.1+ |
-| [Genie](modules/genie/README.md) | Change your configuration through Git-backed wishes, inspect effects and undo changes | `C-c g l` opens the Lamp | 28.1+ |
+| [Workbench](modules/workbench/README.md) | Change your configuration through Git-backed extensions, inspect effects and undo changes | `C-c g l` opens the Dashboard | 28.1+ |
 | [Coauthor](modules/coauthor/README.md) | Annotate prose, discuss a passage and review suggested edits | `M-x coauthor-local-note` creates a local note | 30.1+ |
 | [Wiki](modules/wiki/README.md) | Browse Markdown folders, Obsidian vaults and repository docs, follow backlinks and edit in place | `C-c k O` opens the folder picker | 30.1+ |
 
@@ -37,7 +37,7 @@ running test suite and a failed build. Exit the disposable Emacs with
 A source checkout includes the modules, examples and test fixtures.
 The core requires Emacs 28.1 or later. For agent conversations, install
 [elmee](https://github.com/elmyx-labs/elmee) on your `PATH` or configure
-another ACP agent. Genie and ADE's worktree tools use Git.
+another ACP agent. Workbench and ADE's worktree tools use Git.
 
 ```sh
 git clone https://github.com/bes-dev/emacs-harness.el.git ~/.emacs.d/emacs-harness.el
@@ -69,9 +69,9 @@ conflicts with your configuration.
 (emacs-harness-use 'ade)
 (emacs-ade-navigation-mode 1)    ; C-c h
 
-;; Genie
-(emacs-harness-use 'genie)
-(global-set-key (kbd "C-c g") genie-command-map)
+;; Workbench
+(emacs-harness-use 'workbench)
+(global-set-key (kbd "C-c g") workbench-command-map)
 
 ;; Coauthor and Wiki require Emacs 30.1 or later.
 (when (version<= "30.1" emacs-version)
@@ -81,8 +81,8 @@ conflicts with your configuration.
   (global-set-key (kbd "C-c k") harness-wiki-map))
 ```
 
-Before your first configuration change, review [Genie setup](modules/genie/README.md#install).
-`M-x genie-setup` can initialize Git and modify your init file.
+Before your first configuration change, review [Workbench setup](modules/workbench/README.md#install).
+`M-x workbench-setup` can initialize Git and modify your init file.
 
 ### Migrating from standalone packages
 
@@ -90,16 +90,27 @@ Before your first configuration change, review [Genie setup](modules/genie/READM
    and remove the standalone directories from `load-path`.
 2. Load the checkout root and select modules with `emacs-harness-use`.
    Restart once if an older copy is already loaded. Check the source
-   with `M-x find-library RET genie RET` or `M-x find-library RET coauthor RET`.
-3. For shared chat and session functions, replace `genie-chat-*` and
-   `genie-sessions-*` with `emacs-harness-chat-*` and
-   `emacs-harness-sessions-*`. The Genie entry points `genie-chat-open`,
-   `genie-ask`, `genie-login` and `genie-sessions` remain available.
-   See [Genie settings](modules/genie/README.md#customization) for option names.
+   with `M-x find-library RET workbench RET` or `M-x find-library RET coauthor RET`.
+3. If you used Genie, see the [Workbench migration guide](modules/workbench/README.md#migration).
+   The old module selector still loads a compatibility entry point. Existing
+   configuration files, disabled state and Git snapshots stay in place.
 
-The loader leaves your configuration history, wishes, notes and agent
-sessions in their existing locations. Removing the old repositories is
-unnecessary.
+### Configure Emacs with Workbench
+
+Start with `C-c g l` to see extensions and session commands. Switch views
+with `TAB` and inspect effects or source with `SPC`. Use `C-c g K` for a key,
+`C-c g i` for a symbol or `C-c g v` for local diagnostics. These commands
+run without an agent.
+
+Press `C-c g g` to ask about the running editor, automate a buffer edit or
+request a persistent change. The default configuration prompts for diff
+review. Press `C-c g d` to reopen a pending review or `C-c g j` to inspect
+the session journal. See [Workbench](modules/workbench/README.md) for
+temporary changes, command registers, validation and recovery.
+
+Use `M-x emacs-harness-project-task` for project work outside the
+configuration. ADE exposes it on `C-c h T` with the example prefix.
+The task uses the project chat and leaves its unsent draft intact.
 
 ### Project chat
 
@@ -232,7 +243,7 @@ for the shared APIs.
 ## Keyboard conventions
 
 Use `M-n` and `M-p` to navigate command groups in the action panel.
-`SPC` previews a selection in Wiki lists, Genie Lamp, ADE review and task lists.
+`SPC` previews a selection in Wiki lists, Workbench Dashboard, ADE review and task lists.
 Return with `q` or `C-g`. In paged tables, `[` and `]` change pages.
 
 Press `?` in a read-only list or `C-c ?` in a conversation, group draft,
@@ -248,7 +259,7 @@ A compact mode line such as `? more · RET open +4` means four hints did
 not fit. Open the menu for the available commands. Printable keys keep
 their ordinary meaning in text fields.
 
-The example prefixes are `C-c h` for ADE, `C-c g` for Genie and `C-c k`
+The example prefixes are `C-c h` for ADE, `C-c g` for Workbench and `C-c k`
 for Wiki. Follow a prefix with `?` for a searchable menu. If you prefer
 `C-c a` for ADE, bind `emacs-ade-map` there instead of enabling
 `emacs-ade-navigation-mode`. With which-key enabled, pausing after a prefix
@@ -259,7 +270,7 @@ shows its bindings. Emacs 30.1+ includes `(which-key-mode 1)`.
 | `n p`, `C-n C-p`, arrows | Move by logical item |
 | `RET` | Visit or open |
 | `g` / `q` | Refresh where supported / return |
-| `N` | Create in ADE, worktrees, Lamp, saved sessions and Wiki |
+| `N` | Create in ADE, worktrees, Dashboard, saved sessions and Wiki |
 | `?` / `C-c ?` | Choose an applicable action with its current binding |
 
 Use `python3 scripts/keyboard-tour.py` in an interactive terminal or add
@@ -291,7 +302,7 @@ Start with the [minimal command](examples/harness-example.el), the
 
 Use a queued session for a document, a single turn for a short isolated
 task, or the provided chat UI for an interactive workflow. The core
-can run independently. [Genie](modules/genie/README.md)
+can run independently. [Workbench](modules/workbench/README.md)
 uses the chat and single-turn APIs to manage Emacs configuration.
 
 Keep an integration in its own package when it has its own UI, data or
@@ -465,11 +476,11 @@ a network listener or implement every possible MCP method.
 |---|---|
 | `make all` | Runtime and UI compilation, checkdoc and tests without application dependencies |
 | `make modules smoke` | All four applications, dependency boundaries and repeated unload/reload (Emacs 30.1+) |
-| `make MODULES="ade genie" modules smoke` | Compatible modules on Emacs 28 and 29 |
+| `make MODULES="ade workbench" modules smoke` | Compatible modules on Emacs 28 and 29 |
 | `make workspace` | All tests plus real elmee with a local provider, including a three-process recovery check |
 | `make latency` | Check terminal input latency and draft integrity during concurrent streams |
 | `make soak` | Profile four synthetic chats for two hours by default |
-| `make lint` | Genie package checks, fetching package-lint in a temporary directory |
+| `make lint` | Workbench package checks, fetching package-lint in a temporary directory |
 
 See [repeatable load checks](docs/ui-cookbook.md#repeatable-load-checks)
 for thresholds, measurement limits and shorter soak runs.
@@ -477,5 +488,5 @@ for thresholds, measurement limits and shorter soak runs.
 ## License
 
 The runtime, UI framework, examples, Wiki and ADE use the [MIT license](LICENSE).
-[Genie](modules/genie/LICENSE) and [Coauthor](modules/coauthor/LICENSE)
+[Workbench](modules/workbench/LICENSE) and [Coauthor](modules/coauthor/LICENSE)
 retain Apache-2.0. Each module has its own version and license.

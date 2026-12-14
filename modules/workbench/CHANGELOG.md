@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The project
 follows [Semantic Versioning](https://semver.org).
 
+## Unreleased · Workbench
+
+- Rename the configuration module and its public commands. Keep existing
+  extension files, disabled state, Git snapshots and startup entry points.
+- Add an extension and session command dashboard, local diagnostics,
+  source previews and configuration history.
+- Move background project tasks into Harness and expose them in ADE.
+- Preview activity locally before sending a suggestion request. Reject
+  extra forms during command generation and revoke deferred runs on cancel.
+
+The following entries retain their original release names and paths.
+
 ## [0.20.0]
 
 - Ship as an optional module of the Emacs Harness monorepo.

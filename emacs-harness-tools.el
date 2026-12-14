@@ -93,7 +93,7 @@
   "Say what the symbol or the key named in ARGS is in this session."
   (let* ((key (plist-get args :key))
          (place (plist-get emacs-harness-live--place :buffer))
-         ;; Asked of the buffer the wish was made in, without going there.
+         ;; Asked of the buffer the request was made in, without going there.
          (bound (and key (with-current-buffer (if (buffer-live-p place) place
                                                 (current-buffer))
                            (key-binding (kbd key)))))
@@ -237,11 +237,11 @@ that takes the value as an argument" (string-trim (minibuffer-prompt)))))))
       (remove-hook 'minibuffer-setup-hook asked))))
 
 (defun emacs-harness-tools--eval (args)
-  "Run the Lisp in ARGS where the last wish was made; return what it gave.
+  "Run the Lisp in ARGS where the last request was made; return what it gave.
 If the person is still where they asked, the code may move their cursor
-— \"go to the end\" is a fair wish.  If they have moved on in that
+— \"go to the end\" is a fair request.  If they have moved on in that
 buffer since, their point and mark are left where they are now: the
-code acts where the wish was made, and nothing jumps under their hands."
+code acts where the request was made, and nothing jumps under their hands."
   (let* ((code (plist-get args :code))
          (place emacs-harness-live--place)
          (said nil)

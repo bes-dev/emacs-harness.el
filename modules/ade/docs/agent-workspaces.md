@@ -61,7 +61,7 @@ The test ran `resolveAgentAttention` and `applyAgentAttention` from the linked c
 | Muted workspace, internal worker or bot | Skip all three | Keep internal events out of human questions |
 | Closed session or replaced target | Skip both | Validate object lifetime, turn identity and deferred actions |
 
-ADE uses targeted delivery and separates waiting from ordinary activity. It has no mute, presence heuristic or internal bot policy. For code review, see [Orca’s diff model](https://orca.dev/docs/review/diff-viewer). Genie compares against a snapshot taken before a wish, including existing user edits.
+ADE uses targeted delivery and separates waiting from ordinary activity. It has no mute, presence heuristic or internal bot policy. For code review, see [Orca’s diff model](https://orca.dev/docs/review/diff-viewer). Workbench compares against a snapshot taken before a wish, including existing user edits.
 
 ### Other interfaces
 
@@ -71,7 +71,7 @@ ADE uses targeted delivery and separates waiting from ordinary activity. It has 
 | [VS Code Chat](https://code.visualstudio.com/docs/agents/run/chat-view) and [approvals](https://code.visualstudio.com/docs/agents/run/approvals) | Keyboard review and separate access decisions | Invoke a question explicitly. Distinguish an ACP form from tool authorization |
 | [Cursor Agents Window](https://cursor.com/changelog/3-1) | Multiple views, diff to file | Keep two chats visible and switch focus by command |
 | [cmux](https://cmux.com/docs/notifications) | Direct access to unread events | Serve the oldest outstanding wait first |
-| [Conductor](https://www.conductor.build/docs/guides/review-and-merge) | Review as a distinct stage | Check two hunks and rollback in a disposable Git repository using Genie’s asynchronous diff |
+| [Conductor](https://www.conductor.build/docs/guides/review-and-merge) | Review as a distinct stage | Check two hunks and rollback in a disposable Git repository using Workbench’s asynchronous diff |
 | [Linear](https://linear.app/docs/creating-issues) | Contextual palette and selection actions | Mark a group, invoke local actions, confirm cancellation from the panel |
 | [Warp](https://docs.warp.dev/agents/local-agents/interacting-with-agents/) | Interaction blocks | Move by message and quote without sending |
 
@@ -82,7 +82,7 @@ Several child processes still share one editor display. The [Emacs threading mod
 1. The filter queues chunks. One scheduler shares about 3 ms across agents with up to 96 lines or fragments per agent turn. Adjacent text for a common session and messageId is merged. Tool calls, message boundaries and final replies retain order.
 2. Sidebar refreshes coalesce over 100 ms. Search, selection and minibuffer activity defer reconstruction. A live buffer and view type identify the selected row.
 3. On POSIX with Python 3 the optional `emacs-harness-worker.py` batches adjacent fragments before Emacs sees them. Its 8 ms window has count and size caps. Control requests pass directly to the child. Consider process cost and first-fragment latency before opting in.
-4. Genie runs both Git reads for diff in processes without selecting a window on completion. Coauthor navigation refreshes two cards and one highlight. Prefix updates preserve the draft and adjust ordinary undo positions.
+4. Workbench runs both Git reads for diff in processes without selecting a window on completion. Coauthor navigation refreshes two cards and one highlight. Prefix updates preserve the draft and adjust ordinary undo positions.
 
 ```elisp
 (require 'emacs-harness)
@@ -118,8 +118,8 @@ python3 ../../scripts/keyboard-load.py --ade . --peers 8 --count 12000 --pause .
 python3 ../../scripts/keyboard-load.py --ade . --peers 8 --count 12000 --pause .005 --width 80 --worker
 ```
 
-The figures predate ADE extraction. PTY tests require POSIX. Pass `--root /path/to/compiled/checkout` for a baseline. To exercise installed elmee, a stub provider and the adjacent Genie package, run `python3 scripts/acp.py --with-genie --worker` from Coauthor and repeat without the final flag.
+The figures predate ADE extraction. PTY tests require POSIX. Pass `--root /path/to/compiled/checkout` for a baseline. To exercise installed elmee, a stub provider and the adjacent Workbench package, run `python3 scripts/acp.py --with-workbench --worker` from Coauthor and repeat without the final flag.
 
 ### Remaining sources of latency
 
-Cooperative scheduling cannot preempt one costly handler, huge JSON parse, arbitrary evaluated Lisp, garbage collection, complex font locking or synchronous file hook. Genie serializes Git operations in a separate process. Coauthor reads materials and writes snapshots in the background. Preparing data and anchoring notes to live text still use the editor. Test remote directories, long lines, active input methods and your own packages separately. These measurements exclude networks, live model quality and third-party IDE performance.
+Cooperative scheduling cannot preempt one costly handler, huge JSON parse, arbitrary evaluated Lisp, garbage collection, complex font locking or synchronous file hook. Workbench serializes Git operations in a separate process. Coauthor reads materials and writes snapshots in the background. Preparing data and anchoring notes to live text still use the editor. Test remote directories, long lines, active input methods and your own packages separately. These measurements exclude networks, live model quality and third-party IDE performance.

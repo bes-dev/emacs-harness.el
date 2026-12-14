@@ -24,6 +24,7 @@
 (defvar emacs-harness-journal nil)
 (require 'emacs-harness-events)
 (require 'emacs-harness-jobs)
+(autoload 'emacs-harness-project-task "emacs-harness-chat" nil t)
 (autoload 'emacs-harness-ask "emacs-harness-chat" nil t)
 
 (defconst emacs-harness-directory
@@ -33,11 +34,13 @@
 ;;;###autoload
 (defun emacs-harness-use (module)
   "Load one bundled MODULE on demand without enabling its global modes.
-Choose genie, coauthor, wiki or ade.  Third-party packages can simply require
-the core and do not need to register here."
+Choose workbench, coauthor, wiki or ade.  Third-party packages can
+require the core directly."
   (interactive
-   (list (intern (completing-read "Module: " '("ade" "coauthor" "genie" "wiki") nil t))))
-  (let* ((feature (pcase module
+   (list (intern (completing-read "Module: " '("ade" "coauthor" "workbench" "wiki") nil t))))
+  (let* ((legacy (eq module 'genie))
+         (module (if legacy 'workbench module))
+         (feature (pcase module
                     ('ade 'emacs-ade)
                     ('coauthor
                      (when (version< emacs-version "30.1")
@@ -47,7 +50,7 @@ the core and do not need to register here."
                      (when (version< emacs-version "30.1")
                        (user-error "Wiki needs Emacs 30.1 or later"))
                      'harness-wiki)
-                    ('genie 'genie)
+                    ('workbench 'workbench)
                     (_ (user-error "Unknown module: %s" module))))
          (dir (expand-file-name (concat "modules/" (symbol-name module))
                                 emacs-harness-directory))
@@ -59,7 +62,7 @@ the core and do not need to register here."
                 ((not (file-equal-p (file-name-directory loaded) dir))))
       (user-error "Another copy of %s is already loaded.  Restart before switching" module))
     (add-to-list 'load-path dir)
-    (require feature)))
+    (if legacy (require 'genie) (require feature))))
 
 (cl-defstruct (emacs-harness-module (:constructor emacs-harness-module))
   "A reusable owner of a process, independent of other modules.

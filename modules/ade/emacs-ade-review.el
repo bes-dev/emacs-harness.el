@@ -3,7 +3,7 @@
 
 ;;; Commentary:
 ;; Only local providers contribute.  Navigation never accepts an edit,
-;; executes a wish, replies to a question or retries a failed request.
+;; applies an extension, replies to a question or retries a failed request.
 ;;; Code:
 
 (require 'emacs-harness-review)
@@ -20,7 +20,7 @@
 (defun emacs-ade-review--rank (item)
   "Return the priority of ITEM."
   (or (cl-position (emacs-harness-review-item-kind (cdr item))
-                   '(question unresolved failure delivery task wish edit files))
+                   '(question unresolved failure delivery task extension edit files))
       10))
 
 (defun emacs-ade-review--rows ()

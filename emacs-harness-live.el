@@ -68,7 +68,7 @@ asked about when it does something you may not have meant."
 
 ;;;; Screening and evaluating
 
-(defun emacs-harness-live--forms (code &optional partial)
+(defun emacs-harness-live-read-forms (code &optional partial)
   "Read all of CODE before evaluation.  Allow PARTIAL input only for linting."
   (with-temp-buffer
     (set-syntax-table emacs-lisp-mode-syntax-table)
@@ -88,7 +88,7 @@ asked about when it does something you may not have meant."
                   (while (consp node) (walk (car node)) (setq node (cdr node)))
                   (cond ((vectorp node) (mapc #'walk node))
                         ((memq node symbols) (cl-pushnew node found)))))
-      (mapc #'walk (emacs-harness-live--forms code t)))
+      (mapc #'walk (emacs-harness-live-read-forms code t)))
     (nreverse found)))
 
 (defun emacs-harness-live-screen (code)
@@ -107,7 +107,7 @@ the calls are still named in the echo area."
   "Evaluate every form in CODE; return the forms and the last value.
 The answer is (FORMS . VALUE).  Quitting is an error like any other
 here, so that code a person interrupted is reported rather than lost."
-  (let ((forms (emacs-harness-live--forms code)) value)
+  (let ((forms (emacs-harness-live-read-forms code)) value)
     (condition-case nil
         ;; A timer runs with quitting held off; here it must not be.
         (let ((inhibit-quit nil))
@@ -153,7 +153,7 @@ interrupt it like any command."
 ;;;; Where it was asked for
 
 (defvar emacs-harness-live--place nil
-  "Where the last wish was made, as `emacs-harness-live-place' returned it.")
+  "Where the last request was made, as `emacs-harness-live-place' returned it.")
 
 (defun emacs-harness-live-place ()
   "Return where the person is: the buffer, the point, and the region if active."

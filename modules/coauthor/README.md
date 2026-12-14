@@ -202,6 +202,6 @@ old file. Use `M-x coauthor-save-notes` to retry a failed write.
 | Emacs Harness | ACP, MCP tools, process lifecycle, queue and progress |
 
 Run `python3 scripts/acp.py` for an isolated integration
-test with real elmee and a local model stub. Add `--with-genie` to exercise
-the bundled Genie module in the same Emacs instance. Run
+test with real elmee and a local model stub. Add `--with-workbench` to exercise
+the bundled Workbench module in the same Emacs instance. Run
 `M-x emacs-harness-describe` in the document to inspect the connection.

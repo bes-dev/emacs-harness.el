@@ -20,7 +20,7 @@ jobs:
       - name: Core, headless loading, and compatible modules
         shell: bash
         run: |
-          modules="ade genie"
+          modules="ade workbench"
           if [[ "${{ matrix.emacs }}" == "30.1" ]]; then modules="$modules coauthor wiki"; fi
           make MODULES="$modules" modules smoke
       - name: Keyboard latency and draft integrity

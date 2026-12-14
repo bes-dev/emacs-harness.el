@@ -1,6 +1,6 @@
 ---
 name: emacs-harness
-description: Build, debug or review Emacs Lisp modules on Emacs Harness, including ACP sessions, scoped MCP tools, keyboard workflows, streaming chat, ADE, Genie, Wiki and Coauthor. Use for extension design, integration questions, tests and performance regressions.
+description: Build, debug or review Emacs Lisp modules on Emacs Harness, including ACP sessions, scoped MCP tools, keyboard workflows, streaming chat, ADE, Workbench, Wiki and Coauthor. Use for extension design, integration questions, tests and performance regressions.
 ---
 
 # Develop an Emacs Harness module
@@ -18,8 +18,8 @@ Resolve this skill through symlinks. The checkout is three directories above thi
    Use the [preview and focus contract](../../../docs/ui-cookbook.md#preview-and-focus) for new views. Run `make latency` for input changes and [profile long sessions](../../../docs/ui-cookbook.md#repeatable-load-checks) when changing transcript retention.
 5. Follow the closest complete consumer.
    - [ADE](../../../modules/ade/README.md) and [workshop](../../../modules/ade/docs/agent-workspaces.md) for multi-agent attention, worktrees, recovery and PTY measurements.
-   - [Genie](../../../modules/genie/README.md) for validation, reversible actions and Git review.
+   - [Workbench](../../../modules/workbench/README.md) for validation, reversible actions and Git review.
    - [Coauthor](../../../modules/coauthor/README.md) for anchored proposals, draft input and explicit review.
    - [Wiki](../../../modules/wiki/README.md) for asynchronous indexing, local navigation, read-only chat tools and optional module composition.
    Preserve the dependency boundaries in `test/architecture.el`. Use the shared row mode for native tables. Check provider teardown in `test/lifetime.el`. Compare incremental Wiki updates against a clean build after link or metadata changes.
-6. Run targeted ERT cases and the consumer Makefile. From the checkout root run `make modules smoke` on Emacs 30.1+, or `make MODULES="ade genie" modules smoke` on 28–29. With elmee and Python available run `make workspace` against disposable providers. Report tested versions, failures and any untested GUI or live-provider assumptions.
+6. Run targeted ERT cases and the consumer Makefile. From the checkout root run `make modules smoke` on Emacs 30.1+, or `make MODULES="ade workbench" modules smoke` on 28–29. With elmee and Python available run `make workspace` against disposable providers. Report tested versions, failures and any untested GUI or live-provider assumptions.

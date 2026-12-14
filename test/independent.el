@@ -34,7 +34,7 @@
           (cl-assert (string-match-p "migration guide\\|follow-up" brief-answer))
           (cl-assert (equal (buffer-string) "Untouched draft")))
         (cl-assert (eq source (current-buffer)))
-        (dolist (feature '(emacs-harness-chat emacs-ade genie coauthor harness-wiki))
+        (dolist (feature '(emacs-harness-chat emacs-ade workbench coauthor harness-wiki))
           (cl-assert (not (featurep feature))))
         (princ "Independent consumer passed\n"))
     (emacs-harness-shutdown brief-module)
