@@ -147,6 +147,14 @@ Use `C-c C-a` to inspect explicitly attached blocks. A file link previews
 the address only. The agent's existing conversation, instructions and tools
 remain separate from these attachments.
 
+### Workspaces and graph navigation
+
+Use `C-c h z` with ADE's optional prefix to organize chats and tasks into
+[named workspaces](modules/ade/README.md#named-workspaces).
+Press `G` on a task or Wiki page row to explore its dependencies or links.
+Use `TAB` to focus a branch, `l` to go back and Return to visit a node.
+The shared [graph API](docs/ui-cookbook.md#directed-graphs) works in a terminal.
+
 ### Workspace recovery and local tasks
 
 With [ADE](modules/ade/README.md#persistence) and its optional `C-c h` prefix,

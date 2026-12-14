@@ -232,7 +232,7 @@ With FORCE, rebuild labels and excerpts."
                               (with-current-buffer buf
                                 (and (derived-mode-p 'emacs-harness-chat-mode)
                                      (not emacs-ade--archived) (equal dir default-directory)))))
-                       emacs-ade--buffers)))
+                       (emacs-ade--visible))))
          (room (cl-find-if (lambda (buf)
                              (and (buffer-live-p buf)
                                   (equal members (buffer-local-value 'emacs-ade--marks buf))))

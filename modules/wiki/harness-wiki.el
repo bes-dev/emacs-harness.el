@@ -20,6 +20,7 @@
 (require 'emacs-harness)
 (require 'emacs-harness-ui)
 (require 'emacs-harness-task)
+(require 'emacs-harness-graph)
 (require 'harness-wiki-index)
 
 (defgroup harness-wiki nil "Local project wiki." :group 'emacs-harness)
@@ -184,6 +185,8 @@
                (when graph (puthash root graph harness-wiki--graphs))
                (when (and view (not (car ticket)))
                  (with-current-buffer view
+                   (when (and graph (emacs-harness-table-visible-p "Links"))
+                     (emacs-harness-table-update "Links"))
                    (unless harness-wiki--query
                      (setq harness-wiki--status why)
                      (harness-wiki--render))))
@@ -501,6 +504,46 @@
   (interactive)
   (harness-wiki--show '(health)))
 
+(defun harness-wiki--edges (id reverse)
+  "Return unique resolved links of ID, or backlinks for REVERSE."
+  (if reverse (gethash id (harness-wiki-graph-back (harness-wiki-current)))
+    (let ((page (harness-wiki-page id)) links)
+      (dolist (ref (append (mapcar #'car (plist-get page :links)) (plist-get page :sources)))
+        (let ((ids (harness-wiki-targets (string-remove-suffix "/" ref))))
+          (when (length= ids 1) (push (car ids) links))))
+      (delete-dups (nreverse links)))))
+
+(defun harness-wiki--reference (from to)
+  "Visit the first reference in FROM that resolves to TO."
+  (let* ((page (harness-wiki-page from))
+         (link (cl-find-if (lambda (entry)
+                             (equal (harness-wiki-targets (car entry)) (list to)))
+                           (plist-get page :links)))
+         (source (cl-find-if (lambda (path)
+                               (equal (harness-wiki-targets (string-remove-suffix "/" path))
+                                      (list to)))
+                             (plist-get page :sources))))
+    (unless (or link source) (user-error "Reference changed.  Refresh the index"))
+    (harness-wiki-goto from (or (cdr link) 1) (or (car link) source))))
+
+(defun harness-wiki-links ()
+  "Explore the directed link graph around the page at point."
+  (interactive)
+  (unless (harness-wiki-defer #'harness-wiki-links)
+    (let* ((id (harness-wiki-id)) (view (harness-wiki--view-buffer (harness-wiki-root))))
+      (select-window (emacs-harness-ui-main-window))
+      (with-current-buffer view
+        (emacs-harness-graph-open
+         "Links" id
+         (lambda (key) (let ((title (harness-wiki--title key)))
+                         (if (equal key title) key (concat title " · " key))))
+         #'harness-wiki--edges '("Links to" "Linked from") #'harness-wiki-goto
+         (lambda ()
+           (mapcar (lambda (key) (cons key key))
+                   (hash-table-keys (harness-wiki-graph-pages (harness-wiki-current)))))
+         #'harness-wiki--reference)))
+      (set-buffer (window-buffer))))
+
 (defun harness-wiki-related ()
   "Show backlinks, outgoing links, sources and headings beside this page."
   (interactive)
@@ -619,7 +662,7 @@
           (when (and emacs-harness-task-create-function (eq (car-safe (harness-wiki--target)) 'page))
             '(("Create local task" . harness-wiki-task)))
           (when (eq (car-safe (harness-wiki--target)) 'page)
-            '(("Connections" . harness-wiki-related)
+            '(("Link graph" . harness-wiki-links) ("Connections" . harness-wiki-related)
               ("Ask about page" . harness-wiki-discuss) ("Diff" . harness-wiki-diff)
               ("History" . harness-wiki-history)))))
 
@@ -640,6 +683,7 @@
   "k" #'harness-wiki-chat "D" #'harness-wiki-discuss
   "?" #'emacs-harness-ui-choose "C-c ?" #'emacs-harness-ui-choose)
 
+(define-key harness-wiki-mode-map "G" #'harness-wiki-links)
 (define-key harness-wiki-mode-map "J" #'harness-wiki-task)
 (define-key harness-wiki-mode-map "s" #'harness-wiki-search)
 (emacs-harness-ui-list-keys harness-wiki-mode-map #'harness-wiki-next #'harness-wiki-previous)
@@ -680,10 +724,11 @@
   "s" #'harness-wiki-sync "v" #'harness-wiki-changes "!" #'harness-wiki-health
   "l" #'harness-wiki-insert-link "o" #'harness-wiki-follow "T" #'harness-wiki-toc)
 
+(define-key harness-wiki-map "G" #'harness-wiki-links)
 (define-key harness-wiki-map "J" #'harness-wiki-task)
 (emacs-harness-ui-prefix
  harness-wiki-map "Wiki"
- '((harness-wiki-task . "Create local task") (harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
+ '((harness-wiki-links . "Link graph") (harness-wiki-task . "Create local task") (harness-wiki . "Open overview") (harness-wiki-jump . "Find page")
    (harness-wiki-search . "Search contents") (harness-wiki-agenda . "Agenda")
    (harness-wiki-tag . "Browse tag") (harness-wiki-related . "Connections")
    (harness-wiki-capture . "Capture evidence") (harness-wiki-article . "New article")
@@ -692,7 +737,7 @@
    (harness-wiki-sync . "Sync") (harness-wiki-changes . "Review changes")
    (harness-wiki-health . "Link health") (harness-wiki-insert-link . "Insert link")
    (harness-wiki-follow . "Follow link") (harness-wiki-toc . "Update contents"))
- '(("Navigate" harness-wiki harness-wiki-jump harness-wiki-search harness-wiki-related
+ '(("Navigate" harness-wiki harness-wiki-links harness-wiki-jump harness-wiki-search harness-wiki-related
      harness-wiki-follow harness-wiki-tag harness-wiki-agenda)
    ("Write" harness-wiki-task harness-wiki-capture harness-wiki-article harness-wiki-insert-link harness-wiki-toc)
    ("Discuss" harness-wiki-chat harness-wiki-discuss harness-wiki-ingest harness-wiki-review)))

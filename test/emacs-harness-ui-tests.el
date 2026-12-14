@@ -3,6 +3,15 @@
 ;; SPDX-License-Identifier: MIT
 
 (require 'ert)
+(require 'emacs-harness-graph)
+
+(ert-deftest harness-graph-bounds-cycles-and-wide-neighborhoods ()
+  (let* ((edges (lambda (id reverse)
+                  (if reverse '(0) (if (= id 0) (number-sequence 1 5000) '(0)))))
+         (rows (emacs-harness-graph-rows 0 #'number-to-string edges '("Out" "In") 6)))
+    (should (<= (length rows) 103))
+    (should (= (cl-count nil rows :key #'car) 1))
+    (should (string-match-p "↻" (aref (cadr (car (last rows))) 1)))))
 (require 'emacs-harness-ui)
 
 (ert-deftest emacs-harness-ui-prioritizes-actions ()

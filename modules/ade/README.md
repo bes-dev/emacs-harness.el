@@ -23,6 +23,7 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 | Key after C-c h | Action |
 |---|---|
 | o | Toggle workspace layout |
+| z | Manage named workspaces |
 | j | Open the task board |
 | h | Search retained messages |
 | P | Customize storage settings |
@@ -236,6 +237,27 @@ chat leaves existing segments in `workspace.eld.history/`. Remove that
 directory with Emacs closed to clear the local message archive. The ACP
 agent manages its own history separately.
 
+### Named workspaces
+
+Mark managed chats with `m` in the sidebar, press `Z` or `C-c h z`, then
+`N` to create and select a workspace. Start with no marks for an empty
+workspace. New managed chats and tasks join the selected workspace.
+A chat can appear in several workspaces. A task belongs to one workspace
+or to the global board.
+
+Use Return to switch, `m` to toggle a saved chat, `R` to rename and `D`
+to remove a workspace after confirmation. The **All** row shows all chats
+and tasks, including those from deleted workspaces. Switching clears
+broadcast marks. Existing sessions and deliveries continue in the
+background. Use `C-c h r` explicitly to reopen the selected workspace's
+saved chats.
+
+The sidebar, numbered shortcuts, cycling, attention, live search and task
+board follow this selection. The review queue, outbox, history, saved
+groups, worktrees and draft storage are shared. Opening a task from global
+review can select its workspace. Workspaces share a local state file and
+the most recent layout snapshot. They provide no security isolation.
+
 ### Task board
 
 Use `J` in the sidebar or `C-c h j` anywhere. Press `N` to capture a
@@ -245,12 +267,17 @@ capture, assignment, navigation or completion.
 
 | Key | Action |
 |---|---|
-| b | Toggle a prerequisite. Cycles are rejected |
+| b | Toggle a prerequisite in the same workspace. Cycles are rejected |
+| G | Explore prerequisites and dependent tasks |
 | a | Assign a saved conversation |
 | s | Confirm sending the title to that exact idle session |
 | RET | Visit the live chat or the source of an unassigned task |
 | d / u | Complete locally or reopen |
 | D | Confirm deletion of an unreferenced task |
+
+In the graph, `n/p` select nodes, `TAB` centers a branch, `l/r` go back
+and forward, `+/-` change depth and `j` jumps to a task. Return selects
+the task on the board.
 
 An answer enters **Review** in `C-c h v`. Inspect the chat before marking
 the task done. If a running task survives a restart its status becomes

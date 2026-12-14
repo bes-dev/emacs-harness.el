@@ -639,6 +639,22 @@ In `*scratch*` evaluate
 Type, hide and evaluate again. The draft survives in memory. Recovery after restart requires an explicit persistence decision.
 
 <a id="applications"></a>
+### Directed graphs
+
+Call `emacs-harness-graph-open` from a stable owner buffer. Supply a
+table name, root ID, label function, adjacency function, two direction
+labels, a visitor and a completion provider. The optional final function
+visits an edge in source-to-destination order even on a backlink row.
+The adjacency function takes an ID and a reverse flag. Use local data
+and stable IDs. Build expensive indexes outside the drawing callback.
+
+The view starts at two levels and supports one to six. Each direction
+has a 100-row budget. Focus a branch with TAB or jump directly with
+`j` to explore a large graph. Call `emacs-harness-table-update` from the
+owner when new data arrives. Verify cyclic links, shared descendants,
+removed targets and a high fan-out node. Run `scripts/task-flow.el`
+through `make integration` to exercise both consumers.
+
 ### Durable drafts, history and tasks
 
 Use separate lifetimes for editable input, published messages and work

@@ -18,6 +18,19 @@ Open an existing local directory with `M-x harness-wiki-open` or press `C-c k w`
 
 For an empty directory wait for the first index, press `N`, enter `demo`, `guides` and `First trip`, add a task such as `- [ ] Check the timetable`, then save with `C-x C-s`. Press `C-c k a`, visit the task with Return and toggle it with `C-c C-t`. Save, then open the overview again. The project exists without a hand-written index.
 
+## Link graph
+
+Press `G` on a page row or `C-c k G` in an article. The graph follows
+resolved links, source maps and backlinks in the current local index.
+Refresh the overview with `g` to include recent edits. Link health lists
+missing and ambiguous targets separately.
+
+Use `n/p` to move, `TAB` to focus a node, `l/r` to retrace a route,
+`+/-` to adjust depth and `j` to jump by page ID. Return opens the page.
+On a branch, `o` visits the first matching reference in the linking page,
+including a source declaration. A cycle is marked ↻ and a repeated
+branch is marked ↩. Use `q` to leave the graph.
+
 ## Local edits and tasks
 
 Refresh the overview with `g` or search with `/` to include unsaved

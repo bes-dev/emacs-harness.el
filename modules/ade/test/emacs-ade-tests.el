@@ -10,7 +10,8 @@
   "Run BODY with independent chats A and B in disposable windows."
   (declare (indent 0))
   `(save-window-excursion
-     (let ((emacs-ade-state-file nil) (emacs-ade--catalog nil) (emacs-ade--tasks nil) (emacs-ade--groups nil)
+     (let ((emacs-ade-state-file nil) (emacs-ade--space nil) (emacs-ade--spaces nil)
+           (emacs-ade--catalog nil) (emacs-ade--tasks nil) (emacs-ade--groups nil)
            (emacs-ade--buffers nil)
            (emacs-ade--feed nil)
            (emacs-ade--name " *workspace test*")
@@ -544,6 +545,30 @@
 
 
 
+(ert-deftest ade-workspace-is-a-view-over-running-chats ()
+  (ade-keys-with-chats
+    (setq emacs-ade--buffers (list a b))
+    (with-current-buffer a (setq emacs-ade--id "A"))
+    (with-current-buffer b (setq emacs-ade--id "B"))
+    (emacs-ade-spaces-create "One")
+    (should-not (emacs-ade--visible))
+    (cl-letf (((symbol-function 'emacs-ade--pick-chat) (lambda () "B")))
+      (emacs-ade-spaces-member "One"))
+    (should (equal (emacs-ade--visible) (list b)))
+    (let ((task (emacs-ade-tasks-create "Only one")))
+      (emacs-ade-spaces-create "Two")
+      (should-not (emacs-ade-tasks--rows))
+      (should (eq a (emacs-ade--live "A")))
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "New"))
+                ((symbol-function 'yes-or-no-p) (lambda (_) t)))
+        (emacs-ade-spaces-rename "One")
+        (should (equal "New" (plist-get task :space)))
+        (emacs-ade-spaces-delete "New"))
+      (emacs-ade-spaces-switch :all)
+      (should (equal (emacs-ade--visible) (list a b)))
+      (should (eq task (car emacs-ade--tasks)))
+      (should-not (plist-get task :space)))))
+
 (ert-deftest ade-local-task-through-review ()
   (ade-keys-with-chats
     (setq emacs-ade--catalog '(("alpha-id" :name "Alpha" :session "session"))
@@ -567,7 +592,10 @@
               (execute-kbd-macro "s")
               (should (equal sent (list a "Review docs" "Review docs")))
               (should-error (emacs-ade-tasks-send id))
+              (emacs-ade-spaces-create "Elsewhere")
               (emacs-harness-delivery-finish receipt 'done)
+              (should-not (emacs-ade-tasks--rows))
+              (emacs-ade-spaces-switch :all)
               (should (eq (plist-get task :state) 'review))
               (should (emacs-ade-tasks--reviews))
               (execute-kbd-macro "d")

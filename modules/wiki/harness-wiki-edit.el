@@ -108,7 +108,7 @@
 
 (defun harness-wiki-page-actions ()
   "Offer page operations while respecting read-only source material."
-  (append '(("Heading" . harness-wiki-heading) ("Connections" . harness-wiki-related)
+  (append '(("Link graph" . harness-wiki-links) ("Heading" . harness-wiki-heading) ("Connections" . harness-wiki-related)
             ("Follow link" . harness-wiki-follow) ("Find page" . harness-wiki-jump)
             ("Search" . harness-wiki-search) ("Home" . harness-wiki)
             ("Discuss" . harness-wiki-discuss) ("Chat" . harness-wiki-chat)

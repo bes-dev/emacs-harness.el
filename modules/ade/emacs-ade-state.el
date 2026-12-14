@@ -26,6 +26,8 @@
   :type '(choice file (const nil)) :group 'emacs-ade)
 
 (defvar emacs-ade--catalog nil "Alist of stable IDs and saved chat descriptors.")
+(defvar emacs-ade--spaces nil "Workspace names mapped to managed chat IDs.")
+(defvar emacs-ade--space nil "Selected workspace or nil for all conversations.")
 (defvar emacs-ade--tasks nil "Local task graph.")
 (defvar emacs-ade--groups nil "Named groups of stable chat IDs.")
 (defvar emacs-ade--trees nil "Linked worktrees created from this workspace.")
@@ -40,6 +42,18 @@
 (declare-function emacs-ade--notify "emacs-ade" ())
 (declare-function emacs-ade "emacs-ade" ())
 (declare-function emacs-ade-refresh "emacs-ade" ())
+
+(defun emacs-ade--members ()
+  "Return the current workspace chat IDs."
+  (cdr (assoc emacs-ade--space emacs-ade--spaces)))
+
+(defun emacs-ade--visible ()
+  "Return registered buffers in the current workspace."
+  (if (not emacs-ade--space) emacs-ade--buffers
+    (let ((ids (emacs-ade--members)))
+      (cl-loop for buf in emacs-ade--buffers
+               when (and (buffer-live-p buf) (member (buffer-local-value 'emacs-ade--id buf) ids))
+               collect buf))))
 
 (defun emacs-ade--live (id)
   "Return the current buffer for ID, if any."
@@ -79,6 +93,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
              (setq emacs-ade-checkpoint--recovered nil
                    emacs-ade--catalog (plist-get data :chats)
                    emacs-ade--groups (plist-get data :groups)
+                   emacs-ade--spaces (plist-get data :spaces)
+                   emacs-ade--space (car (assoc (plist-get data :space) emacs-ade--spaces))
                    emacs-ade--tasks
                    (mapcar (lambda (task)
                              (when (eq (plist-get task :state) 'running)
@@ -111,6 +127,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
     (emacs-harness-store-write
      emacs-ade-state-file
      (copy-tree (list :version 1 :chats emacs-ade--catalog :groups emacs-ade--groups
+                      :spaces emacs-ade--spaces :space emacs-ade--space
                       :tasks emacs-ade--tasks :trees emacs-ade--trees :snapshot emacs-ade--snapshot
                       :selected emacs-ade--active-group :preferences emacs-ade--preferences))
      (lambda (_ok why)
@@ -140,6 +157,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                     :name (buffer-name) :alias emacs-ade--alias :archived emacs-ade--archived
                     :session (emacs-harness-chat-id))
               emacs-ade--catalog)
+        (when-let* ((space (assoc emacs-ade--space emacs-ade--spaces)))
+          (push emacs-ade--id (cdr space)))
         (emacs-ade--save))
       (require 'emacs-ade-checkpoint)
       (emacs-ade-checkpoint-watch)
@@ -201,6 +220,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
             (assoc-delete-all id (plist-get emacs-ade--snapshot :sessions))
             (plist-get emacs-ade--snapshot :drafts)
             (assoc-delete-all id (plist-get emacs-ade--snapshot :drafts))))
+    (dolist (entry emacs-ade--spaces)
+      (setcdr entry (remove id (cdr entry))))
     (setq emacs-ade--catalog (assoc-delete-all id emacs-ade--catalog)
           emacs-ade--groups
           (delq nil (mapcar (lambda (pair)
@@ -243,6 +264,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
   (emacs-ade--ready)
   (let ((ids (cdr (assoc name emacs-ade--groups))) members missing)
     (unless ids (user-error "Unknown group"))
+    (when (and emacs-ade--space (cl-set-difference ids (emacs-ade--members) :test #'equal))
+      (user-error "Switch to All before opening a group outside this workspace"))
     (dolist (id ids)
       (condition-case err (push (emacs-ade--reopen id) members)
         (error (push (error-message-string err) missing))))
@@ -566,8 +589,10 @@ Use this command on startup only if opening agents is desired."
   (if (consp emacs-ade--loaded)
       (push (lambda () (emacs-ade--restore-from origin)) emacs-ade--after-load)
     (emacs-ade--ready)
-    (let ((ids (or (plist-get emacs-ade--snapshot :open)
-                   (reverse (mapcar #'car emacs-ade--catalog)))))
+    (let ((ids (if emacs-ade--space (emacs-ade--members)
+                 (or (plist-get emacs-ade--snapshot :open)
+                     (reverse (mapcar #'car emacs-ade--catalog))))))
+      (when (and emacs-ade--space (null ids)) (user-error "Workspace has no chats"))
       (unless (or ids (and emacs-ade-save-drafts (plist-get emacs-ade--snapshot :compositions)))
         (user-error "No saved conversations"))
       (setq emacs-ade--restoring (list 'restore))

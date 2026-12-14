@@ -24,7 +24,7 @@
 (require 'emacs-ade-files)
 (require 'emacs-ade-room)
 (require 'emacs-ade-history)
-(require 'emacs-ade-tasks)
+(require 'emacs-ade-spaces)
 (require 'emacs-ade-review)
 (require 'emacs-ade-checkpoint)
 
@@ -49,7 +49,7 @@
                   (and (buffer-live-p buf)
                        (not (buffer-local-value 'emacs-ade--snooze buf))
                        (buffer-local-value 'emacs-ade--since buf)))
-                emacs-ade--buffers)))
+                (emacs-ade--visible))))
     (setq emacs-ade--indicator
           (if (zerop count) "" (format " Agents[%d]" count)))
     (force-mode-line-update t))
@@ -132,7 +132,7 @@ also request it unless this view is already being read."
 (defun emacs-ade--waiting ()
   "Return live views needing attention, oldest first."
   (let ((age (lambda (buf) (buffer-local-value 'emacs-ade--since buf))))
-    (sort (cl-loop for buf in emacs-ade--buffers
+    (sort (cl-loop for buf in (emacs-ade--visible)
                    when (and (buffer-live-p buf) (not (buffer-local-value 'emacs-ade--snooze buf))
                              (funcall age buf)) collect buf)
           (lambda (a b) (< (funcall age a) (funcall age b))))))
@@ -268,7 +268,7 @@ also request it unless this view is already being read."
                           (with-current-buffer buf
                             (and (derived-mode-p 'emacs-harness-chat-mode)
                                  (not emacs-ade--archived) (equal default-directory dir)))))
-                   emacs-ade--buffers)))
+                   (emacs-ade--visible))))
     (unless members (user-error "No live chats for this project"))
     (setq emacs-ade--marks members emacs-ade--group t)
     (emacs-ade-refresh)))
@@ -336,7 +336,7 @@ also request it unless this view is already being read."
   "Render a KIND row for BUF or a specific EVENT."
   (let ((start (point)) (item (list kind buf event))
         (number (and (eq kind 'live)
-                     (cl-position buf emacs-ade--buffers))))
+                     (cl-position buf (emacs-ade--visible)))))
     (insert (if (and number (< number 9)) (format "%d" (1+ number)) " ")
             (if (memq buf emacs-ade--marks) "* " "  ")
             (propertize (emacs-ade--label buf)
@@ -356,13 +356,15 @@ also request it unless this view is already being read."
   (let ((item (emacs-ade--item))
         (top (get-text-property (min (window-start (get-buffer-window (current-buffer)))
                                      (point-max)) 'harness-item))
-        (live (cl-remove-if-not #'buffer-live-p emacs-ade--buffers))
+        (live (cl-remove-if-not #'buffer-live-p (emacs-ade--visible)))
         (waiting (emacs-ade--waiting))
         (inhibit-read-only t))
     (setq emacs-ade--marks
           (cl-remove-if-not (lambda (buf) (memq buf live)) emacs-ade--marks)
           emacs-ade--rows nil)
     (erase-buffer)
+    (when emacs-ade--space
+      (insert (propertize (concat " Workspace · " emacs-ade--space "  Z switch\n") 'face 'bold)))
     (when emacs-ade--state-error (insert (propertize emacs-ade--state-error 'face 'error) "\n"))
     (when (consp emacs-ade--loaded) (insert " Loading metadata…\n"))
     (when (or emacs-ade--catalog emacs-ade--groups)
@@ -504,7 +506,7 @@ also request it unless this view is already being read."
   (let* ((source (emacs-ade--target (emacs-ade--item)))
          (events (reverse (seq-take (seq-filter (lambda (ev) (eq source (car ev)))
                                                 emacs-ade--feed) 6)))
-         (choices (cl-loop for buf in emacs-ade--buffers
+         (choices (cl-loop for buf in (emacs-ade--visible)
                            when (and (not (eq buf source)) (ignore-errors (emacs-ade--recipient buf)))
                            collect (cons (format "%s  %s" (buffer-name buf)
                                                  (buffer-local-value 'default-directory buf))
@@ -533,7 +535,7 @@ also request it unless this view is already being read."
   (interactive)
   (let* ((mark (or (tabulated-list-get-id) (user-error "Select a match")))
          (source (marker-buffer mark)) (text emacs-ade--query))
-    (unless (and (buffer-live-p source) (memq source emacs-ade--buffers)
+    (unless (and (buffer-live-p source) (memq source (emacs-ade--visible))
                  (with-current-buffer source
                    (and (derived-mode-p 'emacs-harness-chat-mode)
                         (<= (+ mark (length text)) emacs-harness-chat--tail)
@@ -548,7 +550,7 @@ also request it unless this view is already being read."
 (defun emacs-ade-search-refresh (&rest _)
   "Search the current live transcripts, excluding all draft text."
   (interactive)
-  (let ((sources (cl-loop for buf in emacs-ade--buffers
+  (let ((sources (cl-loop for buf in (emacs-ade--visible)
                           when (and (buffer-live-p buf)
                                     (with-current-buffer buf
                                       (and (derived-mode-p 'emacs-harness-chat-mode)
@@ -614,14 +616,14 @@ also request it unless this view is already being read."
   "Select a conversation by directory, name or recent message excerpt."
   (interactive)
   (let (items)
-    (dolist (buf emacs-ade--buffers)
+    (dolist (buf (emacs-ade--visible))
       (when (buffer-live-p buf)
         (push (cons (format "%s  %s  %s" (emacs-ade--label buf)
                             (buffer-local-value 'default-directory buf)
                             (buffer-local-value 'emacs-ade--summary buf))
                     (list 'live buf)) items)))
     (cl-loop for event in emacs-ade--feed for i from 1
-             do (push (cons (format "%s  %s  %s  #%d" (buffer-name (car event))
+             when (memq (car event) (emacs-ade--visible)) do (push (cons (format "%s  %s  %s  #%d" (buffer-name (car event))
                                     (cadr event) (nth 2 event) i)
                             (list 'feed (car event) event)) items))
     (unless items (user-error "No live conversations"))
@@ -654,7 +656,7 @@ also request it unless this view is already being read."
 (defun emacs-ade-number (number)
   "Visit live conversation NUMBER as printed in the sidebar."
   (interactive (list (- last-command-event ?0)))
-  (let ((buf (and (> number 0) (nth (1- number) emacs-ade--buffers))))
+  (let ((buf (and (> number 0) (nth (1- number) (emacs-ade--visible)))))
     (unless (buffer-live-p buf) (user-error "No conversation %d" number))
     (emacs-ade--visit (list 'live buf))
     (when (derived-mode-p 'emacs-harness-chat-mode) (emacs-harness-chat-focus))))
@@ -662,7 +664,7 @@ also request it unless this view is already being read."
 (defun emacs-ade-cycle (&optional step)
   "Cycle by STEP through live conversations in registration order."
   (interactive "p")
-  (let* ((views emacs-ade--buffers)
+  (let* ((views (emacs-ade--visible))
          (index (cl-position (or emacs-harness-composer-owner (current-buffer)) views)))
     (unless views (user-error "No conversations"))
     (emacs-ade-number
@@ -678,7 +680,7 @@ also request it unless this view is already being read."
   (let ((buf (cadr (emacs-ade--item))))
     (append
      '(("Review center" . emacs-ade-review)
-       ("Task board" . emacs-ade-tasks)
+       ("Workspaces" . emacs-ade-spaces) ("Task board" . emacs-ade-tasks)
        ("Message history" . emacs-ade-history)
        ("Outbox" . emacs-ade-outbox) ("Search all messages" . emacs-ade-search)
        ("Open room" . emacs-ade-room)
@@ -758,7 +760,7 @@ also request it unless this view is already being read."
     map)
   "Keys for live conversations.")
 
-(dolist (pair '(("J" . emacs-ade-tasks) ("h" . emacs-ade-history) ("V" . emacs-ade-review) ("i" . emacs-ade-inspect)
+(dolist (pair '(("Z" . emacs-ade-spaces) ("J" . emacs-ade-tasks) ("h" . emacs-ade-history) ("V" . emacs-ade-review) ("i" . emacs-ade-inspect)
                 ("!" . emacs-ade-outbox) ("H" . emacs-ade-handoff) ("F" . emacs-ade-search) ("T" . emacs-ade-room) ("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
                 ("e" . emacs-ade-rename) ("A" . emacs-ade-archive)
                 ("v" . emacs-ade-archive-view) ("z" . emacs-ade-snooze)
@@ -786,7 +788,7 @@ also request it unless this view is already being read."
               '(:eval (emacs-harness-ui-format
                        (emacs-harness-ui-line
                         (1- (window-body-width))
-                        (format " Agents %d" (length emacs-ade--buffers))
+                        (format " Agents %d" (length (emacs-ade--visible)))
                         (format "%d marked" (length emacs-ade--marks)) "/ search" "f files" "d git")))
               mode-line-format
               (emacs-harness-ui-bar
@@ -852,6 +854,7 @@ On wide frames also inspect the current project's files."
   (interactive)
   (customize-group 'emacs-ade))
 
+(define-key emacs-ade-map "z" #'emacs-ade-spaces)
 (define-key emacs-ade-map "P" #'emacs-ade-privacy)
 (define-key emacs-ade-map "j" #'emacs-ade-tasks)
 (define-key emacs-ade-map "h" #'emacs-ade-history)
@@ -867,7 +870,7 @@ On wide frames also inspect the current project's files."
 
 (emacs-harness-ui-prefix
  emacs-ade-map "Workspace"
- '((emacs-ade-privacy . "Storage settings") (emacs-ade-tasks . "Task board") (emacs-ade-history . "Message history") (emacs-ade-review . "Review center") (emacs-ade-inspect . "Inspect context")
+ '((emacs-ade-spaces . "Workspaces") (emacs-ade-privacy . "Storage settings") (emacs-ade-tasks . "Task board") (emacs-ade-history . "Message history") (emacs-ade-review . "Review center") (emacs-ade-inspect . "Inspect context")
    (emacs-ade-outbox . "Outbox") (emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
    (emacs-ade-files . "Project files") (emacs-ade-changes . "Git changes")
    (emacs-ade-group-number . "Numbered group")
@@ -879,7 +882,7 @@ On wide frames also inspect the current project's files."
  '(("Conversations" emacs-ade-tasks emacs-ade-history emacs-ade emacs-ade-search emacs-ade-new emacs-ade-find emacs-ade-next-attention
      emacs-ade-cycle emacs-ade-cycle-back emacs-ade-number)
    ("Groups" emacs-ade-room emacs-ade-group-number)
-   ("Workspace" emacs-ade-privacy emacs-ade-review emacs-ade-inspect emacs-ade-dashboard emacs-ade-files emacs-ade-changes
+   ("Workspace" emacs-ade-spaces emacs-ade-privacy emacs-ade-review emacs-ade-inspect emacs-ade-dashboard emacs-ade-files emacs-ade-changes
     emacs-ade-worktrees emacs-ade-restore-workspace)))
 
 (defvar emacs-ade-navigation-mode-map

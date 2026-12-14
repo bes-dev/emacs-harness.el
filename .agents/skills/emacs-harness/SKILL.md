@@ -14,6 +14,7 @@ Resolve this skill through symlinks. The checkout is three directories above thi
    Reuse `emacs-harness-table-open` for owned lists, `emacs-harness-anchor-capture` and `emacs-harness-anchor-resolve-many` for persisted text positions, and `emacs-harness-delivery-watch` for outcomes. Keep programmatic turns separate from pending chat attachments with `emacs-harness-chat-submit-isolated`.
    For docked editors, context disclosures and review rows use the contracts in [Compose, inspect and review](../../../docs/ui-cookbook.md#47-compose-inspect-and-review). Test both inline and docked input, including a late reply while another draft is active.
    For [durable drafts, history and tasks](../../../docs/ui-cookbook.md#durable-drafts-history-and-tasks), keep user text opt-in, separate local sources from prompts and verify interrupted delivery with `python3 modules/ade/scripts/restart.py`.
+   For [directed graphs](../../../docs/ui-cookbook.md#directed-graphs) use `emacs-harness-graph-open`. Test navigation in `scripts/task-flow.el` and preserve background delivery when changing ADE workspace views.
 5. Follow the closest complete consumer.
    - [ADE](../../../modules/ade/README.md) and [workshop](../../../modules/ade/docs/agent-workspaces.md) for multi-agent attention, worktrees, recovery and PTY measurements.
    - [Genie](../../../modules/genie/README.md) for validation, reversible actions and Git review.
