@@ -231,7 +231,7 @@ changes in the config goes through the wish pipeline."
   (interactive)
   (emacs-harness-live-remember-place)
   (pop-to-buffer (genie--buffer))
-  (goto-char (point-max)))
+  (emacs-harness-chat-focus))
 
 ;;;###autoload
 (defun genie-abort ()

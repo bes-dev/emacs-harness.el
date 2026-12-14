@@ -18,6 +18,7 @@
 
 (require 'coauthor-agent)
 (require 'emacs-harness-ui)
+(require 'emacs-harness-inspect)
 
 (defcustom coauthor-margin-width 60
   "How many columns the margin takes."
@@ -84,7 +85,7 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
     (with-current-buffer buffer
       (unless (eq coauthor-notes-doc doc)
         (coauthor-margin-mode)
-        (setq coauthor-notes-doc doc
+        (setq emacs-harness-inspect-owner doc coauthor-notes-doc doc
               display-line-numbers nil)))
     buffer))
 
@@ -518,7 +519,7 @@ A view of one note ends where its field starts."
       (let ((note (if (eq coauthor-margin-view 'note) coauthor-notes-current row)))
         (append
          (when emacs-harness-job '(("Stop and clear queue" . coauthor-stop)))
-         '(("Activity log" . coauthor-log) ("Toggle key reference" . coauthor-help))
+         '(("Inspect context" . coauthor-inspect) ("Activity log" . coauthor-log) ("Toggle key reference" . coauthor-help))
          (when (eq coauthor-margin-view 'note) '(("Toggle history" . coauthor-history)))
          (when (and (not field) (eq coauthor-margin-view 'note)
                     (not emacs-harness-job)

@@ -54,6 +54,7 @@
 (require 'genie-packages)
 (require 'genie-chat)
 (require 'emacs-harness)
+(require 'emacs-harness-review)
 (require 'genie-trail)
 
 (defcustom genie-config-root user-emacs-directory
@@ -805,9 +806,19 @@ nothing was changed"
                         (when (eq genie--state 'reviewing)
                           '(("Apply wish" . genie-apply) ("Reject wish" . genie-reject)))
                         '(("Close" . quit-window)))))
+  (emacs-harness-review-register #'genie--review-items)
   (setq buffer-read-only t)
   (push (cons 'buffer-read-only genie-diff--override-map)
         minor-mode-overriding-map-alist))
+
+(defun genie--review-items ()
+  "Expose only an active, rendered review for the current configuration."
+  (when (and (eq genie--state 'reviewing) genie--review-signature
+             (eq (current-buffer) (get-buffer genie-diff-buffer)))
+    (list (emacs-harness-review-item
+           :id genie--review-signature :kind 'wish :title (or genie--wish "Review pending")
+           :detail (string-join genie--changed "\n")
+           :visit (lambda () (goto-char (point-min)))))))
 
 (defvar genie--cancel-review nil "Cancel the currently rendering diff.")
 
@@ -902,6 +913,7 @@ nothing was changed"
   "Forget the pending wish's change set."
   (genie--stop-review)
   (setq genie--review-signature nil)
+  (emacs-harness-review-changed)
   (setq genie--changed nil genie--created nil genie--verdict nil
         genie--cautions nil genie--repairs 0))
 

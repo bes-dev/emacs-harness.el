@@ -469,6 +469,9 @@
               (should (eq (window-buffer (selected-window)) view))
               (should (string-search "failed" (buffer-string)))
               (should (string-search "refused" (buffer-string)))
+              (with-current-buffer draft
+                (should (eq 'delivery (emacs-harness-review-item-kind
+                                       (car (emacs-harness-review-items))))))
               (quit-window)
               (switch-to-buffer draft)
               (should (equal (buffer-string) "Review"))
@@ -479,6 +482,65 @@
                           (zerop (with-current-buffer draft (buffer-size)))))))
         (dolist (buf (list view draft))
           (when (buffer-live-p buf) (kill-buffer buf)))))))
+
+
+(ert-deftest ade-review-questions-and-stale-navigation ()
+  (ade-keys-with-chats
+    (let ((emacs-ade-review--owner nil) (emacs-ade-review--view nil)
+          (emacs-ade-review--kind nil) answered)
+      (unwind-protect
+          (progn
+            (with-current-buffer a
+              (setq emacs-harness-chat--failure "Offline"))
+            (with-current-buffer b
+              (setq emacs-harness-chat--busy (current-time))
+              (emacs-harness-chat--on-ask
+               '(:mode (:form (:requestedSchema (:properties (:scope (:title "Which scope?"))))))
+               (lambda (_) (setq answered t))))
+            (emacs-ade-review)
+            (set-buffer (window-buffer (selected-window)))
+            (should (derived-mode-p 'emacs-harness-table-mode))
+            (should buffer-read-only)
+            (should (string-search "Which scope?" (buffer-string)))
+            (should (string-search "Offline" (buffer-string)))
+            (let ((key (tabulated-list-get-id)))
+              (should (eq (car key) b))
+              (execute-kbd-macro (kbd "RET"))
+              (should (eq (current-buffer) b))
+              (should-not answered)
+              (setq emacs-harness-chat--questions nil)
+              (should-error (emacs-harness-review-resolve key)))
+            (emacs-ade-review)
+            (set-buffer (window-buffer (selected-window)))
+            (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "failure")))
+              (execute-kbd-macro "f"))
+            (should (eq emacs-ade-review--kind 'failure))
+            (with-current-buffer a (setq emacs-harness-chat--failure nil))
+            (execute-kbd-macro "g")
+            (should-not tabulated-list-entries)
+            (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "all")))
+              (execute-kbd-macro "f"))
+            (should-not emacs-ade-review--kind))
+        (when (buffer-live-p emacs-ade-review--owner)
+          (kill-buffer emacs-ade-review--owner))))))
+
+(ert-deftest ade-docked-cycle-retains-independent-input ()
+  (ade-keys-with-chats
+    (let ((emacs-harness-chat-input-style 'auto))
+      (emacs-ade-number 1)
+      (set-buffer (window-buffer (selected-window)))
+      (should (eq emacs-harness-composer-owner a))
+      (insert "one")
+      (emacs-ade-cycle)
+      (set-buffer (window-buffer (selected-window)))
+      (should (eq emacs-harness-composer-owner b))
+      (insert "two")
+      (should (= 1 (cl-count-if (lambda (win) (window-parameter win 'harness-composer))
+                                (window-list))))
+      (should (equal "one" (with-current-buffer a (emacs-harness-chat-input-text))))
+      (should (equal "two" (with-current-buffer b (emacs-harness-chat-input-text))))
+      (dolist (chat (list a b))
+        (with-current-buffer chat (emacs-harness-chat--replace-input ""))))))
 
 
 (provide 'emacs-ade-tests)

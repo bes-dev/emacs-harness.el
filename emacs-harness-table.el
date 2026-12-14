@@ -14,6 +14,7 @@
 (defvar-local emacs-harness-table-owner nil "Source buffer of this view.")
 (defvar-local emacs-harness-table--source nil "Function producing tabulated entries.")
 (defvar-local emacs-harness-table--actions nil "Bound row actions for this view.")
+(defvar-local emacs-harness-table--general nil "Commands available even with no rows.")
 (defvar-local emacs-harness-table--views nil "Tables opened by this buffer.")
 
 (defun emacs-harness-table--close ()
@@ -46,14 +47,14 @@
         (when (derived-mode-p 'emacs-harness-table-mode)
           (emacs-harness-table-refresh))))))
 
-(defun emacs-harness-table--run (fn)
-  "Run FN for the row at point after verifying its identity."
-  (let ((id (or (tabulated-list-get-id) (user-error "Choose a row")))
+(defun emacs-harness-table--run (fn general)
+  "Run FN after checking row identity, or pass nil for GENERAL commands."
+  (let ((id (unless general (or (tabulated-list-get-id) (user-error "Choose a row"))))
         (source emacs-harness-table--source)
         (view (current-buffer)))
     (unless (buffer-live-p emacs-harness-table-owner) (user-error "Source closed"))
     (with-current-buffer emacs-harness-table-owner
-      (unless (assoc id (funcall source)) (user-error "Row changed.  Press g to refresh"))
+      (unless (or general (assoc id (funcall source))) (user-error "Row changed.  Press g to refresh"))
       (funcall fn id))
     (when (buffer-live-p view)
       (with-current-buffer view (emacs-harness-table-refresh)))))
@@ -65,14 +66,17 @@
               emacs-harness-ui-actions
               (lambda ()
                 (append (and (tabulated-list-get-id) emacs-harness-table--actions)
+                        emacs-harness-table--general
                         '(("Refresh" . revert-buffer) ("Close" . quit-window)))))
   (hl-line-mode 1))
 
-(defun emacs-harness-table-open (name columns source actions)
+(defun emacs-harness-table-open (name columns source actions &optional same-window)
   "Open an owned read-only table NAME with COLUMNS and rows from SOURCE.
 Each entry from SOURCE is (ID VECTOR) as in `tabulated-list-mode'.
 Each element of ACTIONS is (KEY LABEL FUNCTION).  FUNCTION receives the
-selected ID in the source buffer.  Use unique stable IDs without secrets."
+selected ID in the source buffer.  A fourth element, the symbol ALWAYS,
+enables a command without a row and passes nil.  With SAME-WINDOW,
+use the selected window.  Use unique stable IDs without secrets."
   (let* ((owner (current-buffer))
          (slot (assoc name emacs-harness-table--views))
          (view (or (and (buffer-live-p (cdr slot)) (cdr slot))
@@ -87,10 +91,13 @@ selected ID in the source buffer.  Use unique stable IDs without secrets."
       (let ((map (make-sparse-keymap)) hints)
         (set-keymap-parent map emacs-harness-table-mode-map)
         (emacs-harness-ui-list-keys map #'emacs-harness-ui-next-row #'emacs-harness-ui-previous-row)
-        (pcase-dolist (`(,key ,label ,fn) actions)
-          (let ((cmd (lambda () (interactive) (emacs-harness-table--run fn))))
+        (dolist (action actions)
+          (let* ((key (nth 0 action)) (label (nth 1 action)) (fn (nth 2 action))
+                 (general (eq (nth 3 action) 'always))
+                 (cmd (lambda () (interactive) (emacs-harness-table--run fn general))))
             (define-key map (kbd key) cmd)
-            (push (cons label cmd) emacs-harness-table--actions)
+            (if general (push (cons label cmd) emacs-harness-table--general)
+              (push (cons label cmd) emacs-harness-table--actions))
             (push (list key label cmd) hints)))
         (use-local-map map)
         (setq emacs-harness-table--actions (nreverse emacs-harness-table--actions)
@@ -100,7 +107,7 @@ selected ID in the source buffer.  Use unique stable IDs without secrets."
                        (nreverse hints) '(("g" "refresh" revert-buffer) ("q" "back" quit-window))))))
       (tabulated-list-init-header)
       (emacs-harness-table-refresh))
-    (pop-to-buffer view)
+    (if same-window (pop-to-buffer-same-window view) (pop-to-buffer view))
     view))
 
 (provide 'emacs-harness-table)

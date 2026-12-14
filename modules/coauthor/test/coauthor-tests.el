@@ -575,5 +575,27 @@
         (while (not ranges) (accept-process-output nil .01)))
       (should (equal '((9 . 14) (15 . 19)) ranges)))))
 
+(ert-deftest coauthor-review-and-context-stay-local ()
+  (coauthor-test-with-doc "First.\n\nSecond."
+    (let* ((doc (current-buffer))
+           (coauthor-agent-allow-materials nil)
+           (note (coauthor-notes-add 1 6 "Coauthor" "Fix" :edit "Opening"))
+           (key (list doc (list (plist-get note :id) 'edit))))
+      (coauthor-notes-add 9 15 "You" "Personal annotation")
+      (should (= 1 (length (emacs-harness-review-items))))
+      (should (eq 'edit (emacs-harness-review-item-kind (emacs-harness-review-resolve key))))
+      (coauthor--show 'note 'top note)
+      (let ((items (emacs-harness-inspect--rows)))
+        (should (equal "Disabled" (aref (cadr (assq 'sources items)) 0)))
+        (should (equal "5" (aref (cadr (assq 'passage items)) 1)))
+        (should-not (string-search "Personal annotation" (prin1-to-string items))))
+      (emacs-harness-review-visit key)
+      (should (eq (window-buffer (selected-window)) (with-current-buffer doc (coauthor-margin-buffer))))
+      (with-current-buffer doc
+        (should (equal "First.\n\nSecond." (buffer-string)))
+        (should-not coauthor-test-prompts)
+        (coauthor-reject)
+        (should-error (emacs-harness-review-resolve key))))))
+
 (provide 'coauthor-tests)
 ;;; coauthor-tests.el ends here

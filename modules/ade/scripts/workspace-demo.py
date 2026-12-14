@@ -93,6 +93,8 @@ if __name__ == "__main__":
                        LANG="en_US.UTF-8", HOME=home, LAB_RUN=home,
                        LAB_PYTHON=sys.executable, LAB_SCRIPT=str(HERE))
             args = ["emacs", "-Q", "-L", str(Path(os.environ.get("HARNESS_DIR", HERE.parents[3])).resolve()), "-L", str(HERE.parent.parent), "-l", str(HERE.with_suffix(".el"))]
+            if "--dock" in sys.argv:
+                env["LAB_DOCK"] = "1"
             if "--gui" not in sys.argv:
                 args.insert(1, "-nw")
             check = "--check" in sys.argv

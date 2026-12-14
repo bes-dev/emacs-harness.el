@@ -52,6 +52,8 @@ def run(args, folder):
                LAB_PEERS=str(args.peers), LAB_KEYS="120")
     if args.ade:
         env["ADE_DIR"] = str(args.ade.resolve())
+    if args.dock:
+        env["LAB_DOCK"] = "1"
     if args.worker:
         env["LAB_WORKER"] = "1"
     pid, fd = pty.fork()
@@ -105,6 +107,7 @@ if __name__ == "__main__":
         peer()
     else:
         parser = argparse.ArgumentParser()
+        parser.add_argument("--dock", action="store_true")
         parser.add_argument("--worker", action="store_true")
         parser.add_argument("--ade", type=Path)
         parser.add_argument("--root", type=Path, default=SCRIPT.parent.parent)

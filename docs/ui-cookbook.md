@@ -330,6 +330,25 @@ Registration after settlement still invokes the callback. Distinguish an
 interrupted transport from a definite refusal. For programmatic operations
 use `emacs-harness-chat-submit-isolated` with an explicit attachment list.
 
+### 4.7. Compose, inspect and review
+
+- Create an independent input buffer with `emacs-harness-composer-create`.
+  Its release function receives text and point offset in the owning buffer.
+  Call `emacs-harness-composer-display` on explicit entry. Keep a single
+  authoritative draft and an inline fallback for short windows.
+- Add a local provider to `emacs-harness-inspect-functions`. Return
+  `emacs-harness-context-item` records with stable opaque IDs, scope, label
+  and a lazy preview. Supply a removal function only for entries the
+  user can detach. Keep file reads and network access out of the provider.
+- Use `emacs-harness-review-register` for decision providers. Each
+  `emacs-harness-review-item` has an ID, kind, title, optional detail and
+  a visit function. Call `emacs-harness-review-changed` after state changes.
+  The consumer revalidates the object when visiting. Avoid any action
+  that accepts an edit merely because a row was opened.
+- Table actions can specify a fourth element `always` for commands such
+  as filters that must work on an empty result. They receive nil instead
+  of a selected ID.
+
 <a id="visuals"></a>
 ## 5. Expressive interfaces built from text
 
@@ -626,7 +645,10 @@ Type, hide and evaluate again. The draft survives in memory. Recovery after rest
 
 Stream and input markers, completed-line styling, tool history, action names, links and session browsing already work. The header protects stop and elapsed time on long topics.
 
-Try an explicit multiline composer while keeping one-line input fast. Open two windows on one conversation. `emacs-harness-chat--insert` considers one located window. Test independent scroll positions, one tail follower and undo restricted to input.
+Use `C-c C-d` to dock a separate composer. Open two transcript windows and
+leave one reading history. Stream a response. Only the window following
+the tail should advance. Undo in the editor must affect only its own text.
+Repeat the PTY probe with `python3 scripts/keyboard-load.py --dock --ade modules/ade --worker`.
 
 ### Coauthor
 

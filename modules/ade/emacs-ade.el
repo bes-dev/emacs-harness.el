@@ -23,6 +23,7 @@
 (require 'emacs-ade-worktrees)
 (require 'emacs-ade-files)
 (require 'emacs-ade-room)
+(require 'emacs-ade-review)
 
 (defconst emacs-ade--name "*Harness workspace*")
 (defvar emacs-ade--buffers nil "Live views in creation order.")
@@ -39,6 +40,7 @@
 (defun emacs-ade--notify ()
   "Schedule at most one update for the visible sidebar."
   (emacs-ade-room-notify)
+  (emacs-ade-review-notify)
   (let ((count (cl-count-if
                 (lambda (buf)
                   (and (buffer-live-p buf)
@@ -152,6 +154,8 @@ also request it unless this view is already being read."
 
 (defun emacs-ade--enter-main ()
   "Move from the sidebar to the normal working area."
+  (when (derived-mode-p 'emacs-harness-composer-mode)
+    (emacs-harness-composer-source))
   (when (derived-mode-p 'emacs-ade-sidebar-mode)
     (if (and emacs-ade-keep-sidebar (eq (window-parameter (selected-window) 'window-side) 'left))
         (select-window (emacs-harness-ui-main-window))
@@ -298,7 +302,10 @@ also request it unless this view is already being read."
   (interactive)
   (if (eq (car (emacs-ade--item)) 'folded)
       (emacs-ade-fold)
-    (emacs-ade--visit (emacs-ade--item))))
+    (let ((item (emacs-ade--item)))
+      (emacs-ade--visit item)
+      (when (and (eq (car item) 'live) (derived-mode-p 'emacs-harness-chat-mode))
+        (emacs-harness-chat-focus)))))
 
 ;;;###autoload
 (defun emacs-ade-next-attention ()
@@ -637,20 +644,22 @@ also request it unless this view is already being read."
   (let ((buf (emacs-harness-chat-open
               directory :name (generate-new-buffer-name (format "*ADE: %s*" name)))))
     (emacs-ade--manage buf)
-    (pop-to-buffer-same-window buf)))
+    (pop-to-buffer-same-window buf)
+    (emacs-harness-chat-focus)))
 
 (defun emacs-ade-number (number)
   "Visit live conversation NUMBER as printed in the sidebar."
   (interactive (list (- last-command-event ?0)))
   (let ((buf (and (> number 0) (nth (1- number) emacs-ade--buffers))))
     (unless (buffer-live-p buf) (user-error "No conversation %d" number))
-    (emacs-ade--visit (list 'live buf))))
+    (emacs-ade--visit (list 'live buf))
+    (when (derived-mode-p 'emacs-harness-chat-mode) (emacs-harness-chat-focus))))
 
 (defun emacs-ade-cycle (&optional step)
   "Cycle by STEP through live conversations in registration order."
   (interactive "p")
   (let* ((views emacs-ade--buffers)
-         (index (cl-position (current-buffer) views)))
+         (index (cl-position (or emacs-harness-composer-owner (current-buffer)) views)))
     (unless views (user-error "No conversations"))
     (emacs-ade-number
      (1+ (if index (mod (+ index (or step 1)) (length views)) 0)))))
@@ -664,7 +673,8 @@ also request it unless this view is already being read."
   "Return actions for the selected item."
   (let ((buf (cadr (emacs-ade--item))))
     (append
-     '(("Outbox" . emacs-ade-outbox) ("Search all messages" . emacs-ade-search)
+     '(("Review center" . emacs-ade-review)
+       ("Outbox" . emacs-ade-outbox) ("Search all messages" . emacs-ade-search)
        ("Open room" . emacs-ade-room)
        ("Workspace layout" . emacs-ade-dashboard)
        ("Files" . emacs-ade-files) ("Changes" . emacs-ade-changes)
@@ -674,6 +684,8 @@ also request it unless this view is already being read."
          ("Project feed" . emacs-ade-project-feed)))
      (when (and (buffer-live-p buf) (not (eq (car (emacs-ade--item)) 'folded)))
        (append
+        (when (buffer-local-value 'emacs-harness-inspect-functions buf)
+          '(("Inspect context" . emacs-ade-inspect)))
         '(("Review handoff" . emacs-ade-handoff) ("Label chat" . emacs-ade-rename)
           ("Archive or restore chat" . emacs-ade-archive)
           ("Snooze or wake" . emacs-ade-snooze)
@@ -740,7 +752,8 @@ also request it unless this view is already being read."
     map)
   "Keys for live conversations.")
 
-(dolist (pair '(("!" . emacs-ade-outbox) ("H" . emacs-ade-handoff) ("F" . emacs-ade-search) ("T" . emacs-ade-room) ("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
+(dolist (pair '(("V" . emacs-ade-review) ("i" . emacs-ade-inspect)
+                ("!" . emacs-ade-outbox) ("H" . emacs-ade-handoff) ("F" . emacs-ade-search) ("T" . emacs-ade-room) ("TAB" . emacs-ade-fold) ("P" . emacs-ade-pin)
                 ("e" . emacs-ade-rename) ("A" . emacs-ade-archive)
                 ("v" . emacs-ade-archive-view) ("z" . emacs-ade-snooze)
                 ("t" . emacs-ade-project-feed) ("f" . emacs-ade-files)
@@ -828,6 +841,8 @@ On wide frames also inspect the current project's files."
     map)
   "Optional prefix for sidebar, search and attention.")
 
+(define-key emacs-ade-map "v" #'emacs-ade-review)
+(define-key emacs-ade-map "i" #'emacs-ade-inspect)
 (define-key emacs-ade-map "!" #'emacs-ade-outbox)
 (define-key emacs-ade-map "/" #'emacs-ade-search)
 (define-key emacs-ade-map "t" #'emacs-ade-room)
@@ -838,7 +853,8 @@ On wide frames also inspect the current project's files."
 
 (emacs-harness-ui-prefix
  emacs-ade-map "Workspace"
- '((emacs-ade-outbox . "Outbox") (emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
+ '((emacs-ade-review . "Review center") (emacs-ade-inspect . "Inspect context")
+   (emacs-ade-outbox . "Outbox") (emacs-ade-search . "Search all messages") (emacs-ade-room . "Open room") (emacs-ade-dashboard . "Toggle workspace layout")
    (emacs-ade-files . "Project files") (emacs-ade-changes . "Git changes")
    (emacs-ade-group-number . "Numbered group")
    (emacs-ade . "Browse conversations") (emacs-ade-new . "New chat")
@@ -849,7 +865,7 @@ On wide frames also inspect the current project's files."
  '(("Conversations" emacs-ade emacs-ade-search emacs-ade-new emacs-ade-find emacs-ade-next-attention
      emacs-ade-cycle emacs-ade-cycle-back emacs-ade-number)
    ("Groups" emacs-ade-room emacs-ade-group-number)
-   ("Workspace" emacs-ade-dashboard emacs-ade-files emacs-ade-changes
+   ("Workspace" emacs-ade-review emacs-ade-inspect emacs-ade-dashboard emacs-ade-files emacs-ade-changes
     emacs-ade-worktrees emacs-ade-restore-workspace)))
 
 (defvar emacs-ade-navigation-mode-map

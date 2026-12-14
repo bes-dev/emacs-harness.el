@@ -11,6 +11,7 @@
 (require 'emacs-harness)
 (require 'emacs-harness-chat)
 (require 'emacs-harness-delivery)
+(require 'emacs-harness-review)
 
 (defgroup emacs-ade nil "Agent development environment." :group 'tools)
 (defcustom emacs-ade-state-file (locate-user-emacs-file "emacs-ade/workspace.eld")
@@ -162,7 +163,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 (defun emacs-ade-restore (id)
   "Resume saved chat ID without submitting any work."
   (interactive (list (emacs-ade--pick-chat)))
-  (pop-to-buffer (emacs-ade--reopen id)))
+  (pop-to-buffer (emacs-ade--reopen id))
+  (emacs-harness-chat-focus))
 
 (defun emacs-ade-forget-chat (id)
   "Remove ID from the local catalog and groups without deleting ACP data."
@@ -367,6 +369,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
         (setq header-line-format
               (format " %d/%d done · %d pending · %d to check · C-c C-s status"
                       done count pending check))
+        (emacs-harness-review-changed)
         (emacs-harness-table-update "ADE delivery")
         (force-mode-line-update)
         (when (and (> count 0) (= done count))
@@ -444,8 +447,20 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 (define-key emacs-ade-compose-mode-map (kbd "C-c C-t") #'emacs-ade-address)
 (define-key emacs-ade-compose-mode-map (kbd "C-c ?") #'emacs-harness-ui-choose)
 
+(defun emacs-ade--delivery-reviews ()
+  "Expose unsuccessful group deliveries for inspection."
+  (cl-loop for (target . receipt) in emacs-ade--deliveries
+           for state = (emacs-harness-delivery-state receipt)
+           when (memq state '(failed cancelled unknown))
+           collect (emacs-harness-review-item
+                    :id (list emacs-ade--sent-tick target state) :kind 'delivery
+                    :title (format "%s · %s" (or (buffer-name (car target)) "Closed") state)
+                    :detail (emacs-harness-delivery-reason receipt)
+                    :visit (lambda () (message "C-c C-s to inspect delivery outcomes")))))
+
 (define-derived-mode emacs-ade-compose-mode text-mode "Group draft"
   "Prepare a message for explicit, confirmed recipients."
+  (emacs-harness-review-register #'emacs-ade--delivery-reviews)
   (setq-local mode-line-format
               '(:eval (emacs-harness-ui-hints
                        (max 1 (- (window-body-width) 3)) "C-c ?"

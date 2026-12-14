@@ -100,6 +100,7 @@ edits appear in the document for review.
 | `R` | confirm sending the last unanswered message again, without duplicating it locally |
 | `h` | toggle earlier exchanges |
 | `e` / `D` | edit your message locally / delete this thread |
+| `C-c i` | inspect the local discussion context and material access |
 | `L` or `C-c C-a` | open the log outside or inside the field |
 | `a` `k` | accept, reject the suggested text |
 | `1`–`9` | pick the way the co-author numbered |
@@ -132,6 +133,12 @@ Select the exact quote in the document and run `M-x coauthor-reattach`.
 For an insertion, place point at the intended location. Confirm the location
 and review the proposal before applying. Reattachment is local. It never
 submits the passage or applies a replacement automatically.
+
+With ADE loaded, proposed edits and unresolved anchors appear in the
+review center. Plain personal annotations do not create review rows.
+Use `C-c i` in the margin to inspect unsent input, the passage and
+possible tool access. Previewing a draft is local. Discussion, proofreading
+and source checks have different scopes as described below.
 
 ## Working asynchronously
 

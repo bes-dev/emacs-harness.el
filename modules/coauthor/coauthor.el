@@ -36,6 +36,8 @@
 (require 'coauthor-notes)
 (require 'coauthor-text)
 (require 'coauthor-margin)
+(require 'emacs-harness-inspect)
+(require 'emacs-harness-review)
 
 (defvar-local coauthor--origin nil "Window, point and start before margin navigation.")
 
@@ -549,6 +551,71 @@ local thread and any unsent input intact."
 
 ;;;; The mode and the key
 
+(defun coauthor--inspect-items ()
+  "Describe discussion scope without invoking the agent."
+  (let* ((note (and (eq coauthor-margin-view 'note) coauthor-notes-current))
+         (range (cond (note (coauthor-notes-range note))
+                      ((and (consp coauthor-margin-view) (markerp (car coauthor-margin-view)))
+                       (cons (car coauthor-margin-view) (cadr coauthor-margin-view)))))
+         (snapshot (emacs-harness-context :draft))
+         (margin (get-buffer (format "*Coauthor: %s*" (buffer-name)))))
+    (append
+     (when (and margin (buffer-local-value 'coauthor-margin--field margin))
+       (list (emacs-harness-context-item
+              :id 'input :scope (if (coauthor-margin-local-p) "Local" "Draft")
+              :name "Unsent annotation"
+              :chars (with-current-buffer margin (- (point-max) coauthor-margin--field))
+              :preview (lambda () (with-current-buffer margin (coauthor-margin-field))))))
+     (when range
+       (list (emacs-harness-context-item
+              :id 'passage :scope "Discussion" :name "Selected passage"
+              :chars (- (cdr range) (car range))
+              :preview (lambda () (buffer-substring-no-properties (car range) (cdr range))))))
+     (list
+      (emacs-harness-context-item
+       :id 'draft :scope "On request" :name (if snapshot "Draft at send time" "Accessible draft")
+       :chars (if snapshot (length snapshot) (- (point-max) (point-min)))
+       :preview (or snapshot (lambda () (buffer-substring-no-properties (point-min) (point-max)))))
+      (emacs-harness-context-item
+       :id 'sources :scope (if coauthor-agent-allow-materials "On request" "Disabled")
+       :name "Material lookup"
+       :preview (if coauthor-agent-allow-materials
+                    (string-join (cons default-directory (plist-get coauthor-notes-meta :materials)) "\n")
+                  "This document disallows material lookup."))
+      (emacs-harness-context-item
+       :id 'local :scope "Local" :name "Personal notes"
+       :preview "Local annotations are not included in the draft snapshot.")))))
+
+(defun coauthor-inspect ()
+  "Inspect the current discussion's context locally."
+  (interactive)
+  (with-current-buffer (coauthor-notes-doc) (emacs-harness-inspect-context)))
+
+(defun coauthor--review-entry (note)
+  "Return a review entry for NOTE."
+  (let ((lost (plist-get note :unresolved)))
+    (emacs-harness-review-item
+     :id (list (plist-get note :id) (if lost 'unresolved 'edit))
+     :kind (if lost 'unresolved 'edit)
+     :title (or (plist-get note :topic) (coauthor-agent-title note))
+     :detail (lambda ()
+               (if lost "Select the original passage, then use M-x coauthor-reattach."
+                 (concat (if (coauthor-text-current-p note) "Proposed replacement:\n" "Passage changed:\n")
+                         (plist-get note :edit))))
+     :visit (lambda ()
+              (coauthor--remember)
+              (coauthor--show 'note 'top note)
+              (select-window (coauthor-margin-show))))))
+
+(defun coauthor--reviews ()
+  "List pending document decisions, keeping local annotations private."
+  (cl-loop for note in coauthor-notes
+           for range = (coauthor-notes-range note)
+           when (and (not (plist-get note :done))
+                     (or (not range) (<= (point-min) (car range) (cdr range) (point-max)))
+                     (or (plist-get note :unresolved) (plist-get note :edit)))
+           collect (coauthor--review-entry note)))
+
 (defun coauthor--redraw ()
   "Draw the notes anew in the text and on the margin."
   (coauthor-text-draw)
@@ -565,6 +632,9 @@ local thread and any unsent input intact."
     (set-window-buffer win (current-buffer)))
   (cond
    (coauthor-mode
+    (add-hook 'emacs-harness-inspect-functions #'coauthor--inspect-items nil t)
+    (emacs-harness-review-register #'coauthor--reviews)
+    (add-hook 'coauthor-notes-changed-hook #'emacs-harness-review-changed nil t)
     (coauthor-notes-load)
     (add-hook 'kill-buffer-hook #'coauthor-margin-close-log nil t)
     (add-hook 'emacs-harness-progress-hook #'coauthor-margin-refresh nil t)
@@ -573,6 +643,10 @@ local thread and any unsent input intact."
     (coauthor-text-draw)
     (coauthor-margin-show))
    (t
+    (remove-hook 'emacs-harness-inspect-functions #'coauthor--inspect-items t)
+    (remove-hook 'emacs-harness-review-functions #'coauthor--reviews t)
+    (remove-hook 'coauthor-notes-changed-hook #'emacs-harness-review-changed t)
+    (emacs-harness-review-changed)
     (setq coauthor-notes-loading nil coauthor-notes-after-load nil)
     (coauthor-margin-close-log)
     (remove-hook 'kill-buffer-hook #'coauthor-margin-close-log t)
@@ -663,6 +737,7 @@ the selection, the paragraph, the empty line or the empty page."
                                                   (not (buffer-local-value
                                                         'coauthor-margin-view coauthor-notes-doc)))
                                          cmd)))))
+  (keymap-set map "C-c i" #'coauthor-inspect)
   (keymap-set map "C-c C-a" #'coauthor-log)
   (keymap-set map "C-c C-q" #'coauthor-discard)
   (keymap-set map "C-a" #'emacs-harness-ui-home)
@@ -676,6 +751,14 @@ the selection, the paragraph, the empty line or the empty page."
   (keymap-set map "C-c C-c" #'coauthor-send)
   (keymap-set map "C-c C-n" #'coauthor-keep)
   (keymap-set map "C-c C-k" #'coauthor-back))
+
+;; Reconnect existing documents on a live reload without reading note files.
+(dolist (buffer (buffer-list))
+  (with-current-buffer buffer
+    (when coauthor-mode
+      (add-hook 'emacs-harness-inspect-functions #'coauthor--inspect-items nil t)
+      (emacs-harness-review-register #'coauthor--reviews)
+      (add-hook 'coauthor-notes-changed-hook #'emacs-harness-review-changed nil t))))
 
 (provide 'coauthor)
 ;;; coauthor.el ends here

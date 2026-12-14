@@ -64,7 +64,7 @@
   "Open the wiki conversation without sending a request."
   (interactive)
   (pop-to-buffer (harness-wiki-chat-buffer))
-  (goto-char (point-max)))
+  (emacs-harness-chat-focus))
 
 (defun harness-wiki--draft (prompt &optional text)
   "Stage PROMPT and optional TEXT for inspection before submission."
@@ -76,7 +76,7 @@
     (emacs-harness-chat-draft chat prompt)
     (deactivate-mark)
     (pop-to-buffer chat)
-    (goto-char (point-max))))
+    (emacs-harness-chat-focus)))
 
 (defun harness-wiki-discuss ()
   "Discuss a selection or reference a saved page."

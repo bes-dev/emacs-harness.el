@@ -80,7 +80,9 @@ directory reference. Nothing is submitted until you send it.
 |---|---|
 | RET / C-j | Send or steer from the draft / insert newline |
 | C-c ? | Open the grouped command panel. Press / to search |
-| C-c C-e | Expand the draft in a separate editor |
+| C-c C-d | Switch between docked and inline input |
+| C-c C-e | Toggle dock height, or expand an inline draft |
+| C-c i | Inspect local context and available tools |
 | C-c C-a | Review the next message’s attachments. RET previews, d detaches |
 | C-c C-u | Recover a previous draft with its original attachments |
 | C-a | Start of the current input line, respecting the prompt |
@@ -97,11 +99,30 @@ directory reference. Nothing is submitted until you send it.
 | C-c C-m / C-c C-/ | Model / skill |
 | C-c C-r / C-c C-b | Rewind / branches, with elmee support |
 
-The Message divider separates protected history from writable input.
-Use `C-c C-j` to move between them. The expanded editor accepts multiline
-text. `C-c C-c` returns the draft to its field without sending.
-`C-c C-k` hides it. If the original input has changed, copying back is
-blocked and the expanded draft stays open.
+### Docked input
+
+Use `C-c C-d` to place a dedicated input window below a read-only history.
+Typing, undo and cursor movement stay in the editor while responses stream
+above it. `C-c C-j` moves between history and draft. Return in the editor
+submits the draft. Return in history follows a link or returns to input.
+`C-c C-e` toggles automatic growth and a taller editor. Switching layouts
+moves the text, with a fresh undo history. Closing the editor returns the
+draft to the chat. Killing a chat with a nonempty dock preserves its current
+text in an ordinary unsent buffer. Attachments remain session-local.
+
+The package defaults to inline input. To dock on explicit visits when at
+least 16 rows are available, set `(setq emacs-harness-chat-input-style 'auto)`.
+Small or unsplittable windows keep the inline field. Its `C-c C-e` editor
+still copies back with `C-c C-c` and hides with `C-c C-k`.
+
+### Inspect before sending
+
+Use `C-c i` or `C-c C-a` in a chat. The inspector separates unsent text,
+explicit attachments, file references, the editor origin, advertised tools
+and session information. `RET` previews a local entry, `d` detaches an
+explicit item, `g` refreshes and `q` returns. Model usage comes from the
+last provider report. A listed tool represents access the agent may request.
+The inspector cannot reconstruct provider-side history or hidden instructions.
 
 In saved sessions, `n/p` move and uppercase `N` creates a conversation.
 Unsent input and attachments stay in memory by session ID while the chat
@@ -318,6 +339,9 @@ side effects. Prefer narrow tools when the task allows it.
 | emacs-harness-acp.el | JSON-RPC, sessions, capabilities, auth, MCP-over-ACP, event dispatch |
 | emacs-harness-delivery.el | Per-attempt outcome and completion observers |
 | emacs-harness-anchor.el | Revision checks and contextual passage relocation |
+| emacs-harness-composer.el | Independent input buffers and split ownership |
+| emacs-harness-inspect.el | Local context providers and previews |
+| emacs-harness-review.el | Live review sources and stable object resolution |
 | emacs-harness-table.el | Read-only tables, stable IDs and contextual row actions |
 | emacs-harness-events.el | Module activity contract and optional view switcher |
 | emacs-harness-jobs.el | Batch Lisp jobs and atomic snapshot storage |

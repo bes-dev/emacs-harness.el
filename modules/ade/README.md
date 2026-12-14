@@ -23,6 +23,8 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 | Key after C-c h | Action |
 |---|---|
 | o | Toggle workspace layout |
+| v | Open the review center |
+| i | Inspect the current or selected conversation |
 | f / d | Files / Git status |
 | G | Select a numbered group |
 | ! | Inspect pending and incomplete group messages |
@@ -43,6 +45,24 @@ In the sidebar, `n/p` move, `RET` visits, `a` jumps to attention,
 `?` lists actions, and `q` returns. `N` creates a chat in a directory.
 Live documents and reviews can also appear here without granting them
 any additional tools.
+
+## Review center
+
+Use `C-c h v` with the optional navigation mode, or `V` in the sidebar.
+The lowercase sidebar key `v` still opens the archive. The queue includes
+pending questions, failed requests, ambiguous anchors, incomplete deliveries,
+Genie wishes under review, proposed Coauthor edits and files reported by
+chat tools. These entries come from live buffers. Tool reports may differ
+from the actual Git status. Use the project changes view to inspect Git.
+
+Press `f` to choose a category, `SPC` to preview, `RET` to visit the
+source, `g` to refresh and `q` to leave. The source checks identity again
+on entry. Opening a row never submits a reply, retries a delivery or
+applies a change. Make the decision in the owning interface. For a
+pending question press `C-c C-y` there. For a group draft use `C-c C-s`.
+Opening the review center again resets its category filter.
+
+Use `i` on a sidebar conversation to see the local context inspector.
 
 ## Working across projects
 
@@ -208,6 +228,7 @@ make all
 python3 scripts/restart.py
 python3 scripts/workspace-demo.py --check
 python3 scripts/workspace-demo.py --gui --check
+python3 scripts/workspace-demo.py --gui --dock --check
 ```
 
 The restart check uses two fresh Emacs processes, real elmee and a local

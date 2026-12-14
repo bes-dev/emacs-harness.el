@@ -392,7 +392,7 @@ Optional SECTIONS groups commands.  The panel does not enter a read loop."
       (dolist (section sections)
         (let ((names (cl-loop for (name . cmd) in actions
                               when (and (member name remaining)
-                                        (memq (if (consp cmd) (car cmd) cmd) (cdr section)))
+                                        (memq (if (and (consp cmd) (not (functionp cmd))) (car cmd) cmd) (cdr section)))
                               collect name)))
           (when names
             (push (cons (car section) names) groups)

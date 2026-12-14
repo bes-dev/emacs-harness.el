@@ -152,7 +152,7 @@ Its chat is filled with what was said and continues from there."
     (pop-to-buffer chat)
     (unless (equal id (emacs-harness-acp-session-id emacs-harness-chat--session))
       (emacs-harness-chat--converse id))
-    (goto-char (point-max))))
+    (emacs-harness-chat-focus)))
 
 (defun emacs-harness-sessions-new ()
   "Start a new conversation in this list's chat."
@@ -160,7 +160,8 @@ Its chat is filled with what was said and continues from there."
   (let ((chat (emacs-harness-sessions--idle-chat)))
     (quit-window)
     (pop-to-buffer chat)
-    (emacs-harness-chat-new)))
+    (emacs-harness-chat-new)
+    (emacs-harness-chat-focus)))
 
 (defun emacs-harness-sessions-rename (title)
   "Call the conversation at point TITLE instead of what was first asked."
