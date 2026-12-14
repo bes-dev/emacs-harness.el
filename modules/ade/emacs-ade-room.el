@@ -187,7 +187,7 @@ With FORCE, rebuild labels and excerpts."
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map special-mode-map)
     (emacs-harness-ui-list-keys map #'emacs-ade-room-next #'emacs-ade-room-previous)
-    (dolist (pair '(("h" . emacs-ade-room-history) ("RET" . emacs-ade-room-visit) ("r" . emacs-ade-room-reply)
+    (dolist (pair '(("RET" . emacs-ade-room-visit) ("r" . emacs-ade-room-reply)
                     ("w" . emacs-ade-room-write) ("TAB" . emacs-ade-room-compact)
                     ("f" . emacs-ade-room-filter) ("g" . emacs-ade-room-refresh)
                     ("/" . isearch-forward) ("s" . isearch-forward)

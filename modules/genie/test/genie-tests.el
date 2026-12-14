@@ -386,7 +386,7 @@ docs at https://example.com/docs." file))
     (genie--git "commit" "-qm" "base")
     (genie-tests--write "b.el" "(setq b 2)\n") ; user WIP before the wish
     (genie--snapshot)
-    (should (equal (genie--pre-dirty) '("b.el")))
+    (should (equal (genie--changed-since "HEAD" genie--pre) '("b.el")))
     (genie-tests--write "a.el" "(setq a 2)\n")
     (genie-tests--write "b.el" "(setq b 3)\n")
     (genie-tests--agent-writes "c.el" "(setq c 1)\n")

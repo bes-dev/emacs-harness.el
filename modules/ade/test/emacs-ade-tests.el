@@ -527,8 +527,7 @@
 
 (ert-deftest ade-inline-visit-and-restore-keep-draft-position ()
   (ade-keys-with-chats
-    (let ((emacs-harness-chat-input-style 'inline)
-          (emacs-ade--layouts nil) (emacs-ade--space nil)
+    (let ((emacs-ade--layouts nil) (emacs-ade--space nil)
           (emacs-ade--snapshot '(:focus "alpha" :docked t))
           (emacs-ade-save-drafts nil))
       (setq emacs-ade--buffers (list a b) emacs-ade--id "alpha")
@@ -544,32 +543,24 @@
       (emacs-ade-checkpoint-restore (cons (selected-window) b))
       (should (eq a (window-buffer)))
       (should (one-window-p))
-      (should-not emacs-harness-chat--editor)
+      (should (derived-mode-p 'emacs-harness-chat-mode))
       (should emacs-harness-chat--attached)
       (insert "and ")
       (should (equal "one and two" (emacs-harness-chat-input-text)))
       (goto-char (point-min))
       (should-error (insert "blocked") :type 'text-read-only))))
 
-(ert-deftest ade-docked-cycle-retains-independent-input ()
+(ert-deftest ade-cycle-retains-independent-input ()
   (ade-keys-with-chats
-    (let ((emacs-harness-chat-input-style 'auto))
-      (emacs-ade-number 1)
-      (set-buffer (window-buffer (selected-window)))
-      (should (eq emacs-harness-composer-owner a))
-      (insert "one")
-      (emacs-ade-cycle)
-      (set-buffer (window-buffer (selected-window)))
-      (should (eq emacs-harness-composer-owner b))
-      (insert "two")
-      (should (= 1 (cl-count-if (lambda (win) (window-parameter win 'harness-composer))
-                                (window-list))))
-      (should (equal "one" (with-current-buffer a (emacs-harness-chat-input-text))))
-      (should (equal "two" (with-current-buffer b (emacs-harness-chat-input-text))))
-      (dolist (chat (list a b))
-        (with-current-buffer chat (emacs-harness-chat--replace-input ""))))))
-
-
+    (setq emacs-ade--buffers (list a b))
+    (insert "one")
+    (emacs-ade-cycle)
+    (insert "two")
+    (emacs-ade-cycle)
+    (should (one-window-p))
+    (should (eq a (current-buffer)))
+    (should (equal "one" (emacs-harness-chat-input-text)))
+    (should (equal "two" (with-current-buffer b (emacs-harness-chat-input-text))))))
 
 (ert-deftest ade-workspace-is-a-view-over-running-chats ()
   (ade-keys-with-chats
@@ -717,6 +708,45 @@
           (execute-kbd-macro "!v")
           (should (equal shell "/work"))
           (should (equal status '("/work/" t))))))))
+
+(ert-deftest ade-checkpoint-replaces-group-text-before-first-restore ()
+  (ade-keys-with-chats
+    (let ((emacs-ade-save-drafts t) (emacs-ade--snapshot nil)
+          (emacs-ade--layouts nil) (emacs-ade--pending-drafts nil))
+      (with-current-buffer a (setq emacs-ade--id "alpha"))
+      (with-temp-buffer
+        (emacs-ade-compose-mode)
+        (setq emacs-ade--recipients (list (list a "sid")))
+        (insert "first")
+        (emacs-ade-save-workspace t)
+        (erase-buffer)
+        (insert "replacement")
+        (emacs-ade-save-workspace t)
+        (should (equal (mapcar (lambda (item) (plist-get item :text))
+                               (plist-get emacs-ade--snapshot :compositions))
+                       '("replacement")))
+        (erase-buffer)
+        (emacs-ade-save-workspace t)
+        (should-not (plist-get emacs-ade--snapshot :compositions))))))
+
+(ert-deftest ade-legacy-checkpoint-keeps-newest-copy-only ()
+  (ade-keys-with-chats
+    (let ((emacs-ade-state-file (make-temp-file "ade-legacy"))
+          (emacs-ade--loaded nil) (emacs-ade--pending-drafts nil)
+          (emacs-ade--snapshot nil) (emacs-ade--after-load nil)
+          (emacs-ade-save-drafts t))
+      (unwind-protect
+          (progn
+            (with-temp-file emacs-ade-state-file
+              (prin1 '(:version 1 :snapshot
+                       (:compositions ((:key "key" :text "new") (:key "key" :text "old"))))
+                     (current-buffer)))
+            (emacs-ade--load)
+            (with-timeout (6 (ert-fail "Read timeout"))
+              (while (consp emacs-ade--loaded) (accept-process-output nil .01)))
+            (should (equal (plist-get (emacs-ade-checkpoint-capture) :compositions)
+                           '((:key "key" :text "new")))))
+        (delete-file emacs-ade-state-file)))))
 
 (provide 'emacs-ade-tests)
 ;;; emacs-ade-tests.el ends here

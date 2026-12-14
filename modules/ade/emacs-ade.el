@@ -44,12 +44,7 @@
   "Schedule at most one update for the visible sidebar."
   (emacs-ade-room-notify)
   (emacs-ade-review-notify)
-  (let ((count (cl-count-if
-                (lambda (buf)
-                  (and (buffer-live-p buf)
-                       (not (buffer-local-value 'emacs-ade--snooze buf))
-                       (buffer-local-value 'emacs-ade--since buf)))
-                (emacs-ade--visible))))
+  (let ((count (cl-count-if #'emacs-ade--waiting-p (emacs-ade--visible))))
     (setq emacs-ade--indicator
           (if (zerop count) "" (format " Agents[%d]" count)))
     (force-mode-line-update t))
@@ -129,13 +124,15 @@ also request it unless this view is already being read."
     (setq emacs-ade--since nil emacs-ade--unread 0)
     (emacs-ade--notify)))
 
+(defun emacs-ade--waiting-p (buf)
+  "Return the start time of pending attention for BUF."
+  (and (buffer-live-p buf) (not (buffer-local-value 'emacs-ade--snooze buf))
+       (buffer-local-value 'emacs-ade--since buf)))
+
 (defun emacs-ade--waiting ()
   "Return live views needing attention, oldest first."
-  (let ((age (lambda (buf) (buffer-local-value 'emacs-ade--since buf))))
-    (sort (cl-loop for buf in (emacs-ade--visible)
-                   when (and (buffer-live-p buf) (not (buffer-local-value 'emacs-ade--snooze buf))
-                             (funcall age buf)) collect buf)
-          (lambda (a b) (< (funcall age a) (funcall age b))))))
+  (cl-sort (seq-filter #'emacs-ade--waiting-p (emacs-ade--visible))
+           #'< :key #'emacs-ade--waiting-p))
 
 (defun emacs-ade--item ()
   "Return the target at point, including its identity within this view."
@@ -158,8 +155,6 @@ also request it unless this view is already being read."
 
 (defun emacs-ade--enter-main ()
   "Move from the sidebar to the normal working area."
-  (when (derived-mode-p 'emacs-harness-composer-mode)
-    (emacs-harness-composer-source))
   (when (derived-mode-p 'emacs-ade-sidebar-mode)
     (if (and emacs-ade-keep-sidebar (eq (window-parameter (selected-window) 'window-side) 'left))
         (select-window (emacs-harness-ui-main-window))
@@ -332,11 +327,9 @@ also request it unless this view is already being read."
             (concat (if emacs-ade--snooze "z " "")
                     (or emacs-ade--alias (buffer-name))))))
 
-(defun emacs-ade--row (kind buf &optional event)
-  "Render a KIND row for BUF or a specific EVENT."
-  (let ((start (point)) (item (list kind buf event))
-        (number (and (eq kind 'live)
-                     (cl-position buf (emacs-ade--visible)))))
+(defun emacs-ade--row (kind buf &optional event number)
+  "Render a KIND row for BUF with optional EVENT and shortcut NUMBER."
+  (let ((start (point)) (item (list kind buf event)))
     (insert (if (and number (< number 9)) (format "%d" (1+ number)) " ")
             (if (memq buf emacs-ade--marks) "* " "  ")
             (propertize (emacs-ade--label buf)
@@ -353,12 +346,13 @@ also request it unless this view is already being read."
   "Rebuild visible summaries, retaining the selected identity."
   (interactive)
   (unless (derived-mode-p 'emacs-ade-sidebar-mode) (user-error "Open the sidebar first"))
-  (let ((item (emacs-ade--item))
-        (top (get-text-property (min (window-start (get-buffer-window (current-buffer)))
-                                     (point-max)) 'harness-item))
-        (live (cl-remove-if-not #'buffer-live-p (emacs-ade--visible)))
-        (waiting (emacs-ade--waiting))
-        (inhibit-read-only t))
+  (let* ((item (emacs-ade--item))
+         (top (get-text-property (min (window-start (get-buffer-window (current-buffer)))
+                                      (point-max)) 'harness-item))
+         (live (cl-remove-if-not #'buffer-live-p (emacs-ade--visible)))
+         (shortcuts (seq-take live 9))
+         (waiting (emacs-ade--waiting))
+         (inhibit-read-only t))
     (setq emacs-ade--marks
           (cl-remove-if-not (lambda (buf) (memq buf live)) emacs-ade--marks)
           emacs-ade--rows nil)
@@ -412,7 +406,7 @@ also request it unless this view is already being read."
                   (let ((item (list 'folded (car members))))
                     (put-text-property (1+ start) (point) 'harness-item item)
                     (push (cons (1+ start) item) emacs-ade--rows))
-                (dolist (buf members) (emacs-ade--row 'live buf))))))
+                (dolist (buf members) (emacs-ade--row 'live buf nil (cl-position buf shortcuts)))))))
         (when archived
           (insert (format "\n Archive · %d   v %s\n" (length archived)
                           (if emacs-ade--archive-open "hide" "show")))
@@ -537,8 +531,8 @@ also request it unless this view is already being read."
          (source (marker-buffer mark)) (text emacs-ade--query))
     (unless (and (buffer-live-p source) (memq source (emacs-ade--visible))
                  (with-current-buffer source
-                   (and (derived-mode-p 'emacs-harness-chat-mode)
-                        (<= (+ mark (length text)) emacs-harness-chat--tail)
+                   (and (<= (point-min) mark)
+                        (<= (+ mark (length text)) (or (emacs-harness-chat-transcript-end) 0))
                         (save-excursion
                           (goto-char mark)
                           (let ((case-fold-search t)) (looking-at-p (regexp-quote text)))))))
@@ -551,12 +545,12 @@ also request it unless this view is already being read."
   "Search the current live transcripts, excluding all draft text."
   (interactive)
   (let ((sources (cl-loop for buf in (emacs-ade--visible)
-                          when (and (buffer-live-p buf)
-                                    (with-current-buffer buf
-                                      (and (derived-mode-p 'emacs-harness-chat-mode)
-                                           emacs-harness-chat--tail)))
-                          collect (with-current-buffer buf
-                                    (list buf (point-min) (copy-marker emacs-harness-chat--tail)))))
+                          for range = (and (buffer-live-p buf)
+                                           (with-current-buffer buf
+                                             (when-let* ((end (emacs-harness-chat-transcript-end))
+                                                         ((< (point-min) end)))
+                                               (list buf (point-min) (copy-marker end)))))
+                          when range collect range))
         (text emacs-ade--query))
     (setq header-line-format " Searching conversations…")
     (emacs-harness-ui-read-latest
@@ -566,8 +560,7 @@ also request it unless this view is already being read."
              (cl-loop for (mark preview) in hits
                       when (marker-buffer mark)
                       collect (list mark (vector (buffer-name (marker-buffer mark)) preview))))
-       (tabulated-list-print)
-       (goto-char (point-min))
+       (tabulated-list-print t)
        (setq header-line-format
              (emacs-harness-ui-format
               (format " %d%s matches · %s" (length tabulated-list-entries)
@@ -615,15 +608,16 @@ also request it unless this view is already being read."
 (defun emacs-ade-find ()
   "Select a conversation by directory, name or recent message excerpt."
   (interactive)
-  (let (items)
-    (dolist (buf (emacs-ade--visible))
+  (let ((visible (emacs-ade--visible)) items)
+    (dolist (buf visible)
       (when (buffer-live-p buf)
         (push (cons (format "%s  %s  %s" (emacs-ade--label buf)
                             (buffer-local-value 'default-directory buf)
                             (buffer-local-value 'emacs-ade--summary buf))
                     (list 'live buf)) items)))
     (cl-loop for event in emacs-ade--feed for i from 1
-             when (memq (car event) (emacs-ade--visible)) do (push (cons (format "%s  %s  %s  #%d" (buffer-name (car event))
+             when (memq (car event) visible)
+             do (push (cons (format "%s  %s  %s  #%d" (buffer-name (car event))
                                     (cadr event) (nth 2 event) i)
                             (list 'feed (car event) event)) items))
     (unless items (user-error "No live conversations"))
@@ -665,7 +659,7 @@ also request it unless this view is already being read."
   "Cycle by STEP through live conversations in registration order."
   (interactive "p")
   (let* ((views (emacs-ade--visible))
-         (index (cl-position (or emacs-harness-composer-owner (current-buffer)) views)))
+         (index (cl-position (current-buffer) views)))
     (unless views (user-error "No conversations"))
     (emacs-ade-number
      (1+ (if index (mod (+ index (or step 1)) (length views)) 0)))))
@@ -748,9 +742,7 @@ also request it unless this view is already being read."
 (defvar emacs-ade-sidebar-mode-map
   (let ((map (make-sparse-keymap)))
     (emacs-ade--numbers map)
-    (dolist (pair '(("n" . emacs-ade-next)
-                    ("p" . emacs-ade-previous)
-                    ("a" . emacs-ade-next-attention)
+    (dolist (pair '(("a" . emacs-ade-next-attention)
                     ("s" . emacs-ade-find)
                     ("N" . emacs-ade-new)
                     ("S" . emacs-ade-save-group)
@@ -767,9 +759,7 @@ also request it unless this view is already being read."
                     ("x" . emacs-ade-stop)
                     ("g" . emacs-ade-refresh)
                     ("RET" . emacs-ade-open)
-                    ("C-c C-l" . emacs-ade)
-                    ("C-c ?" . emacs-harness-ui-choose)
-                    ("?" . emacs-harness-ui-choose)))
+                    ("C-c C-l" . emacs-ade)))
       (define-key map (kbd (car pair)) (cdr pair)))
     map)
   "Keys for live conversations.")

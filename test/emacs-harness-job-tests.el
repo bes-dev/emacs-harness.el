@@ -6,6 +6,13 @@
 (require 'emacs-harness)
 (require 'emacs-harness-tools)
 
+(ert-deftest harness-incomplete-code-never-evaluates-a-prefix ()
+  (with-temp-buffer
+    (should-error (emacs-harness-live-eval "(insert \"early\") (unfinished"))
+    (should (zerop (buffer-size)))
+    (should (equal (cdr (emacs-harness-live-eval "; hello\n(+ 1 2) ; end")) 3))
+    (should (equal (emacs-harness-live-mentions "[alpha beta]" '(beta)) '(beta)))))
+
 (ert-deftest harness-jobs-heavy-lisp-does-not-own-the-ui ()
   (let ((beats 0) answer failure done)
     (let ((timer (run-at-time 0 .01 (lambda () (cl-incf beats)))))

@@ -424,7 +424,8 @@ The agent command controls its own persistence and native tools."
 (autoload 'emacs-harness-chat-open "emacs-harness-chat")
 (autoload 'emacs-harness-sessions "emacs-harness-sessions" nil t)
 
-(autoload 'emacs-harness-ui-demo "emacs-harness-ui" nil t)
+(when (file-readable-p (expand-file-name "examples/emacs-harness-ui-demo.el" emacs-harness-directory))
+  (autoload 'emacs-harness-ui-demo "examples/emacs-harness-ui-demo" nil t))
 (autoload 'emacs-harness-ui-inspect "emacs-harness-ui" nil t)
 
 (provide 'emacs-harness)

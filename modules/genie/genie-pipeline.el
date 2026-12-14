@@ -297,14 +297,6 @@ and lets the commit name them."
     (setq genie--changed
           (cl-union (genie--changed-since genie--pre) new :test #'equal))))
 
-(defun genie--pre-dirty ()
-  "Return the files that were already uncommitted when the wish started."
-  (genie--changed-since "HEAD" genie--pre))
-
-(defun genie--in-commit-p (file commit)
-  "Return non-nil when FILE, relative to the root, exists in COMMIT."
-  (genie--git-p "cat-file" "-e" (format "%s:./%s" commit file)))
-
 (defvar genie-async-history (not noninteractive)
   "Use isolated Git jobs in interactive sessions, or when testing explicitly.")
 

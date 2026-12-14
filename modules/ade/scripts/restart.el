@@ -60,7 +60,6 @@
     (select-window (emacs-harness-ui-main-window))
     (delete-other-windows)
     (pop-to-buffer-same-window (car emacs-ade--buffers))
-    (emacs-harness-chat-toggle-input)
     (goto-char (point-max))
     (insert " again")
     (with-current-buffer (car emacs-ade--buffers)

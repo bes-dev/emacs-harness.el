@@ -46,15 +46,11 @@ LOCAL.  An edit stores EDIT, the note ID, message index and original text.")
   "In a document: where the cursor of its margin goes when it is next shown.
 That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
 
-(defvar-local coauthor-margin-help nil
-  "Non-nil when the margin lists the rare keys.")
-
 (defvar-local coauthor-margin--field nil
   "In a margin: where the field you write in starts, if it shows one.")
 
 (defvar-local coauthor-margin--drafts nil "Unsent replies keyed by note ID or compose location.")
 (defvar-local coauthor-margin--editing nil "Key associated with the actual input field.")
-(defvar-local coauthor-margin--shade nil "Overlay marking only the input field.")
 
 (define-derived-mode coauthor-margin-mode fundamental-mode "Coauthor"
   "The margin of a document."
@@ -231,31 +227,8 @@ That is `top' or `field'; nil leaves the cursor and what you wrote alone.")
       "\n")
      'coauthor-note note 'coauthor-number number)))
 
-(defun coauthor-margin--help ()
-  "Return the list of the keys you rarely need."
-  (mapconcat
-   (lambda (key) (concat " " (coauthor-margin--key (car key) (cdr key))))
-   `(("c" . "new local note at the document cursor")
-     ("e" . "edit your last message locally · C-u e choose")
-     ("D" . "delete note and replies · d resolve")
-     ("h" . "show or hide earlier exchanges in a note")
-     ("L" . "activity log · C-c C-a in the field")
-     ("R" . "retry the last unanswered message with confirmation")
-     ("s" . "find by topic or message")
-     ("b" . "resume a hidden draft")
-     ("o" . "visit the selected passage")
-     ("C-c ?" . "choose an action")
-     ("P" . "proofread the selection, or the whole draft")
-     ("A" . "accept all the fixes")
-     ("w" . "check materials once for this passage")
-     ("+" . ,(format "add materials: now this folder%s"
-                     (mapconcat (lambda (dir) (concat ", " (abbreviate-file-name dir)))
-                                (plist-get coauthor-notes-meta :materials) "")))
-     ("x" . "stop and clear the queue (C-c C-x in the field)"))
-   "\n"))
-
-(defun coauthor-margin--list (help)
-  "Return the list of the notes of this document; with HELP, the rare keys."
+(defun coauthor-margin--list ()
+  "Display open notes in document order."
   (let ((open (coauthor-notes-open))
         (number 0))
     (concat
@@ -277,7 +250,7 @@ offer a few ways to tell it, then a skeleton to fill in.")
       (t "Nothing on the margin yet.\n\nSelect a passage, or stand in a \
 paragraph or on an empty line, and say it to me — or keep a note of your own \
 there."))
-     (and (or help (not open)) (concat "\n\n" (coauthor-margin--help)))
+     (unless open "\n\n? actions · c local note")
      "\n")))
 
 (defun coauthor-margin--page (title passage messages edit)
@@ -302,14 +275,13 @@ there."))
       (memq coauthor-notes-current (coauthor-notes-open))
     coauthor-margin-view))
 
-(defun coauthor-margin--text (help)
-  "Return the text of the margin of this document; with HELP, the rare keys.
-A view of one note ends where its field starts."
+(defun coauthor-margin--text ()
+  "Return the read-only part of the current view."
   (let* ((open (coauthor-notes-open))
          (note coauthor-notes-current)
          (range (and note (coauthor-notes-range note))))
     (cond
-     ((not (coauthor-margin--page-p)) (coauthor-margin--list help))
+     ((not (coauthor-margin--page-p)) (coauthor-margin--list))
      ((coauthor-margin-local-p)
       (concat (propertize (if (eq (car coauthor-margin-view) 'edit)
                               "Edit your note" "New local note") 'face 'bold)
@@ -448,10 +420,7 @@ A view of one note ends where its field starts."
   (when-let* ((buffer (get-buffer (format "*Coauthor: %s*" (buffer-name)))))
     (let* ((place (prog1 coauthor-margin-place (setq coauthor-margin-place nil)))
            (page (and (coauthor-margin--page-p) t))
-           (help (buffer-local-value 'coauthor-margin-help buffer))
-           (text (concat (coauthor-margin--text help)
-                         (when (and help (eq coauthor-margin-view 'note))
-                           (concat (coauthor-margin--help) "\n"))
+           (text (concat (coauthor-margin--text)
                          (when page
                            (emacs-harness-ui-prompt
                             (cond ((coauthor-margin-local-p) "Local note")
@@ -473,9 +442,6 @@ A view of one note ends where its field starts."
           (unless (and (not place) (or same (not (or page field)))
                        (equal-including-properties
                         prefix (buffer-substring (point-min) (or field (point-max)))))
-            (when coauthor-margin--shade
-              (delete-overlay coauthor-margin--shade)
-              (setq coauthor-margin--shade nil))
             (when same (emacs-harness-ui-input field))
             (unless same
               (coauthor-margin--stash)
@@ -523,7 +489,7 @@ A view of one note ends where its field starts."
       (let ((note (if (eq coauthor-margin-view 'note) coauthor-notes-current row)))
         (append
          (when emacs-harness-job '(("Stop and clear queue" . coauthor-stop)))
-         '(("Inspect context" . coauthor-inspect) ("Activity log" . coauthor-log) ("Toggle key reference" . coauthor-help))
+         '(("Inspect context" . coauthor-inspect) ("Activity log" . coauthor-log))
          (when (eq coauthor-margin-view 'note) '(("Toggle history" . coauthor-history)))
          (when (and (not field) (eq coauthor-margin-view 'note)
                     (not emacs-harness-job)
@@ -546,7 +512,8 @@ A view of one note ends where its field starts."
                         ("Resolve" . coauthor-done))))
             '(("New local note" . coauthor-local-note) ("Ask about passage" . coauthor-say) ("Back" . coauthor-back))))
          '(("Find note" . coauthor-find) ("Resume draft" . coauthor-resume)
-           ("Proofread" . coauthor-proofread) ("Check sources" . coauthor-check-materials)
+           ("Proofread" . coauthor-proofread) ("Accept fixes" . coauthor-accept-fixes)
+           ("Check sources" . coauthor-check-materials) ("Add materials" . coauthor-add-materials)
            ("Live conversations" . emacs-harness-views)))))))
 
 (provide 'coauthor-margin)

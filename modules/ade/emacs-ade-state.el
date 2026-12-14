@@ -3,8 +3,8 @@
 ;; SPDX-License-Identifier: MIT
 
 ;;; Commentary:
-;; Save identities, not commands, credentials or conversations.  An entry
-;; can be reopened lazily.  Groups use stable IDs across buffer renames.
+;; Store durable identities and optional drafts.  Saved groups refer
+;; to stable chat IDs across buffer renames.
 
 ;;; Code:
 
@@ -17,7 +17,7 @@
 (declare-function emacs-ade-checkpoint-schedule "emacs-ade-checkpoint" (&rest args))
 (declare-function emacs-ade-checkpoint-capture "emacs-ade-checkpoint" ())
 (declare-function emacs-ade-checkpoint-restore "emacs-ade-checkpoint" (origin))
-(defvar emacs-ade-checkpoint--recovered)
+(declare-function emacs-ade-checkpoint-layout "emacs-ade-checkpoint" ())
 (defvar emacs-ade-checkpoint--copy)
 
 (defgroup emacs-ade nil "Agent development environment." :group 'tools)
@@ -72,7 +72,11 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 (defvar-local emacs-ade--alias nil "Optional workspace label for this chat.")
 
 (defvar emacs-ade--layouts nil "Saved panel layouts keyed by workspace.")
-(defvar emacs-ade--snapshot nil "Ordered list of open chat IDs and selection.")
+(defvar emacs-ade--snapshot nil "Open chat IDs and optional unsent text.")
+(defvar emacs-ade--pending-drafts
+  (unless (bound-and-true-p emacs-ade-checkpoint--recovered)
+    (plist-get emacs-ade--snapshot :compositions))
+  "Group drafts read from disk and awaiting explicit recovery.")
 (defvar emacs-ade--after-load nil "Commands to run after the first metadata read.")
 
 (defun emacs-ade--load ()
@@ -91,7 +95,10 @@ This writes plain text.  Attachments and pending tool calls are excluded."
            (if (or why (and data (not (equal (plist-get data :version) 1))))
                (setq emacs-ade--state-error (or why "Unknown workspace format")
                      emacs-ade--loaded 'failed)
-             (setq emacs-ade-checkpoint--recovered nil
+             (setq emacs-ade--pending-drafts
+                   (cl-remove-duplicates (plist-get (plist-get data :snapshot) :compositions)
+                                         :key (lambda (item) (plist-get item :key))
+                                         :from-end t :test #'equal)
                    emacs-ade--catalog (plist-get data :chats)
                    emacs-ade--groups (plist-get data :groups)
                    emacs-ade--spaces (plist-get data :spaces)
@@ -553,13 +560,10 @@ This writes plain text.  Attachments and pending tool calls are excluded."
   (emacs-ade--ready)
   (require 'emacs-ade-checkpoint)
   (setq emacs-ade--snapshot (emacs-ade-checkpoint-capture))
-  (let ((layout (list :space emacs-ade--space)))
-    (dolist (key '(:focus :docked :marks :feed :room :sidebar :panel))
-      (setq layout (plist-put layout key (plist-get emacs-ade--snapshot key))))
-    (let ((key (or emacs-ade--space :all)))
-      (unless (and automatic (plist-get (cdr (assoc key emacs-ade--layouts)) :pinned))
-        (setf (alist-get key emacs-ade--layouts nil nil #'equal)
-              (plist-put layout :pinned (not automatic))))))
+  (let ((key (or emacs-ade--space :all)))
+    (unless (and automatic (plist-get (cdr (assoc key emacs-ade--layouts)) :pinned))
+      (setf (alist-get key emacs-ade--layouts nil nil #'equal)
+            (plist-put (emacs-ade-checkpoint-layout) :pinned (not automatic)))))
   (emacs-ade--save))
 
 (defun emacs-ade--on-exit ()

@@ -1,0 +1,99 @@
+# Architecture and ownership
+
+Start with `emacs-harness.el`. It loads ACP, jobs and events. Applications
+load on explicit request. A third-party consumer can require just the
+libraries it needs. [Independent probe](../test/independent.el) exercises
+a cancellable request with a local ACP peer and no application on the
+load path. [Example](../examples/harness-example.el) uses a buffer queue.
+
+## Data flow
+
+```mermaid
+flowchart TD
+  User[Keyboard command] --> App[Application or external consumer]
+  App --> Chat[Chat buffer]
+  App --> Queue[Document queue or one-shot request]
+  Chat --> Session[ACP session]
+  Queue --> Session
+  Session --> Agent[Agent process]
+  Agent -->|deltas and outcomes| Session
+  Agent -->|MCP over ACP| Tools[Session tool list]
+  Tools -->|validated operation| Editor[Origin buffer]
+  Session -->|callbacks| Owner[Live owner]
+  Owner --> Events[Activity and review providers]
+  Events --> ADE[ADE views]
+  Owner --> UI[Scheduled display]
+  App --> Jobs[Batch worker]
+  Jobs -->|plain result| Owner
+  Jobs --> Store[Local files]
+```
+
+## Source map
+
+Core names below omit `emacs-harness-`. The [inventory script](../scripts/audit.el)
+reads source without loading the target. Run from the repository root.
+
+```sh
+emacs -Q --batch -l scripts/audit.el > /tmp/harness.tsv
+```
+
+Each row gives a file, line range, declaration, first docstring line,
+local symbol references, selected operations and literal imports.
+A quoted callback can appear as a reference. Generated accessors,
+runtime dispatch, optional tool registration and calls from external
+configuration require manual inspection. Absence of callers alone cannot
+establish that a command is dead.
+
+| Owner | Files and responsibilities |
+|---|---|
+| Agent | `acp` owns processes, framing, requests and session generations. Optional `worker.py` batches adjacent compatible text updates. |
+| Module | `emacs-harness.el` binds a document, queues turns, supports one-shot calls and releases sessions. `events` publishes local activity. |
+| Conversation | `chat` owns the transcript, draft, attachment set and in-flight turn. `markdown` decorates completed lines. `sessions` lists and selects saved conversations. `delivery` settles one attempt. |
+| Editor | `tools` declares MCP capabilities. `live` tracks origin, consent and undo. `follow` highlights reported changes. |
+| Views | `ui` owns placement, key hints, input protection, cancellation and coalescing. `table` owns stable rows and paging. `graph` navigates edges. `inspect` and `review` query local providers. |
+| Local data | `jobs` isolates work and serializes writes. `archive` pages immutable segments. `anchor` resolves passages. `task` checks prerequisites and transitions. |
+| ADE | `emacs-ade` observes activity and owns the sidebar. `state` owns the catalog and delivery outbox. `checkpoint` saves drafts and layouts. `spaces` filters views. `room` merges events. `history` reads retained messages. `tasks` coordinates assignments. `review` aggregates decisions. `files` and `worktrees` run Git operations. |
+| Genie | `genie` dispatches wishes. `live` and `chat` preserve compatibility. `pipeline` manages review and Git. `validate` and `packages` check configuration. `wish` tracks reversible effects. `lamp` presents them. `spell` handles one-off commands. `trail` and `habits` summarize user actions. |
+| Coauthor | `coauthor` routes commands. `notes` owns threads and persistence. `text` tracks source passages. `margin` renders cards and replies. `agent` owns scoped requests and tools. |
+| Wiki | `harness-wiki` owns views and the graph. `index` scans and searches. `edit` handles local pages. `move` validates reviewed moves. `chat` exposes saved content and optional review. |
+
+## Contracts checked during simplification
+
+- One chat buffer owns a protected prefix and writable suffix. Use
+  `emacs-harness-chat-transcript-end` to exclude drafts from searches.
+  Replay and tool updates preserve point and mark. Temporary expansion
+  checks for concurrent edits. The previous split editor is retired.
+  Its file is a source-reload migration for old live buffers only.
+- UI examples live in `examples/`. A shared action panel supplies context
+  commands with a completion fallback. Keep normal typing in editable
+  fields and native selection in read-only views. The owner revalidates
+  IDs after interactive prompts.
+- A workspace filters local chats and tasks. A group defines recipients.
+  A room displays events. A layout captures window intent. Checkpoints
+  keep drafts separate from layouts. Pending recovery records come from
+  disk once. A cleared live draft cannot reappear from its prior save.
+- Offline history, live search and conversation selection have different
+  retention and privacy scopes. Combining their data implicitly could
+  expose archived content during an ordinary live search.
+- An interrupted delivery remains uncertain. Reconnect does not retry.
+  Unbind cancels document work. Closing a view cancels pending reads.
+  Durable writes and Git transactions outlive their presentation.
+
+## Trust and responsiveness
+
+Full chat tools can evaluate Lisp and observe editor state. Confirmation
+and complete-form parsing reduce mistakes. They provide no execution
+isolation. Use the smallest applicable tool set. Treat provider sessions,
+local state files and enabled configuration as trusted inputs. Wiki agent
+reads exclude unsaved overlays. Refactoring checks saved files again
+before applying a move. Multi-file rollback cannot guarantee crash safety.
+
+Process filters schedule bounded work. UI refreshes coalesce by owner.
+Batch workers handle heavy reads and Git jobs. Large result decoding,
+graph assembly, user Lisp, GC and some file operations still run on the
+editor thread. Paging limits rendering cost. Chat folding retains history
+in memory. See [measurements](ui-cookbook.md#repeatable-load-checks).
+
+Run `make workspace`, `make latency` and `make lint` on Emacs 30.1+
+with elmee and Python installed. The integration suite uses disposable
+fixtures. Test a narrow terminal and GUI separately before shipping.

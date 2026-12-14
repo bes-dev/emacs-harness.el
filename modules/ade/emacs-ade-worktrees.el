@@ -164,8 +164,7 @@
 (defvar emacs-ade-worktrees-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
-    (dolist (pair '(("n" . next-line) ("p" . previous-line)
-                    ("+" . emacs-ade-worktrees-add) ("d" . emacs-ade-worktrees-remove)
+    (dolist (pair '(("+" . emacs-ade-worktrees-add) ("d" . emacs-ade-worktrees-remove)
                     ("c" . emacs-ade-worktrees-chat) ("RET" . emacs-ade-worktrees-visit)))
       (define-key map (kbd (car pair)) (cdr pair)))
     map)

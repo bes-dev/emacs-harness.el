@@ -4,6 +4,7 @@
 
 ;; Invoke from a separate Emacs -Q using the cookbook's probe command.
 (require 'emacs-harness-ui)
+(require 'emacs-harness-ui-demo "examples/emacs-harness-ui-demo")
 (require 'benchmark)
 
 (defun harness-probe--time (action)

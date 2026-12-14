@@ -315,16 +315,12 @@
 (defun harness-wiki--nearby (id)
   "Insert the local table of contents and connections for ID."
   (let* ((page (harness-wiki-page id))
-         (back (gethash id (harness-wiki-graph-back (harness-wiki-current))))
-         links)
+         (back (harness-wiki--edges id t))
+         (links (harness-wiki--edges id nil)))
     (insert "  " (propertize (harness-wiki--title id) 'face 'bold) "\n")
     (harness-wiki--heading "Contents")
     (dolist (section (plist-get page :sections))
       (harness-wiki--row (car section) (list 'page id (cdr section) (car section))))
-    (dolist (ref (append (mapcar #'car (plist-get page :links))
-                         (plist-get page :sources)))
-      (let ((ids (harness-wiki-targets (string-remove-suffix "/" ref))))
-        (when (length= ids 1) (cl-pushnew (car ids) links :test #'equal))))
     (harness-wiki--pages "Linked from" (sort (copy-sequence back) #'string<))
     (harness-wiki--pages "Links to" (seq-remove (lambda (to) (string-prefix-p "raw/" to)) links))
     (harness-wiki--pages "Sources" (seq-filter (lambda (to) (string-prefix-p "raw/" to)) links))))
@@ -796,8 +792,7 @@
   "v" #'harness-wiki-changes "!" #'harness-wiki-health "x" #'harness-wiki-cancel
   "i" #'harness-wiki-capture "N" #'harness-wiki-article
   "d" #'harness-wiki-diff "L" #'harness-wiki-history
-  "k" #'harness-wiki-chat "D" #'harness-wiki-discuss
-  "?" #'emacs-harness-ui-choose "C-c ?" #'emacs-harness-ui-choose)
+  "k" #'harness-wiki-chat "D" #'harness-wiki-discuss)
 
 (define-key harness-wiki-mode-map "M" #'harness-wiki-move)
 (define-key harness-wiki-mode-map "Q" #'harness-wiki-query)

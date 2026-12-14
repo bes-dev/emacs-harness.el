@@ -80,8 +80,7 @@ directory reference. Nothing is submitted until you send it.
 |---|---|
 | RET / C-j | Send or steer from the draft / insert newline |
 | C-c ? | Open the grouped command panel. Press / to search |
-| C-c C-d | Switch between docked and inline input |
-| C-c C-e | Toggle dock height, or expand an inline draft |
+| C-c C-e | Expand the current draft temporarily |
 | C-c i | Inspect local context and available tools |
 | C-c C-a | Review the next message’s attachments. RET previews, d detaches |
 | C-c C-u | Recover a previous draft with its original attachments |
@@ -103,23 +102,10 @@ directory reference. Nothing is submitted until you send it.
 
 ### Chat input
 
-By default, type at the prompt below the read-only conversation in the
-same buffer. Returning to a draft keeps the insertion point. Restoring
-an ADE layout respects the current input preference.
-
-Use `C-c C-d` to place a dedicated input window below a read-only history.
-Typing, undo and cursor movement stay in the editor while responses stream
-above it. `C-c C-j` moves between history and draft. Return in the editor
-submits the draft. Return in history follows a link or returns to input.
-`C-c C-e` toggles automatic growth and a taller editor. Switching layouts
-moves the text, with a fresh undo history. Closing the editor returns the
-draft to the chat. Killing a chat with a nonempty dock preserves its current
-text in an ordinary unsent buffer. Attachments remain session-local.
-
-To dock on explicit visits when at
-least 16 rows are available, set `(setq emacs-harness-chat-input-style 'auto)`.
-Small or unsplittable windows keep the inline field. Its `C-c C-e` editor
-still copies back with `C-c C-c` and hides with `C-c C-k`.
+Type below the protected conversation. History replay, streamed output
+and tool updates preserve the draft cursor. Use `C-c C-j` to read the
+last message and return. For longer drafts press `C-c C-e`. Copy the
+result back with `C-c C-c` or hide it with `C-c C-k`. Neither sends it.
 
 ### Inspect before sending
 
@@ -373,20 +359,22 @@ side effects. Prefer narrow tools when the task allows it.
 
 ## Source and verification
 
+See the [architecture map and review](docs/architecture.md) for ownership,
+data flow, compatibility and the reproducible function inventory.
+
 | File | Responsibility |
 |---|---|
 | emacs-harness.el | Module lifecycle, queued and one-shot turns, reporting |
 | emacs-harness-acp.el | JSON-RPC, sessions, capabilities, auth, MCP-over-ACP, event dispatch |
 | emacs-harness-delivery.el | Per-attempt outcome and completion observers |
 | emacs-harness-anchor.el | Revision checks and contextual passage relocation |
-| emacs-harness-composer.el | Independent input buffers and split ownership |
 | emacs-harness-inspect.el | Local context providers and previews |
 | emacs-harness-review.el | Live review sources and stable object resolution |
 | emacs-harness-table.el | Read-only tables, stable IDs and contextual row actions |
 | emacs-harness-events.el | Module activity contract and optional view switcher |
 | emacs-harness-jobs.el | Batch Lisp jobs and atomic snapshot storage |
 | emacs-harness-worker.py | Optional out-of-process text batching on POSIX |
-| emacs-harness-ui.el | Display capabilities, adaptive panels, status and offline UI lab |
+| emacs-harness-ui.el | Display capabilities, adaptive panels, input and status |
 | emacs-harness-tools.el | Tool constructor and editor tools |
 | emacs-harness-live.el / emacs-harness-follow.el | Deferred actions, screening, journal and visible changes |
 | emacs-harness-chat.el / emacs-harness-markdown.el / emacs-harness-sessions.el | Interactive chat, streaming display and session management |
@@ -402,7 +390,7 @@ a network listener or implement every possible MCP method.
 | `make all` | Runtime and UI compilation, checkdoc and tests without application dependencies |
 | `make modules smoke` | All four applications and independent loading in fresh processes (Emacs 30.1+) |
 | `make MODULES="ade genie" modules smoke` | Compatible modules on Emacs 28 and 29 |
-| `make workspace` | All tests plus real elmee with a local provider, including a two-process restart |
+| `make workspace` | All tests plus real elmee with a local provider, including a three-process recovery check |
 | `make lint` | Genie package checks, fetching package-lint in a temporary directory |
 
 ## License

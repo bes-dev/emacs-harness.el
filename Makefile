@@ -1,6 +1,6 @@
 EMACS ?= emacs
 FILES = emacs-harness-task.el emacs-harness-archive.el emacs-harness-review.el emacs-harness-delivery.el emacs-harness-anchor.el emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
-        emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-ui.el emacs-harness-composer.el emacs-harness-table.el emacs-harness-graph.el emacs-harness-inspect.el emacs-harness-events.el emacs-harness-jobs.el emacs-harness-chat.el \
+        emacs-harness-tools.el emacs-harness-markdown.el emacs-harness-ui.el emacs-harness-table.el emacs-harness-graph.el emacs-harness-inspect.el emacs-harness-events.el emacs-harness-jobs.el emacs-harness-chat.el \
         emacs-harness-sessions.el emacs-harness.el
 
 .PHONY: all compile checkdoc test clean
@@ -33,13 +33,14 @@ smoke:
 
 .PHONY: latency soak
 latency:
-	python3 scripts/keyboard-load.py --dock --worker --ade modules/ade --peers 4 --width 80 --max-p95-ms 100
+	python3 scripts/keyboard-load.py --worker --ade modules/ade --peers 4 --width 80 --max-p95-ms 100
 	python3 scripts/keyboard-load.py --ade modules/ade --peers 3 --width 140 --max-p95-ms 100
 
 soak:
 	$(EMACS) -Q --batch -L . -l scripts/soak.el
 
 integration:
+	$(EMACS) -Q --batch -L . -l test/independent.el
 	$(EMACS) -Q --batch -L . -L modules/ade -L modules/wiki -l scripts/task-flow.el
 	cd modules/coauthor && python3 scripts/acp.py --with-genie --wiki
 	cd modules/coauthor && python3 scripts/acp.py --with-genie --wiki --worker

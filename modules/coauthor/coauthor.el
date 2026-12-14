@@ -229,14 +229,14 @@ BEG is nil when the page is empty."
         (`(,beg ,end ,_)
          (let ((note (coauthor-notes-add beg end "You" text)))
            (cond (ask (coauthor-agent-discuss note text)
-                      (coauthor--show 'note 'top note t))
+                      (coauthor--show 'note 'field note t))
                  ;; A note of your own asks nobody: you go on writing.
                  (t (coauthor--show nil 'top note t)
                     (coauthor--to-text)))))
         (_ (let ((note (coauthor--note)))
              (coauthor-agent--say note "You" text)
              (when ask (coauthor-agent-discuss note text))
-             (coauthor--show 'note 'top note t)))))))
+             (coauthor--show 'note 'field note t)))))))
 
 (defun coauthor-send ()
   "Submit the field or save locally in a local composer."
@@ -526,12 +526,6 @@ local thread and any unsent input intact."
   (interactive)
   (coauthor--in-doc (emacs-harness-stop)))
 
-(defun coauthor-help ()
-  "Show or hide the rare keys."
-  (interactive)
-  (setq coauthor-margin-help (not coauthor-margin-help))
-  (coauthor--in-doc (coauthor-margin-refresh)))
-
 (defun coauthor--paragraph (pos)
   "Return (BEG . END) of the paragraph at POS."
   (save-excursion
@@ -716,7 +710,7 @@ the selection, the paragraph, the empty line or the empty page."
                    ("h" . coauthor-history) ("L" . coauthor-log)
                    ("P" . coauthor-proofread) ("A" . coauthor-accept-fixes)
                    ("w" . coauthor-check-materials) ("+" . coauthor-add-materials)
-                   ("?" . emacs-harness-ui-choose) ("H" . coauthor-help) ("x" . coauthor-stop)
+                   ("?" . emacs-harness-ui-choose) ("H" . emacs-harness-ui-choose) ("x" . coauthor-stop)
                    ("1" . coauthor-pick) ("2" . coauthor-pick)
                    ("3" . coauthor-pick) ("4" . coauthor-pick)
                    ("5" . coauthor-pick) ("6" . coauthor-pick)

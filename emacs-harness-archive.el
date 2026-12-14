@@ -83,13 +83,14 @@ Invoke CALLBACK with nil or a failure string after pending writes."
                                  (string-match-p (regexp-quote query) (plist-get event :text))))
                     (if (>= (length rows) limit)
                         (progn (setq next (cons file i)) (throw 'full nil))
-                      (push event rows)))
+                      (push (cl-list* :archive-key (cons file i) event) rows)))
                   (cl-incf i))))))))
     (list (nreverse rows) next)))
 
 (defun emacs-harness-archive-page (directory sources query cursor callback &optional limit)
   "Search DIRECTORY for QUERY from CURSOR, restricted to SOURCES or all.
 Deliver (ROWS NEXT) and a failure string to CALLBACK, at most LIMIT rows.
+Each returned row has an opaque :archive-key for selection across reads.
 Return a cancel function which never cancels a durable write."
   (let (cancelled stop)
     (emacs-harness-archive-flush

@@ -59,8 +59,7 @@
   "Describe the function SYMBOL."
   (let ((keys (and (commandp symbol)
                    (mapcar #'key-description
-                           (cl-subseq (where-is-internal symbol) 0
-                                      (min 5 (length (where-is-internal symbol))))))))
+                           (seq-take (where-is-internal symbol) 5)))))
     (format "%s is %s%s.\n%S\n%s%s"
             symbol
             (cond ((commandp symbol) "a command")

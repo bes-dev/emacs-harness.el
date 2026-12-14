@@ -68,21 +68,27 @@ asked about when it does something you may not have meant."
 
 ;;;; Screening and evaluating
 
+(defun emacs-harness-live--forms (code &optional partial)
+  "Read all of CODE before evaluation.  Allow PARTIAL input only for linting."
+  (with-temp-buffer
+    (set-syntax-table emacs-lisp-mode-syntax-table)
+    (insert code)
+    (goto-char (point-min))
+    (let ((read-circle nil) forms)
+      (condition-case err
+          (while (progn (forward-comment (buffer-size)) (not (eobp)))
+            (push (read (current-buffer)) forms))
+        (error (unless partial (signal (car err) (cdr err)))))
+      (nreverse forms))))
+
 (defun emacs-harness-live-mentions (code symbols)
   "Return those of SYMBOLS that CODE, a string of Lisp, mentions."
   (let (found)
-    (with-temp-buffer
-      (insert code)
-      (goto-char (point-min))
-      (condition-case nil
-          (while t
-            (let ((form (read (current-buffer))))
-              (cl-labels ((walk (x)
-                            (cond ((consp x) (walk (car x)) (walk (cdr x)))
-                                  ((and (symbolp x) (memq x symbols))
-                                   (cl-pushnew x found)))))
-                (walk form))))
-        (error nil)))
+    (cl-labels ((walk (node)
+                  (while (consp node) (walk (car node)) (setq node (cdr node)))
+                  (cond ((vectorp node) (mapc #'walk node))
+                        ((memq node symbols) (cl-pushnew node found)))))
+      (mapc #'walk (emacs-harness-live--forms code t)))
     (nreverse found)))
 
 (defun emacs-harness-live-screen (code)
@@ -101,14 +107,7 @@ the calls are still named in the echo area."
   "Evaluate every form in CODE; return the forms and the last value.
 The answer is (FORMS . VALUE).  Quitting is an error like any other
 here, so that code a person interrupted is reported rather than lost."
-  (let (forms value)
-    (with-temp-buffer
-      (insert code)
-      (goto-char (point-min))
-      (condition-case nil
-          (while t (push (read (current-buffer)) forms))
-        (end-of-file nil)))
-    (setq forms (nreverse forms))
+  (let ((forms (emacs-harness-live--forms code)) value)
     (condition-case nil
         ;; A timer runs with quitting held off; here it must not be.
         (let ((inhibit-quit nil))

@@ -204,9 +204,9 @@ into this explicitly in your configuration:
 
 Normal exit saves the open set. `M-x emacs-ade-save-workspace` checkpoints
 it on demand. Restore can reopen the sidebar, marks, room, focused chat,
-input and a project panel when space allows. The current chat input preference
-applies even when a layout was saved with a separate editor. If you have switched
-windows while the restore runs, ADE leaves your selection alone. Window
+and a project panel when space allows. Older layouts open with the same
+inline input as new ones. If you switch windows during restore, ADE
+leaves your selection alone. Window
 geometry, attachments, tool calls and pending actions are excluded.
 
 ### Local storage and offline history
@@ -262,7 +262,7 @@ groups, worktrees and draft storage are shared. Opening a task from global
 review can select its workspace. Workspaces share a local state file and provide no security isolation.
 
 Save each layout with `C-c h s`. This pins the focused managed chat,
-input focus, sidebar, marks, room and project panel separately from draft
+sidebar, marks, room and project panel separately from draft
 checkpoints. Subsequent automatic saves leave a pinned layout intact.
 Use `r` on a workspace to switch and restore it, or `C-c h r` for the
 current one. Available space determines panel placement. Exact window
@@ -325,7 +325,7 @@ make all
 python3 scripts/restart.py
 python3 scripts/workspace-demo.py --check
 python3 scripts/workspace-demo.py --gui --check
-python3 scripts/workspace-demo.py --gui --dock --check
+python3 scripts/workspace-demo.py --gui --check
 ```
 
 The restart check uses three fresh Emacs processes, real elmee and a local

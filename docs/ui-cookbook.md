@@ -332,10 +332,10 @@ use `emacs-harness-chat-submit-isolated` with an explicit attachment list.
 
 ### 4.7. Compose, inspect and review
 
-- Create an independent input buffer with `emacs-harness-composer-create`.
-  Its release function receives text and point offset in the owning buffer.
-  Call `emacs-harness-composer-display` on explicit entry. Keep a single
-  authoritative draft and an inline fallback for short windows.
+- Keep one draft in the owning buffer. Write output above its marker
+  through `emacs-harness-ui-output`. Scope transcript searches to
+  `emacs-harness-chat-transcript-end`. For explicit expansion use
+  `emacs-harness-ui-expand-draft`, which checks the original on return.
 - Add a local provider to `emacs-harness-inspect-functions`. Return
   `emacs-harness-context-item` records with stable opaque IDs, scope, label
   and a lazy preview. Supply a removal function only for entries the
@@ -709,10 +709,10 @@ on its own.
 
 Stream and input markers, completed-line styling, tool history, action names, links and session browsing already work. The header protects stop and elapsed time on long topics.
 
-Use `C-c C-d` to dock a separate composer. Open two transcript windows and
-leave one reading history. Stream a response. Only the window following
-the tail should advance. Undo in the editor must affect only its own text.
-Repeat the PTY probe with `python3 scripts/keyboard-load.py --dock --ade modules/ade --worker`.
+Open two windows on the same chat. Keep one in history and type in the
+middle of a multiline draft in the other. Stream a response, finish a tool
+and complete history replay. Check the reading point, draft offset, mark
+and Undo. Run `make latency` for the terminal checks.
 
 ### Coauthor
 

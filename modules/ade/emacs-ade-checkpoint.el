@@ -7,7 +7,6 @@
 ;;; Code:
 
 (require 'emacs-ade-state)
-(require 'emacs-harness-composer)
 (defvar emacs-ade-files--changes)
 (defvar emacs-ade--name)
 (defvar emacs-ade--buffers)
@@ -19,7 +18,6 @@
 (declare-function emacs-ade "emacs-ade" ())
 
 (defvar emacs-ade-checkpoint--timer nil "Bounded checkpoint timer.")
-(defvar emacs-ade-checkpoint--recovered nil "Whether saved group drafts are loaded.")
 (defvar-local emacs-ade-checkpoint--key nil "Stable draft identity.")
 (defvar-local emacs-ade-checkpoint--targets nil "Managed recipients before a chat closed.")
 (defvar-local emacs-ade-checkpoint--copy nil "Original recovery record for a text-only draft.")
@@ -68,18 +66,28 @@
               :addressed emacs-ade--addressed :aliases emacs-ade--addresses
               :copy (and (or emacs-ade-checkpoint--copy emacs-ade--deliveries) t))))))
 
-(defun emacs-ade-checkpoint-capture ()
-  "Return a workspace snapshot without processes, tools or attachments."
+(defun emacs-ade-checkpoint-layout ()
+  "Capture only window and selection state for the current workspace."
   (let* ((current (window-buffer (selected-window)))
-         (focus (or (buffer-local-value 'emacs-harness-composer-owner current) current))
          (side (get-buffer emacs-ade--name))
          (panel (get-buffer-window "*ADE project*"))
          (room (and (eq (buffer-local-value 'major-mode current) 'emacs-ade-room-mode)
-                    (emacs-ade-checkpoint--members (buffer-local-value 'emacs-ade--marks current))))
-         (drafts (and emacs-ade-save-drafts (copy-tree (plist-get emacs-ade--snapshot :drafts))))
+                    (emacs-ade-checkpoint--members (buffer-local-value 'emacs-ade--marks current)))))
+    (list :space emacs-ade--space :focus (buffer-local-value 'emacs-ade--id current)
+          :room room
+          :sidebar (and side (get-buffer-window side) t)
+          :marks (and side (emacs-ade-checkpoint--members
+                            (buffer-local-value 'emacs-ade--marks side)))
+          :feed (and side (buffer-local-value 'emacs-ade--group side))
+          :panel (when panel
+                   (with-current-buffer (window-buffer panel)
+                     (list default-directory emacs-ade-files--changes))))))
+
+(defun emacs-ade-checkpoint-capture ()
+  "Capture the open set and one current copy of each retained draft."
+  (let ((drafts (and emacs-ade-save-drafts (copy-tree (plist-get emacs-ade--snapshot :drafts))))
          (sessions (and emacs-ade-save-drafts (copy-tree (plist-get emacs-ade--snapshot :sessions))))
-         (groups (and emacs-ade-save-drafts (not emacs-ade-checkpoint--recovered)
-                      (copy-tree (plist-get emacs-ade--snapshot :compositions))))
+         (groups (and emacs-ade-save-drafts emacs-ade--pending-drafts))
          ids)
     (dolist (buf emacs-ade--buffers)
       (when (buffer-live-p buf)
@@ -98,16 +106,7 @@
         (when (eq (buffer-local-value 'major-mode buf) 'emacs-ade-compose-mode)
           (when-let* ((record (with-current-buffer buf (emacs-ade-checkpoint--group))))
             (push record groups)))))
-    (list :space emacs-ade--space :open (nreverse ids) :focus (buffer-local-value 'emacs-ade--id focus)
-          :docked (not (eq focus current)) :drafts drafts :sessions sessions
-          :compositions groups :room room
-          :sidebar (and side (get-buffer-window side) t)
-          :marks (and side (emacs-ade-checkpoint--members
-                            (buffer-local-value 'emacs-ade--marks side)))
-          :feed (and side (buffer-local-value 'emacs-ade--group side))
-          :panel (when panel
-                   (with-current-buffer (window-buffer panel)
-                     (list default-directory emacs-ade-files--changes))))))
+    (list :open (nreverse ids) :drafts drafts :sessions sessions :compositions groups)))
 
 (defun emacs-ade-checkpoint--restore-draft (record)
   "Recover RECORD only into an empty new buffer, never submit it."
@@ -174,13 +173,11 @@
                 emacs-ade--group (and emacs-ade--marks (plist-get snapshot :feed)))
           (emacs-ade--notify)))
       (when (and room (cl-every (lambda (id) (memq (emacs-ade--live id) (emacs-ade--visible))) room))
-        (let ((emacs-ade--marks (mapcar #'emacs-ade--live room))) (emacs-ade-room)))
-      (when (and focus (eq focus (current-buffer)) (plist-get snapshot :docked))
-        (emacs-harness-chat-focus)))
-    (when (and emacs-ade-save-drafts (not emacs-ade-checkpoint--recovered))
-      (dolist (record (plist-get emacs-ade--snapshot :compositions))
+        (let ((emacs-ade--marks (mapcar #'emacs-ade--live room))) (emacs-ade-room))))
+    (when emacs-ade-save-drafts
+      (dolist (record emacs-ade--pending-drafts)
         (emacs-ade-checkpoint--restore-draft record))
-      (setq emacs-ade-checkpoint--recovered t))))
+      (setq emacs-ade--pending-drafts nil))))
 
 (dolist (buf (buffer-list))
   (with-current-buffer buf

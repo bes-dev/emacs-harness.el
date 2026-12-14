@@ -420,13 +420,6 @@ other agents between slices.  One large message is still indivisible."
               ((emacs-harness-acp-agent-eof agent)
                (emacs-harness-acp--sentinel agent (emacs-harness-acp-agent-eof agent))))))))
 
-(defun emacs-harness-acp--filter (agent string)
-  "Replay STRING from AGENT synchronously for a protocol test."
-  (push string (emacs-harness-acp-agent-incoming agent))
-  (while (emacs-harness-acp--pending-input-p agent)
-    (when-let* ((msg (emacs-harness-acp--read-line agent)))
-      (emacs-harness-acp--deliver agent msg))))
-
 (defun emacs-harness-acp--dispatch (agent message)
   "Act on one MESSAGE from AGENT.
 An answer settles the request it answers; a `session/update' goes to

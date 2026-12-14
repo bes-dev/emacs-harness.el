@@ -34,11 +34,7 @@
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
     (define-key map (kbd "RET") #'emacs-harness-sessions-open)
-    (define-key map "n" #'next-line)
-    (define-key map "p" #'previous-line)
     (define-key map "N" #'emacs-harness-sessions-new)
-    (define-key map "?" #'emacs-harness-ui-choose)
-    (define-key map (kbd "C-c ?") #'emacs-harness-ui-choose)
     (define-key map "r" #'emacs-harness-sessions-rename)
     (define-key map "d" #'emacs-harness-sessions-delete)
     map)
@@ -97,8 +93,7 @@ one, \\[revert-buffer] reads the list again."
      (lambda (sessions reason)
        (when (buffer-live-p chat)
          (if reason (message "◆ %s" reason)
-           (let ((current (emacs-harness-acp-session-id
-                           (buffer-local-value 'emacs-harness-chat--session chat))))
+           (let ((current (emacs-harness-chat-id chat)))
              (setq tabulated-list-entries
                    (mapcar
                     (lambda (session)
@@ -131,8 +126,7 @@ project you are in."
       (emacs-harness-sessions-mode)
       (setq emacs-harness-sessions--chat chat)
       (emacs-harness-sessions--fetch))
-    (pop-to-buffer list)
-    (message "RET returns to one · N starts a new one · r renames · d deletes · g refreshes · q closes")))
+    (pop-to-buffer list)))
 
 (defun emacs-harness-sessions--idle-chat ()
   "Return this list's chat, which must not be in the middle of a turn."
@@ -150,7 +144,7 @@ Its chat is filled with what was said and continues from there."
         (chat (emacs-harness-sessions--idle-chat)))
     (quit-window)
     (pop-to-buffer chat)
-    (unless (equal id (emacs-harness-acp-session-id emacs-harness-chat--session))
+    (unless (equal id (emacs-harness-chat-id))
       (emacs-harness-chat--converse id))
     (emacs-harness-chat-focus)))
 
@@ -188,10 +182,13 @@ Its chat is filled with what was said and continues from there."
   (let* ((id (or (tabulated-list-get-id) (user-error "No conversation here")))
          (chat (emacs-harness-sessions--idle-chat))
          (buffer (current-buffer)))
-    (when (equal id (emacs-harness-acp-session-id
-                     (buffer-local-value 'emacs-harness-chat--session chat)))
+    (when (equal id (emacs-harness-chat-id chat))
       (user-error "That is the open conversation — start a new one first (N)"))
     (when (yes-or-no-p "Delete this conversation for good? ")
+      (unless (and (eq chat (emacs-harness-sessions--idle-chat))
+                   (equal id (tabulated-list-get-id))
+                   (not (equal id (emacs-harness-chat-id chat))))
+        (user-error "Session changed during confirmation"))
       (emacs-harness-acp-delete
        (buffer-local-value 'emacs-harness-chat--agent chat) id
        (lambda (refused)

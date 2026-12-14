@@ -9,7 +9,6 @@
 (require 'emacs-harness-review)
 (require 'emacs-harness-table)
 (require 'emacs-harness-inspect)
-(require 'emacs-harness-composer)
 (require 'emacs-ade-state)
 (declare-function emacs-ade--item "emacs-ade" ())
 (declare-function emacs-ade--target "emacs-ade" (item &optional project))
@@ -99,10 +98,9 @@
 (defun emacs-ade-inspect ()
   "Inspect context for the selected conversation or current view."
   (interactive)
-  (let ((source (cond ((derived-mode-p 'emacs-harness-composer-mode)
-                       emacs-harness-composer-owner)
-                      ((emacs-ade--item) (emacs-ade--target (emacs-ade--item)))
-                      (t (current-buffer)))))
+  (let ((source (if-let* ((item (emacs-ade--item)))
+                    (emacs-ade--target item)
+                  (current-buffer))))
     (unless (buffer-live-p source) (user-error "Conversation closed"))
     (with-current-buffer source
       (if (derived-mode-p 'emacs-harness-chat-mode)

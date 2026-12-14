@@ -3,8 +3,7 @@
 (unless (getenv "LAB_RUN") (error "Launch through workspace-demo.py"))
 (require 'emacs-ade)
 (require 'emacs-harness-chat)
-(setq emacs-ade-state-file nil
-      emacs-harness-chat-input-style (if (getenv "LAB_DOCK") 'auto 'inline))
+(setq emacs-ade-state-file nil)
 (emacs-ade-navigation-mode 1)
 (advice-add 'emacs-harness-chat-command :override
             (lambda () (list (getenv "LAB_PYTHON") (getenv "LAB_SCRIPT") "--peer" "Docs")))
@@ -55,7 +54,7 @@
         (execute-kbd-macro (kbd "RET"))
         (cl-assert (equal (buffer-name) "*API*"))
         (execute-kbd-macro (kbd "C-c h 1"))
-        (when (getenv "LAB_DOCK") (cl-assert (derived-mode-p 'emacs-harness-composer-mode)))
+        (cl-assert (derived-mode-p 'emacs-harness-chat-mode))
         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "parser"))
                   ((symbol-function 'emacs-harness-live-when-free) #'funcall))
           (execute-kbd-macro (kbd "C-c C-y")))
@@ -84,7 +83,7 @@
         (execute-kbd-macro (kbd "C-c C-k w"))
         (cl-assert (equal (buffer-string) "@1 Unsent"))
         (with-temp-file (getenv "LAB_RESULT")
-          (prin1 (list :ok t :layout emacs-harness-chat-input-style :backend window-system :width (frame-width)) (current-buffer)))
+          (prin1 (list :ok t :backend window-system :width (frame-width)) (current-buffer)))
         (kill-emacs 0))
     (error
      (with-temp-file (getenv "LAB_RESULT") (prin1 err (current-buffer)))

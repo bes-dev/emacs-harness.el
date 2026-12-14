@@ -3,6 +3,7 @@
 ;; SPDX-License-Identifier: MIT
 
 (require 'ert)
+(require 'emacs-harness-ui-demo "examples/emacs-harness-ui-demo")
 (require 'emacs-harness-graph)
 
 (ert-deftest harness-graph-bounds-cycles-and-wide-neighborhoods ()

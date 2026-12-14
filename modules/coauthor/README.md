@@ -76,7 +76,8 @@ The topic records the agent's interpretation at its last reply. It does
 not accept changes or resolve a thread.
 
 The most recent two messages are visible by default. Press `h` to see the
-full history. Press `r` to reply. In the regular discussion field,
+full history. Press `r` to reply. Sending a question keeps the cursor in
+the reply field. Use `C-c C-j` for note commands. In the regular discussion field,
 `C-c C-c` sends the message and `C-c C-n` saves it locally. Suggested
 edits appear in the document for review.
 
@@ -91,7 +92,7 @@ edits appear in the document for review.
 | `e` / `C-u e` | edit your latest message / select one |
 | `d` / `D` | resolve / delete the selected thread |
 | `L` | open this document’s activity log |
-| `?` / `H` | choose an action / toggle the inline key reference |
+| `?` or `H` | choose an action in the same context menu |
 | `P` | proofread the selection, or the whole draft |
 | `A` | accept all the fixes of proofreading |
 | `w` | check materials once for this paragraph or selection |

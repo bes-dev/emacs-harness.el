@@ -54,8 +54,8 @@
        (setq emacs-ade-history--entries (car page)
              emacs-ade-history--next (cadr page)
              tabulated-list-entries
-             (cl-loop for entry in (car page) for i from 0
-                      collect (list (cons (make-symbol "entry") i)
+             (cl-loop for entry in (car page)
+                      collect (list (plist-get entry :archive-key)
                                     (vector (plist-get entry :at) (plist-get entry :name)
                                             (plist-get entry :author)
                                             (replace-regexp-in-string
@@ -67,8 +67,7 @@
                               (concat (if ids "group" "all")
                                       (unless emacs-ade-save-history " · recording off")) (1+ (length emacs-ade-history--pages))
                               (length (car page)) query))))
-       (tabulated-list-print)
-       (goto-char (point-min))))))
+       (tabulated-list-print t)))))
 
 (defun emacs-ade-history-search (query)
   "Search recorded message text for QUERY, or clear with an empty query."
@@ -94,15 +93,13 @@
   "Open the full local message, even when its conversation is closed."
   (interactive)
   (let* ((id (or (tabulated-list-get-id) (user-error "Select a message")))
-         (entry (nth (cdr id) emacs-ade-history--entries)))
-    (pop-to-buffer-same-window (generate-new-buffer "*Archived message*"))
-    (insert (format "%s  ·  %s  ·  %s\n\n" (plist-get entry :at)
-                    (plist-get entry :name) (plist-get entry :author))
-            (plist-get entry :text))
-    (goto-char (point-min))
-    (set-buffer-modified-p nil)
-    (special-mode)
-    (visual-line-mode 1)))
+         (entry (cl-find id emacs-ade-history--entries :test #'equal
+                         :key (lambda (item) (plist-get item :archive-key)))))
+    (unless entry (user-error "Message no longer available"))
+    (emacs-harness-ui-preview
+     (format "%s · %s · %s" (plist-get entry :at) (plist-get entry :name)
+             (plist-get entry :author))
+     (plist-get entry :text))))
 
 (defun emacs-ade-history-group (name)
   "Filter the archive by the current membership of group NAME."

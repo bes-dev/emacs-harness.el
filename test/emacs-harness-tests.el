@@ -5,6 +5,13 @@
 (require 'ert)
 (require 'emacs-harness)
 
+(defun emacs-harness-tests--filter (agent string)
+  "Replay STRING from AGENT synchronously for a protocol test."
+  (push string (emacs-harness-acp-agent-incoming agent))
+  (while (emacs-harness-acp--pending-input-p agent)
+    (when-let* ((msg (emacs-harness-acp--read-line agent)))
+      (emacs-harness-acp--deliver agent msg))))
+
 (defmacro emacs-harness-tests--with-agent (agent sent &rest body)
   "Run BODY with AGENT bound to an agent whose wire is captured in SENT.
 No process is started: what would be written to it is pushed onto SENT,
@@ -36,7 +43,7 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
 (defun emacs-harness-tests--say (agent &rest messages)
   "Feed MESSAGES, plists, to AGENT as lines the agent process wrote."
   (dolist (message messages)
-    (emacs-harness-acp--filter agent (concat (json-serialize message) "\n"))))
+    (emacs-harness-tests--filter agent (concat (json-serialize message) "\n"))))
 
 
 (defun emacs-harness-tests--answer (agent id result)
@@ -93,10 +100,10 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
                                                         :text "héllo!")))))
                          "\n")))
       (push (cons "s" session) (emacs-harness-acp-agent-sessions agent))
-      (emacs-harness-acp--filter agent (substring line 0 40))
-      (emacs-harness-acp--filter agent (substring line 40 55))
-      (emacs-harness-acp--filter agent (substring line 55))
-      (emacs-harness-acp--filter agent line)
+      (emacs-harness-tests--filter agent (substring line 0 40))
+      (emacs-harness-tests--filter agent (substring line 40 55))
+      (emacs-harness-tests--filter agent (substring line 55))
+      (emacs-harness-tests--filter agent line)
       (should (equal texts '("héllo!" "héllo!"))))))
 
 
@@ -341,14 +348,14 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
     (let (got)
       (cl-letf (((symbol-function 'emacs-harness-acp--dispatch)
                  (lambda (_agent message) (push message got))))
-        (emacs-harness-acp--filter agent "{\"a\":")
-        (emacs-harness-acp--filter agent "\"")
-        (emacs-harness-acp--filter agent (make-string 5000 ?x))
+        (emacs-harness-tests--filter agent "{\"a\":")
+        (emacs-harness-tests--filter agent "\"")
+        (emacs-harness-tests--filter agent (make-string 5000 ?x))
         (should-not got)
-        (emacs-harness-acp--filter agent "\"}\n{\"b\":1}\n{\"c\"")
+        (emacs-harness-tests--filter agent "\"}\n{\"b\":1}\n{\"c\"")
         (should (= (length got) 2))
         (should (= (length (plist-get (cadr got) :a)) 5000))
-        (emacs-harness-acp--filter agent ":2}\n")
+        (emacs-harness-tests--filter agent ":2}\n")
         (should (equal (car got) '(:c 2)))))))
 
 
@@ -377,7 +384,7 @@ newest first, and `emacs-harness-tests--say' plays the agent's side."
                    (push (plist-get message :n) got)
                    (when (= (plist-get message :n) 1) (error "Handler broke"))))
                 (inhibit-message t))
-        (emacs-harness-acp--filter agent "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n"))
+        (emacs-harness-tests--filter agent "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n"))
       (should (equal got '(3 2 1))))))
 
 
