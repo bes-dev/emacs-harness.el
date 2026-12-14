@@ -280,7 +280,6 @@
              t)))
     (set-buffer (window-buffer))))
 
-(setq emacs-harness-task-create-function #'emacs-ade-tasks-create)
 (emacs-ade-tasks-register)
 (provide 'emacs-ade-tasks)
 ;;; emacs-ade-tasks.el ends here

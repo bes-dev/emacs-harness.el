@@ -7,7 +7,6 @@
 ;;; Code:
 
 (require 'emacs-ade-tasks)
-(defvar emacs-ade--name)
 (declare-function emacs-ade-refresh "emacs-ade" ())
 
 (defvar emacs-ade-spaces--owner nil "Persistent workspace table owner.")

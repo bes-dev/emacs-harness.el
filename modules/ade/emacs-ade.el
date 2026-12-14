@@ -28,8 +28,6 @@
 (require 'emacs-ade-review)
 (require 'emacs-ade-checkpoint)
 
-(defconst emacs-ade--name "*Harness workspace*")
-(defvar emacs-ade--buffers nil "Live views in creation order.")
 (defvar emacs-ade--feed nil "Recent bounded message excerpts.")
 (defvar-local emacs-ade--state nil "Current state of this view.")
 (defvar-local emacs-ade--summary "" "Latest one-line activity.")
@@ -915,12 +913,38 @@ On wide frames also inspect the current project's files."
 (defun emacs-ade-connect ()
   "Subscribe to current and future Harness views without opening any agent."
   (add-hook 'emacs-harness-activity-hook #'emacs-ade--event)
-  (setq emacs-harness-view-function #'emacs-ade
-        emacs-harness-find-function #'emacs-ade-find)
+  (add-hook 'emacs-ade-state-change-hook #'emacs-ade--notify)
+  (unless emacs-harness-view-function (setq emacs-harness-view-function #'emacs-ade))
+  (unless emacs-harness-find-function (setq emacs-harness-find-function #'emacs-ade-find))
+  (unless emacs-harness-task-create-function
+    (setq emacs-harness-task-create-function #'emacs-ade-tasks-create))
   (dolist (buf (reverse (buffer-list)))
     (with-current-buffer buf
       (when (and emacs-harness-latest (not (memq buf emacs-ade--buffers)))
         (emacs-ade-report (car emacs-harness-latest) (cdr emacs-harness-latest))))))
+
+(defun emacs-ade-unload-function ()
+  "Release ADE registrations without touching other providers or agents."
+  (when emacs-ade-checkpoint--timer
+    (cancel-timer emacs-ade-checkpoint--timer)
+    (setq emacs-ade-checkpoint--timer nil))
+  (emacs-ade--on-exit)
+  (setq emacs-ade--restoring nil)
+  (remove-hook 'emacs-harness-activity-hook #'emacs-ade--event)
+  (remove-hook 'emacs-ade-state-change-hook #'emacs-ade--notify)
+  (when (eq emacs-harness-view-function #'emacs-ade) (setq emacs-harness-view-function nil))
+  (when (eq emacs-harness-find-function #'emacs-ade-find) (setq emacs-harness-find-function nil))
+  (when (eq emacs-harness-task-create-function #'emacs-ade-tasks-create)
+    (setq emacs-harness-task-create-function nil))
+  (when-let* ((side (get-buffer emacs-ade--name)))
+    (with-current-buffer side (emacs-harness-ui-cancel-refresh)))
+  (dolist (buf emacs-ade--buffers)
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (when emacs-ade--snooze (cancel-timer emacs-ade--snooze))
+        (remove-hook 'kill-buffer-hook #'emacs-ade-forget t)
+        (remove-hook 'change-major-mode-hook #'emacs-ade-forget t))))
+  (setq emacs-ade--buffers nil))
 
 (emacs-ade-connect)
 

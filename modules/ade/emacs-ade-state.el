@@ -37,9 +37,9 @@
 (defvar-local emacs-ade--id nil "Stable ID of a managed chat.")
 (defvar-local emacs-ade--marks nil "Marked buffers in this sidebar.")
 (defvar-local emacs-ade--group nil "Show the marked conversations together.")
-(defvar emacs-ade--buffers)
-(defvar emacs-ade--name)
-(declare-function emacs-ade--notify "emacs-ade" ())
+(defvar emacs-ade--buffers nil "Live views in creation order.")
+(defconst emacs-ade--name "*Harness workspace*")
+(defvar emacs-ade-state-change-hook nil "Observers of workspace metadata.")
 (declare-function emacs-ade "emacs-ade" ())
 (declare-function emacs-ade-refresh "emacs-ade" ())
 
@@ -116,7 +116,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                    emacs-ade--snapshot (plist-get data :snapshot)
                    emacs-ade--loaded file
                    emacs-ade--state-error nil))
-           (emacs-ade--notify)
+           (run-hooks 'emacs-ade-state-change-hook)
            (let ((pending emacs-ade--after-load))
              (setq emacs-ade--after-load nil)
              (dolist (fn pending)
@@ -141,8 +141,8 @@ This writes plain text.  Attachments and pending tool calls are excluded."
                       :selected emacs-ade--active-group :preferences emacs-ade--preferences))
      (lambda (_ok why)
        (setq emacs-ade--state-error why)
-       (emacs-ade--notify))))
-  (emacs-ade--notify))
+       (run-hooks 'emacs-ade-state-change-hook))))
+  (run-hooks 'emacs-ade-state-change-hook))
 
 (defun emacs-ade--record ()
   "Save the current managed chat's durable ACP ID when available."
@@ -568,7 +568,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
 
 (defun emacs-ade--on-exit ()
   "Save managed views before Harness drains its file queue."
-  (when (and emacs-ade-state-file (equal emacs-ade--loaded emacs-ade-state-file)
+  (when (and (featurep 'emacs-ade) emacs-ade-state-file (equal emacs-ade--loaded emacs-ade-state-file)
              (or (and emacs-ade-save-drafts (emacs-ade--outbox-rows))
                  (cl-some (lambda (buf) (and (buffer-live-p buf)
                                              (buffer-local-value 'emacs-ade--id buf)))

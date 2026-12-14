@@ -8,13 +8,10 @@
 
 (require 'emacs-ade-state)
 (defvar emacs-ade-files--changes)
-(defvar emacs-ade--name)
-(defvar emacs-ade--buffers)
 (defvar emacs-ade-room--views)
 (defvar emacs-ade-room--draft)
 (declare-function emacs-ade-files-show "emacs-ade-files" (directory modified))
 (declare-function emacs-ade-room "emacs-ade-room" ())
-(declare-function emacs-ade--notify "emacs-ade" ())
 (declare-function emacs-ade "emacs-ade" ())
 
 (defvar emacs-ade-checkpoint--timer nil "Bounded checkpoint timer.")
@@ -24,7 +21,7 @@
 
 (defun emacs-ade-checkpoint-schedule (&rest _)
   "Arrange one checkpoint after a burst of draft activity."
-  (when (and emacs-ade-save-drafts emacs-ade-state-file
+  (when (and (featurep 'emacs-ade) emacs-ade-save-drafts emacs-ade-state-file
              (equal emacs-ade--loaded emacs-ade-state-file)
              (not emacs-ade--restoring) (not emacs-ade-checkpoint--timer))
     (let ((file emacs-ade-state-file))
@@ -171,7 +168,7 @@
           (setq emacs-ade--marks (cl-remove-if-not (lambda (buf) (memq buf (emacs-ade--visible)))
                                                         (mapcar #'emacs-ade--live ids))
                 emacs-ade--group (and emacs-ade--marks (plist-get snapshot :feed)))
-          (emacs-ade--notify)))
+          (run-hooks 'emacs-ade-state-change-hook)))
       (when (and room (cl-every (lambda (id) (memq (emacs-ade--live id) (emacs-ade--visible))) room))
         (let ((emacs-ade--marks (mapcar #'emacs-ade--live room))) (emacs-ade-room))))
     (when emacs-ade-save-drafts

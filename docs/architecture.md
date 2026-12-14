@@ -79,6 +79,16 @@ establish that a command is dead.
   Unbind cancels document work. Closing a view cancels pending reads.
   Durable writes and Git transactions outlive their presentation.
 
+## Optional providers
+
+ADE connects through Emacs hooks and optional command variables. Loading
+twice must leave one observer. Unloading the entry feature removes its
+subscriptions, cancels pending presentation and releases only commands
+it still owns. Loaded support libraries and existing agents have separate
+lifetimes. See [the fresh-process test](../modules/ade/test/provider-lifetime.el).
+Use buffer-local cleanup for document resources and feature unload hooks
+for global registrations. Avoid a second dependency container.
+
 ## Trust and responsiveness
 
 Full chat tools can evaluate Lisp and observe editor state. Confirmation

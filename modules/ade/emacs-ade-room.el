@@ -10,8 +10,6 @@
 (require 'emacs-ade-history)
 (require 'emacs-harness-ui)
 (defvar emacs-ade--feed)
-(defvar emacs-ade--buffers)
-(defvar emacs-ade--name)
 (declare-function emacs-ade--visit "emacs-ade" (item))
 (declare-function emacs-ade--item "emacs-ade" ())
 (declare-function emacs-ade--directory "emacs-ade" ())

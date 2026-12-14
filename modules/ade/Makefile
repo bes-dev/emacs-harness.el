@@ -9,6 +9,7 @@ compile: clean
 checkdoc:
 	$(BATCH) -l "$(HARNESS_DIR)/scripts/checkdoc.el" $(FILES)
 test:
+	$(BATCH) -l test/provider-lifetime.el
 	$(BATCH) -l test/emacs-ade-tests.el -f ert-run-tests-batch-and-exit
 clean:
 	rm -f *.elc test/*.elc
