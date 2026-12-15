@@ -103,16 +103,19 @@ Before your first configuration change, review [Workbench setup](modules/workben
 
 ### Configure Emacs with Workbench
 
-Start with `C-c g l` to see managed extensions and the other files your
-configuration loads. Inspect effects with `SPC`. Use `C-c g K` for a key,
+Start with `C-c g l`. It opens a panel beside your work with managed
+extensions, the other files your configuration loads and what is in
+effect in the editor. The panel follows a request while you keep working.
+Inspect effects with `SPC`. Use `C-c g K` for a key,
 `C-c g i` for a symbol or `C-c g v` for editor diagnostics. These commands
 run without an agent.
 
 Press `C-c g g` to ask about the running editor, automate a buffer edit or
 request a persistent change. The default configuration prompts for diff
 review, where `t` tries the change in the running session before `a`
-commits it. Press `C-c g d` to reopen a pending review or `C-c g j` to inspect
-the session journal. See [Workbench](modules/workbench/README.md) for
+commits it. When a request leaves a choice that is yours, such as a key
+that is already taken, the agent asks in the minibuffer. Press `C-c g d`
+to reopen a pending review or `C-c g j` to inspect the session journal. See [Workbench](modules/workbench/README.md) for
 quick commands, validation and recovery.
 
 Use `M-x emacs-harness-project-task` for project work outside the

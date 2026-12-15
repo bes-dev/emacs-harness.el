@@ -232,7 +232,8 @@
       (max 1 (- (window-body-width) 3)) (if reading "?" "C-c ?")
       (if reading '("C-c C-j input" "n/p messages" "RET open" "r quote" "TAB link")
         (append (if emacs-harness-chat--busy '("C-c C-k stop" "RET steer") '("RET send"))
-                '("C-j newline" "C-c C-e expand" "C-c C-j history" "C-c C-l chats")))))))
+                '("C-c C-m model" "C-j newline" "C-c C-e expand" "C-c C-j history"
+                  "C-c C-l chats")))))))
 
 ;;;; The buffer
 
