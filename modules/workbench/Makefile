@@ -1,7 +1,8 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
 FILES  = workbench-extension.el workbench-git.el workbench-live.el workbench-chat.el workbench-validate.el workbench-packages.el \
-         workbench-trail.el workbench-pipeline.el workbench-commands.el workbench-habits.el workbench-dashboard.el workbench.el genie-wish.el genie.el
+         workbench-state.el workbench-review.el workbench-charter.el workbench-pipeline.el workbench-undo.el \
+         workbench-commands.el workbench-dashboard.el workbench.el
 
 .PHONY: all compile checkdoc test lint clean
 
@@ -29,7 +30,7 @@ lint:
 	    (package-initialize) \
 	    (package-refresh-contents) \
 	    (package-install 'package-lint))" \
-	  -L "$(HARNESS_DIR)" -L . -l scripts/lint.el -f package-lint-batch-and-exit $(filter-out workbench-extension.el genie.el genie-wish.el,$(FILES))
+	  -L "$(HARNESS_DIR)" -L . -l scripts/lint.el -f package-lint-batch-and-exit $(filter-out workbench-extension.el,$(FILES))
 
 clean:
 	rm -f *.elc test/*.elc

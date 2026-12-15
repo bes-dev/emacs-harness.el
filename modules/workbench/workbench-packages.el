@@ -4,7 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.20.0
 ;; Keywords: lisp, tools
 ;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 

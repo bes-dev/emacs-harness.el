@@ -1,4 +1,4 @@
-;;; emacs-harness-live.el --- Running conjured code in the live session -*- lexical-binding: t; -*-
+;;; emacs-harness-live.el --- Running generated code in the live session -*- lexical-binding: t; -*-
 
 ;; Copyright 2026 Sergei Belousov
 
@@ -51,7 +51,7 @@
                   write-region write-file with-temp-file append-to-file
                   make-pipe-process set-file-modes dired-delete-file
                   kill-emacs save-buffers-kill-emacs restart-emacs server-eval-at)
-  "Functions conjured code may only call after explicit confirmation.
+  "Functions generated code may only call after explicit confirmation.
 Code run in the live session is meant to act on buffers; anything
 reaching processes, the network, the file system or Emacs's lifetime is
 named before it is evaluated.
@@ -98,10 +98,10 @@ the calls are still named in the echo area."
   (when-let* ((risky (emacs-harness-live-mentions code emacs-harness-risky-functions))
               (named (mapconcat #'symbol-name risky ", ")))
     (if (funcall emacs-harness-confirm-risky-function)
-        (unless (yes-or-no-p (format "⚠ The conjured code calls %s — allow? "
+        (unless (yes-or-no-p (format "⚠ The generated code calls %s — allow? "
                                      named))
           (error "Declined by the user: the code calls %s" named))
-      (message "⚠ conjured code calls %s" named))))
+      (message "⚠ generated code calls %s" named))))
 
 (defun emacs-harness-live-eval (code)
   "Evaluate every form in CODE; return the forms and the last value.
@@ -186,7 +186,7 @@ Signal when that buffer is gone."
 ;;;; The journal of what was done to buffers
 
 (defvar emacs-harness-journal nil
-  "Live changes, newest first.  Pass a cast entry to `emacs-harness-live-undo'.")
+  "Live changes, newest first.  Pass a run entry to `emacs-harness-live-undo'.")
 
 (defun emacs-harness-live-call (name function)
   "Call FUNCTION, journaling as NAME what it does to the current buffer.
@@ -204,7 +204,7 @@ What it wrote there is lit for a while, to be seen."
           (when from (emacs-harness-follow-light from (min to (point-max))))
           (undo-boundary)
           (unless (or (eq buffer-undo-list t) (eq buffer-undo-list pre))
-            (push (list 'cast buf pre buffer-undo-list name)
+            (push (list 'run buf pre buffer-undo-list name)
                   emacs-harness-journal)))))))
 
 (defun emacs-harness--undo-prefix (list tail)
@@ -216,13 +216,13 @@ What it wrote there is lit for a while, to be seen."
     (and list (nreverse acc))))
 
 (defun emacs-harness-live-undo (entry)
-  "Undo the buffer effect recorded in the journal's cast ENTRY.
+  "Undo the buffer effect recorded in the journal's run ENTRY.
 Robust against an undo history that has aged: when garbage collection
 has truncated the recorded tail away but the buffer is untouched since
-the cast, the cast's changes are still the head of the list and are
+the run, its changes are still the head of the list and are
 undone whole; a history rebuilt from scratch (a buffer revert) means
 the effect is already gone, which is reported instead of erroring."
-  (pcase-let ((`(cast ,buf ,pre ,post ,name) entry))
+  (pcase-let ((`(run ,buf ,pre ,post ,name) entry))
     (if (not (buffer-live-p buf))
         (message "◆ %s's buffer is gone — nothing left to undo there" name)
       (with-current-buffer buf

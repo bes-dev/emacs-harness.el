@@ -4,7 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.20.0
 ;; Keywords: lisp, tools
 ;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
@@ -31,16 +30,6 @@
 
 (require 'workbench-extension)
 
-(eval-and-compile
-  ;; Find the runtime in the same checkout.
-  (unless (locate-library "emacs-harness")
-    (let* ((file (or load-file-name (bound-and-true-p byte-compile-current-file)
-                     buffer-file-name))
-           (dir (and file (expand-file-name "../.."
-                                             (file-name-directory file)))))
-      (when (and dir (file-readable-p (expand-file-name "emacs-harness.el" dir)))
-        (add-to-list 'load-path dir)))))
-
 (require 'emacs-harness-live)
 
 (defcustom workbench-confirm '(extension risky-code undo)
@@ -55,8 +44,7 @@ Validation and stale-file checks also run when approval is disabled."
 
 (defun workbench--confirm-p (what)
   "Return non-nil when `workbench-confirm' lists WHAT as needing approval."
-  (or (memq what workbench-confirm)
-      (and (eq what 'extension) (memq 'wish workbench-confirm))))
+  (memq what workbench-confirm))
 
 (defun workbench--confirm-code ()
   "Return the approval setting for a Workbench request."

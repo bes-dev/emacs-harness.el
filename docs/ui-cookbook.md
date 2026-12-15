@@ -750,7 +750,7 @@ Review      1 warning · RET diff
 Applied     1 extension · u undo
 ```
 
-These are proposed labels. On failure report the last successful stage, what remains on disk and how to see validator output. `workbench-trail.el` shares the tab bar. Check interaction with user tabs when extending it.
+These are proposed labels. On failure report the last successful stage, what remains on disk and how to see validator output.
 
 ### A next module for task dependencies
 

@@ -38,9 +38,7 @@ Choose workbench, coauthor, wiki or ade.  Third-party packages can
 require the core directly."
   (interactive
    (list (intern (completing-read "Module: " '("ade" "coauthor" "workbench" "wiki") nil t))))
-  (let* ((legacy (eq module 'genie))
-         (module (if legacy 'workbench module))
-         (feature (pcase module
+  (let* ((feature (pcase module
                     ('ade 'emacs-ade)
                     ('coauthor
                      (when (version< emacs-version "30.1")
@@ -62,7 +60,7 @@ require the core directly."
                 ((not (file-equal-p (file-name-directory loaded) dir))))
       (user-error "Another copy of %s is already loaded.  Restart before switching" module))
     (add-to-list 'load-path dir)
-    (if legacy (require 'genie) (require feature))))
+    (require feature)))
 
 (cl-defstruct (emacs-harness-module (:constructor emacs-harness-module))
   "A reusable owner of a process, independent of other modules.
@@ -328,7 +326,7 @@ CHANGED refreshes the module view when a request starts or ends."
 (defun emacs-harness-undo ()
   "Undo the latest journaled buffer action in the running Emacs."
   (interactive)
-  (unless (eq (caar emacs-harness-journal) 'cast)
+  (unless (eq (caar emacs-harness-journal) 'run)
     (user-error "No live buffer action at the top of the journal"))
   (emacs-harness-live-undo (car emacs-harness-journal))
   (pop emacs-harness-journal))

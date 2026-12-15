@@ -65,6 +65,9 @@ is optional. Keep the bindings you want and change any prefix that
 conflicts with your configuration.
 
 ```elisp
+;; Show what any agent view is working on in every mode line.
+(emacs-harness-activity-mode 1)
+
 ;; ADE
 (emacs-harness-use 'ade)
 (emacs-ade-navigation-mode 1)    ; C-c h
@@ -91,22 +94,20 @@ Before your first configuration change, review [Workbench setup](modules/workben
 2. Load the checkout root and select modules with `emacs-harness-use`.
    Restart once if an older copy is already loaded. Check the source
    with `M-x find-library RET workbench RET` or `M-x find-library RET coauthor RET`.
-3. If you used Genie, see the [Workbench migration guide](modules/workbench/README.md#migration).
-   The old module selector still loads a compatibility entry point. Existing
-   configuration files, disabled state and Git snapshots stay in place.
 
 ### Configure Emacs with Workbench
 
-Start with `C-c g l` to see extensions and session commands. Switch views
-with `TAB` and inspect effects or source with `SPC`. Use `C-c g K` for a key,
-`C-c g i` for a symbol or `C-c g v` for local diagnostics. These commands
+Start with `C-c g l` to see managed extensions and the other files your
+configuration loads. Inspect effects with `SPC`. Use `C-c g K` for a key,
+`C-c g i` for a symbol or `C-c g v` for editor diagnostics. These commands
 run without an agent.
 
 Press `C-c g g` to ask about the running editor, automate a buffer edit or
 request a persistent change. The default configuration prompts for diff
-review. Press `C-c g d` to reopen a pending review or `C-c g j` to inspect
+review, where `t` tries the change in the running session before `a`
+commits it. Press `C-c g d` to reopen a pending review or `C-c g j` to inspect
 the session journal. See [Workbench](modules/workbench/README.md) for
-temporary changes, command registers, validation and recovery.
+quick commands, validation and recovery.
 
 Use `M-x emacs-harness-project-task` for project work outside the
 configuration. ADE exposes it on `C-c h T` with the example prefix.

@@ -4,7 +4,7 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.20.0
+;; Version: 0.21.0
 ;; Package-Requires: ((emacs "28.1") (emacs-harness "0.2.0"))
 ;; Keywords: tools, convenience
 ;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
@@ -38,8 +38,8 @@
 (require 'workbench-chat)
 (require 'emacs-harness-ui)
 (require 'workbench-pipeline)
+(require 'workbench-undo)
 (require 'workbench-commands)
-(require 'workbench-habits)
 (require 'workbench-dashboard)
 
 (defvar workbench--request-history nil "Minibuffer history for extensions.")
@@ -50,49 +50,38 @@
   (let ((map (make-sparse-keymap)))
     (define-key map "g" #'workbench)
     (define-key map "c" #'workbench-chat)
-    (define-key map "a" #'workbench-ask)
+    (define-key map "a" #'emacs-harness-ask)
     (define-key map "t" #'emacs-harness-project-task)
-    (define-key map "r" #'workbench-suggestions)
     (define-key map "l" #'workbench-dashboard)
     (define-key map "d" #'workbench-diff)
     (define-key map "u" #'workbench-undo)
     (define-key map "k" #'workbench-abort)
-    (define-key map "s" #'workbench-create-command)
     (define-key map "x" #'workbench-run-command)
     (define-key map "!" #'workbench-quick-command)
     (define-key map "m" #'workbench-manual)
-    (define-key map "~" #'workbench-runtime-mode)
-    (define-key map "w" #'workbench-persist)
-    (dotimes (digit 10)
-      (define-key map (number-to-string digit) #'workbench-run-register))
+    (define-key map "v" #'workbench-status)
+    (define-key map "i" #'describe-symbol)
+    (define-key map "K" #'describe-key)
+    (define-key map "h" #'workbench-history)
+    (define-key map "j" #'workbench-journal)
     map)
   "Keyboard commands for Workbench.")
 
-(define-key workbench-command-map "v" #'workbench-status)
-(define-key workbench-command-map "i" #'describe-symbol)
-(define-key workbench-command-map "K" #'describe-key)
-(define-key workbench-command-map "h" #'workbench-history)
-(define-key workbench-command-map "j" #'workbench-journal)
-(define-key workbench-command-map "b" #'workbench-bind-command)
-(define-key workbench-command-map "p" #'workbench-persist-command)
 (emacs-harness-ui-prefix
  workbench-command-map "Workbench"
  '((workbench . "New request") (workbench-chat . "Configuration chat")
-   (workbench-ask . "Ask about project") (emacs-harness-project-task . "Run project task")
+   (emacs-harness-ask . "Ask about project") (emacs-harness-project-task . "Run project task")
    (workbench-status . "Diagnostics") (describe-symbol . "Inspect symbol") (describe-key . "Inspect key")
-   (workbench-suggestions . "Suggest improvements") (workbench-dashboard . "Open dashboard")
+   (workbench-dashboard . "Open dashboard")
    (workbench-diff . "Review changes") (workbench-undo . "Undo last action")
    (workbench-history . "Git history") (workbench-journal . "Session journal")
-   (workbench-abort . "Stop request") (workbench-create-command . "Create command")
-   (workbench-bind-command . "Assign register") (workbench-persist-command . "Persist command")
-   (workbench-run-command . "Run saved command") (workbench-run-register . "Run register")
-   (workbench-quick-command . "Run once") (workbench-manual . "Open manual")
-   (workbench-runtime-mode . "Toggle runtime mode") (workbench-persist . "Persist runtime changes"))
- '(("Configuration" workbench workbench-chat workbench-dashboard workbench-runtime-mode workbench-persist workbench-abort)
-   ("Inspect" workbench-status describe-key describe-symbol workbench-suggestions workbench-manual)
+   (workbench-abort . "Stop request") (workbench-quick-command . "Run once")
+   (workbench-run-command . "Run again") (workbench-manual . "What this configuration adds"))
+ '(("Configuration" workbench workbench-chat workbench-dashboard workbench-abort)
+   ("Inspect" workbench-status describe-key describe-symbol workbench-manual)
    ("Review" workbench-diff workbench-history workbench-journal workbench-undo)
-   ("Commands" workbench-quick-command workbench-create-command workbench-run-command workbench-bind-command workbench-persist-command workbench-run-register)
-   ("Project" workbench-ask emacs-harness-project-task)))
+   ("Buffer" workbench-quick-command workbench-run-command)
+   ("Project" emacs-harness-ask emacs-harness-project-task)))
 (fset 'workbench-command-map workbench-command-map)
 (add-hook 'kill-emacs-query-functions #'workbench--history-ready-to-exit)
 
@@ -104,29 +93,20 @@
     (setq workbench--command-agent nil workbench--command-session nil))
   (when-let* ((chat (get-buffer workbench-buffer)))
     (kill-buffer chat))
-  (setq workbench--quick-target nil workbench--pending-register nil)
-  (workbench--busy 'command nil)
+  (setq workbench--quick-target nil)
+  (emacs-harness-busy 'workbench-command nil)
   (workbench--abandon))
 
 (add-hook 'workbench-changed-hook #'workbench-dashboard-refresh)
 (add-hook 'kill-emacs-hook #'workbench--cleanup)
-;; Drop the former single observer when upgrading an existing Emacs.
-(when (eq emacs-harness-chat-activity-function #'workbench--doing)
-  (setq emacs-harness-chat-activity-function #'ignore))
-(add-function :after emacs-harness-chat-activity-function #'workbench--doing)
 
 (defun workbench-unload-function ()
   "Detach Workbench without deleting chat drafts or reverting pending work."
-  (remove-function emacs-harness-chat-activity-function #'workbench--doing)
   (remove-hook 'workbench-changed-hook #'workbench-dashboard-refresh)
   (remove-hook 'kill-emacs-hook #'workbench--cleanup)
   (remove-hook 'kill-emacs-query-functions #'workbench--history-ready-to-exit)
   (when workbench--command-session (funcall workbench--command-session))
-  (when workbench--spinner-timer (cancel-timer workbench--spinner-timer))
-  (setq workbench--spinner-timer nil workbench--working nil)
-  (when (listp global-mode-string)
-    (setq global-mode-string (remove workbench--indicator global-mode-string)))
-  (when workbench-trail-mode (workbench-trail-mode -1))
+  (emacs-harness-busy 'workbench-command nil)
   (when workbench--command-agent (emacs-harness-shutdown workbench--command-agent))
   nil)
 
@@ -147,31 +127,19 @@ extension.  Use `workbench-diff' for review and `workbench-undo' for undo."
     (workbench--submit (concat request "\n\n" where) request region)))
 
 ;;;###autoload
-(defun workbench-persist (what)
-  "Persist WHAT as an extension of the configuration.
-Leave WHAT empty to include the full session."
-  (interactive
-   (progn
-     (workbench--require-ready)
-     (list (string-trim
-            (read-string "Persist runtime changes (RET for all): ")))))
-  (let ((workbench-runtime-mode nil))
-    (workbench--submit
-     (concat "Make what you did in the running Emacs during this conversation \
-part of the configuration: write it as extension files, one extension to a file, each \
-with what I asked for as its docstring. Change nothing else."
-             (if (string-empty-p what) "" (concat "\n\nOnly this: " what)))
-     (if (string-empty-p what) "Keep what was done at runtime"
-       (concat "Keep: " what)))))
-
-;;;###autoload
 (defun workbench-manual ()
-  "Open the configuration manual."
+  "Show what the enabled extensions add, from what they recorded."
   (interactive)
-  (let ((file (expand-file-name workbench-manual-file (workbench--root))))
-    (unless (file-exists-p file)
-      (user-error "Workbench: no configuration manual yet"))
-    (find-file file)))
+  (emacs-harness-ui-preview
+   "Workbench · Manual"
+   (mapconcat (lambda (extension)
+                (format "%s\n%s\n  %s\n" (plist-get extension :name)
+                        (plist-get extension :doc)
+                        (string-join (plist-get extension :effects) "\n  ")))
+              (or (cl-remove-if-not (lambda (extension) (eq (plist-get extension :state) 'on))
+                                    (workbench-extension-list))
+                  (user-error "Workbench: no enabled extensions"))
+              "\n")))
 
 ;;;###autoload
 (defun workbench-chat ()
@@ -198,7 +166,7 @@ with what I asked for as its docstring. Change nothing else."
   "End the agents and close the workbench's chat (the config is untouched).
 The next extension starts a new conversation — also the way to make the
 agent re-read its charter after changing `workbench-config-root'.  The old
-conversation is not lost: `workbench-sessions' in the chat returns to it."
+conversation is not lost: `emacs-harness-sessions' in the chat returns to it."
   (interactive)
   (workbench--cleanup)
   (message "Workbench · session closed"))
@@ -248,7 +216,7 @@ changed is put back as it was, nothing on disk is touched, and
   "Default Git exclusions for a new configuration.")
 
 (defconst workbench--keys-extension
-  ";;; workbench-keys.el --- the first extension -*- lexical-binding: t; -*-
+  ";;; workbench-keys.el --- Workbench key binding -*- lexical-binding: t; -*-
 
 \(autoload 'workbench-command-map \"workbench\" nil t 'keymap)
 
@@ -283,11 +251,8 @@ it there as init.el, or set `workbench-config-root' to where it is"
                   (abbreviate-file-name root)))
     ;; The extensions are part of the configuration, wherever that is kept.
     (unless home
-      (setq workbench-extension-directory (workbench-extension-default-directory root)))
-    (setq keys (expand-file-name
-                (if (file-exists-p (expand-file-name "genie-keys.el" workbench-extension-directory))
-                    "genie-keys.el" "workbench-keys.el")
-                workbench-extension-directory))
+      (setq workbench-extension-directory (expand-file-name "workbench.d" root)))
+    (setq keys (expand-file-name "workbench-keys.el" workbench-extension-directory))
     (make-directory workbench-extension-directory t)
     (workbench--history
      'init nil
@@ -305,12 +270,11 @@ it there as init.el, or set `workbench-config-root' to where it is"
     (unless (and (file-exists-p init)
                  (with-temp-buffer
                    (insert-file-contents init)
-                   (or (search-forward "(workbench-extension-load)" nil t)
-                       (search-forward "(genie-wish-load)" nil t))))
+                   (search-forward "(workbench-extension-load)" nil t)))
       (with-temp-buffer
         (if (file-exists-p init)
             (insert-file-contents init)
-          (insert ";;; init.el --- grown by workbench -*- lexical-binding: t; -*-\n"))
+          (insert ";;; init.el --- Emacs configuration -*- lexical-binding: t; -*-\n"))
         (goto-char (point-max))
         (insert (if (bolp) "\n" "\n\n")
                 ";; Extensions applied by workbench: each a file of its own that can \

@@ -11,7 +11,6 @@
 (require 'workbench-extension)
 
 (defvar workbench-config-root)
-(defvar workbench-manual-file)
 
 (defvar workbench--pre nil "Commit capturing the pre-extension worktree (restore point).")
 (defvar workbench--pre-untracked nil "Files already untracked before the extension.")
@@ -55,7 +54,7 @@ configuration may be one directory of a larger repository."
   (workbench--lines "ls-files" "--others" "--exclude-standard"))
 
 (defun workbench--own (files reported)
-  "Filter new FILES using the extension directory, manual and REPORTED edits.
+  "Filter new FILES using the extension directory and REPORTED edits.
 Leave unrelated new files out of the commit and rollback."
   (let* ((root (workbench--root))
          (extensions (file-relative-name (file-name-as-directory workbench-extension-directory)
@@ -64,7 +63,6 @@ Leave unrelated new files out of the commit and rollback."
     (cl-remove-if-not
      (lambda (file)
        (or (string-prefix-p extensions file)
-           (equal file workbench-manual-file)
            (and touched
                 (member (file-truename (expand-file-name file root)) touched))))
      files)))
@@ -114,7 +112,7 @@ Return non-nil if there was anything to commit."
 
 (defun workbench--pre-refs ()
   "Return every kept pre-extension worktree, as the names of their refs."
-  (workbench--lines "for-each-ref" "--format=%(refname)" "refs/workbench/pre" "refs/genie/pre"))
+  (workbench--lines "for-each-ref" "--format=%(refname)" "refs/workbench/pre"))
 
 (defun workbench--prune-pre-refs ()
   "Forget the pre-extension worktrees of commits that are no longer in history."
@@ -139,14 +137,12 @@ Return non-nil if there was anything to commit."
   "Inspect HEAD for undo, optionally requiring journal SUBJECT."
   (let ((head (workbench--git "log" "-1" "--format=%s"))
         (sha (workbench--git "rev-parse" "HEAD")))
-    (unless (or (string-prefix-p "workbench: " head) (string-prefix-p "genie: " head))
+    (unless (string-prefix-p "workbench: " head)
       (if subject (user-error "Workbench: HEAD is not a workbench commit (%s)" head)
         (user-error "Workbench: nothing to undo — the session journal is empty and HEAD is not a workbench commit")))
     (when (and subject (not (equal head subject)))
       (user-error "Workbench: HEAD moved since that extension (now at: %s)" head))
-    (let* ((before (if (string-prefix-p "genie: " head)
-                       (concat "refs/genie/pre/" sha)
-                     (workbench--pre-ref)))
+    (let* ((before (workbench--pre-ref))
            (saved (workbench--git-p "rev-parse" "--verify" "-q" before))
            (rewritten (and (not saved)
                            (cl-remove-if
@@ -158,6 +154,8 @@ Return non-nil if there was anything to commit."
            (overlap (cl-intersection (workbench--changed-since "HEAD") files :test #'equal)))
       (unless files (user-error "No changed files in this configuration"))
       (list :sha sha :subject head :before before :rewritten rewritten
+            ;; A commit the upstream branch has is not ours alone to delete.
+            :published (workbench--git-p "merge-base" "--is-ancestor" "HEAD" "@{upstream}")
             :parent (workbench--git "rev-parse" "HEAD~")
             :source (workbench--git "rev-parse" (if saved before "HEAD~"))
             :files files :overlap overlap
@@ -172,10 +170,17 @@ Return non-nil if there was anything to commit."
   (let ((files (plist-get plan :files))
         (parent (plist-get plan :parent)))
     ;; Restore only this commit's paths.  Never reset the entire index.
-    (apply #'workbench--git "restore" "--source" (plist-get plan :source)
-           "--worktree" "--" files)
-    (apply #'workbench--git "restore" "--source" parent "--staged" "--" files)
-    (workbench--git "update-ref" "-m" "workbench undo" "HEAD" parent (plist-get plan :sha))
+    (if (plist-get plan :published)
+        (progn
+          (apply #'workbench--git "restore" "--source" parent "--staged" "--worktree" "--" files)
+          (apply #'workbench--git "commit" "-q" "-m"
+                 (concat "workbench: undo "
+                         (string-remove-prefix "workbench: " (plist-get plan :subject)))
+                 "--" files))
+      (apply #'workbench--git "restore" "--source" (plist-get plan :source)
+             "--worktree" "--" files)
+      (apply #'workbench--git "restore" "--source" parent "--staged" "--" files)
+      (workbench--git "update-ref" "-m" "workbench undo" "HEAD" parent (plist-get plan :sha)))
     (workbench--git-status "update-ref" "-d" (plist-get plan :before))
     (workbench--prune-pre-refs)
     files))
@@ -201,7 +206,7 @@ Return non-nil if there was anything to commit."
            (workbench--snapshot)
            (list workbench--pre workbench--pre-untracked)))
         ('detect
-         (pcase-let ((`(,workbench--pre-untracked ,workbench-extension-directory ,workbench-manual-file ,touched) args))
+         (pcase-let ((`(,workbench--pre-untracked ,workbench-extension-directory ,touched) args))
            (workbench--git-detect touched)))
         ('init
          (unless (workbench--git-p "rev-parse" "--is-inside-work-tree")

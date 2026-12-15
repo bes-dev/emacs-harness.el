@@ -4,7 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.20.0
 ;; Keywords: convenience, lisp
 ;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
@@ -86,14 +85,8 @@
 Must be a git repository; `workbench-setup' makes it one."
   :type 'directory :group 'workbench)
 
-(defun workbench-extension-default-directory (root)
-  "Use the existing managed directory under ROOT or select a new one."
-  (let ((legacy (expand-file-name "wishes" root))
-        (current (expand-file-name "workbench.d" root)))
-    (if (and (file-directory-p legacy) (not (file-exists-p current))) legacy current)))
-
 (defcustom workbench-extension-directory
-  (workbench-extension-default-directory workbench-config-root)
+  (expand-file-name "workbench.d" workbench-config-root)
   "Directory of reversible configuration extensions."
   :type 'directory :group 'workbench)
 
@@ -493,18 +486,6 @@ The properties are `:name', `:doc', `:file', `:state' (`on', `off' or
                     :error (workbench-extension--record-error extension)
                     :effects (reverse (workbench-extension--record-effects extension)))))
           workbench-extension--all))
-
-(defconst workbench-extension-legacy-forms
-  '((genie-wish . workbench-extension)
-    (genie-set . workbench-set) (genie-key . workbench-key)
-    (genie-hook . workbench-hook) (genie-advice . workbench-advice)
-    (genie-enable . workbench-enable) (genie-disable . workbench-disable)
-    (genie-add . workbench-add) (genie-timer . workbench-timer)
-    (genie-after . workbench-after) (genie-effect . workbench-effect))
-  "Original effect names accepted in existing configuration files.")
-
-(dolist (pair workbench-extension-legacy-forms)
-  (defalias (car pair) (cdr pair)))
 
 (provide 'workbench-extension)
 ;;; workbench-extension.el ends here

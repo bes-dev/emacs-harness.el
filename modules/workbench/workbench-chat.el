@@ -4,7 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.20.0
 ;; Keywords: tools, convenience
 ;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
@@ -25,7 +24,7 @@
 
 ;;; Commentary:
 
-;; Retain Workbench command names and shortcuts for the shared chat.
+;; A Harness chat that carries the Workbench approval policy.
 
 ;;; Code:
 
@@ -33,12 +32,6 @@
 (require 'emacs-harness-chat)
 (require 'emacs-harness-sessions)
 
-;;;###autoload
-(defalias 'workbench-ask #'emacs-harness-ask)
-;;;###autoload
-(defalias 'workbench-login #'emacs-harness-login)
-;;;###autoload
-(defalias 'workbench-sessions #'emacs-harness-sessions)
 (defun workbench-chat-open (directory &rest options)
   "Open a Workbench conversation in DIRECTORY with Harness OPTIONS."
   (let ((chat (apply #'emacs-harness-chat-open directory :confirm-risky #'workbench--confirm-code options)))

@@ -14,7 +14,7 @@ checkdoc:
 	$(EMACS) -Q --batch -L . -l scripts/checkdoc.el $(FILES)
 
 test:
-	$(EMACS) -Q --batch -L . -l test/emacs-harness-job-tests.el -l test/emacs-harness-tests.el -l test/emacs-harness-ui-tests.el -l test/emacs-harness-keyboard-tests.el -f ert-run-tests-batch-and-exit
+	$(EMACS) -Q --batch -L . -l test/emacs-harness-job-tests.el -l test/emacs-harness-tests.el -l test/emacs-harness-ui-tests.el -l test/emacs-harness-keyboard-tests.el -l test/emacs-harness-chat-tests.el -f ert-run-tests-batch-and-exit
 
 clean:
 	rm -f *.elc test/*.elc

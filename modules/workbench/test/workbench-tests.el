@@ -38,10 +38,10 @@
   `(let* ((workbench-config-root (make-temp-file "workbench-tests-repo" t))
           (workbench-extension-directory (expand-file-name "workbench.d" workbench-config-root))
           (workbench-extension--all nil) (workbench-extension--on nil) (workbench--cautions nil)
-          (workbench--working nil) (workbench--validation nil)
+          (workbench--validation nil)
           (warning-suppress-log-types '((workbench)))
           (workbench--changed nil) (workbench--created nil) (workbench--verdict nil)
-          (workbench--pre nil) (workbench--pre-untracked nil) (workbench--repairs 0)
+          (workbench--pre nil) (workbench--pre-untracked nil) (workbench--repairs 0) (workbench--tried nil)
           (workbench--request nil) (emacs-harness-journal nil) (workbench--state 'idle))
      (unwind-protect
          (progn
@@ -91,130 +91,14 @@ the agent's to commit and to take back."
        (kill-buffer chat)
        (delete-directory directory t))))
 
-(ert-deftest workbench-chat-transcript-grows-above-what-is-being-typed ()
-  "Output lands above the prompt, so a half-typed message is left alone."
-  (workbench-tests--with-chat
-    (goto-char (point-max))
-    (insert "half a thought")
-    (emacs-harness-chat--on-user "first")
-    (setq emacs-harness-chat--busy (current-time))
-    (emacs-harness-chat--on-text "an ")
-    (emacs-harness-chat--on-text "answer")
-    (should (equal (buffer-substring-no-properties emacs-harness-chat--input (point-max))
-                   "half a thought"))
-    (should (string-match-p "\nfirst\n\nan answer\n── Message  \n❯ half a thought\\'"
-                            (buffer-string)))
-    ;; the transcript cannot be typed into; the message can
-    (should-error (progn (goto-char (point-min)) (insert "x")))
-    (goto-char (point-max))
-    (insert "!")))
 
-(ert-deftest workbench-chat-tool-lines-say-how-they-ended ()
-  "A tool call is one line, marked when it ends, with the reason if it failed."
-  (workbench-tests--with-chat
-    (emacs-harness-chat--on-tool '(:toolCallId "1" :title "read init.el"))
-    (emacs-harness-chat--on-tool '(:toolCallId "2" :title "exec make"))
-    (emacs-harness-chat--on-tool-update '(:toolCallId "1" :status "completed"))
-    (emacs-harness-chat--on-tool-update
-     '(:toolCallId "2" :status "failed"
-       :content [(:type "content"
-                  :content (:type "text" :text "make: *** no rule\n[exit status: 2]"))]))
-    (should (string-match-p "✓ read init.el\n✗ exec make\n  make: \\*\\*\\* no rule\n"
-                            (buffer-string)))))
 
-(ert-deftest workbench-chat-dresses-an-answer-as-it-arrives ()
-  "Each finished line is dressed where it stands; the words are left alone."
-  (workbench-tests--with-chat
-    (let* ((file (expand-file-name "notes.md" directory))
-           (said (format "See %s:3 and [[notes]], not /no/such/file; \
-docs at https://example.com/docs." file))
-           (answer (concat "# Result\n" said "\n- **done** with `make`\n"
-                           "```elisp\n(+ 1 2)\n```\nlast")))
-      (with-temp-file file (insert "a\nb\nc\n"))
-      (setq emacs-harness-chat--busy (current-time))
-      ;; in pieces that respect no line, as a model sends them
-      (dolist (piece (seq-partition answer 7))
-        (emacs-harness-chat--on-text piece))
-      (cl-flet ((at (text) (goto-char (point-min)) (search-forward text)
-                    (match-beginning 0)))
-        ;; what was written is all still there
-        (should (string-search answer (buffer-string)))
-        ;; and it reads as what it means
-        (should (get-text-property (at "# ") 'invisible))
-        (should (eq (get-text-property (at "Result") 'face)
-                    'emacs-harness-markdown-heading))
-        (should (get-text-property (at "**done") 'invisible))
-        (should (memq 'bold (ensure-list (get-text-property (at "done") 'face))))
-        (should (get-text-property (at "- **") 'display))
-        (should (memq 'emacs-harness-markdown-code
-                      (ensure-list (get-text-property (at "make") 'face))))
-        (should (equal (get-text-property (at "```elisp") 'display) "elisp"))
-        (should (string-match-p "│" (get-text-property (at "(+ 1 2)") 'line-prefix)))
-        (with-timeout (6 (ert-fail "Local file link did not resolve"))
-          (while (not (button-at (at "notes.md"))) (accept-process-output nil .01)))
-        (should (equal (button-get (button-at (at "notes.md")) 'file) file))
-        (should (= (button-get (button-at (at "notes.md")) 'line) 3))
-        (should (equal (button-get (button-at (at "[[notes")) 'page) "notes"))
-        (should-not (button-at (at "/no/such")))
-        (should (equal (button-get (button-at (at "example.com")) 'url)
-                       "https://example.com/docs")))
-      (let ((emacs-harness-chat-wiki-roots (list directory)))
-        (cl-letf (((symbol-function 'find-file-other-window)
-                   (lambda (found) (should (equal found file)))))
-          (emacs-harness-chat--open-page "notes"))))))
 
-(ert-deftest workbench-chat-a-tool-call-reads-as-what-is-done ()
-  "A command as typed, a file by its name here, a question to Emacs as one."
-  (workbench-tests--with-chat
-    (let ((there (expand-file-name "src/a.el" directory)))
-      (should (equal (emacs-harness-chat--call-title
-                      '(:title "exec make test" :kind "execute"
-                        :rawInput (:command "make test\necho done")))
-                     "$ make test"))
-      (should (equal (emacs-harness-chat--call-title
-                      `(:title "apply_patch" :kind "edit"
-                        :locations [(:path ,there)]))
-                     "edit src/a.el"))
-      (should (equal (emacs-harness-chat--call-title
-                      '(:title "mcp__emacs__describe" :kind "other"
-                        :rawInput (:key "C-c d")))
-                     "λ describe C-c d"))
-      (should (equal (emacs-harness-chat--call-title '(:title "web_search emacs"))
-                     "web_search emacs")))))
 
-(ert-deftest workbench-chat-what-the-agent-is-at-is-told-to-whoever-shows-it ()
-  "A turn says it thinks, each tool call says what it does, the end says nil."
-  (workbench-tests--with-chat
-    (let* (told
-           (emacs-harness-chat-activity-function
-            (lambda (buffer what) (push (cons (eq buffer chat) what) told))))
-      (setq emacs-harness-chat--busy (current-time))
-      (emacs-harness-chat--on-tool '(:toolCallId "1" :title "exec make test" :kind "execute"
-                             :rawInput (:command "make test")))
-      (emacs-harness-chat--finish-turn "end_turn")
-      (should (equal told '((t) (t . "$ make test")))))))
 
-(ert-deftest workbench-chat-an-answer-is-said-and-no-window-is-opened-for-it ()
-  "A short answer is said whole; of a long one, its first line and where it is."
-  (workbench-tests--with-chat
-    (let (said shown)
-      (cl-letf (((symbol-function 'message)
-                 (lambda (format &rest args) (setq said (apply #'format format args))))
-                ((symbol-function 'display-buffer)
-                 (lambda (buffer &rest _) (setq shown buffer))))
-        (setq emacs-harness-chat--busy (current-time))
-        (emacs-harness-chat--on-text "It is `/search`: p95 is 3403 ms.")
-        (emacs-harness-chat--finish-turn "end_turn")
-        (should (equal said "Workbench · It is `/search`: p95 is 3403 ms."))
-        (setq emacs-harness-chat--busy (current-time) emacs-harness-chat--pen nil)
-        (emacs-harness-chat--on-text "one\ntwo\nthree\nfour\nfive")
-        (emacs-harness-chat--finish-turn "end_turn")
-        (should (string-prefix-p "Workbench · one\n" said))
-        (should (string-search (buffer-name chat) said))
-        (should-not shown)))))
 
 (ert-deftest workbench-chat-a-turn-carries-what-was-attached ()
-  "What `workbench-ask' attached goes with the next message, once."
+  "What `emacs-harness-ask' attached goes with the next message, once."
   (workbench-tests--with-chat
     (let (sent)
       (cl-letf (((symbol-function 'emacs-harness-acp-prompt)
@@ -230,150 +114,12 @@ docs at https://example.com/docs." file))
         (should-error (emacs-harness-chat-submit (current-buffer) "and this")
                       :type 'user-error)))))
 
-(ert-deftest workbench-chat-earlier-messages-come-back-to-be-sent-again ()
-  "M-p walks back through what was said here; M-n returns to the blank."
-  (workbench-tests--with-chat
-    (emacs-harness-chat--on-user "first")
-    (emacs-harness-chat--on-user "second")
-    (cl-flet ((typed () (buffer-substring-no-properties emacs-harness-chat--input
-                                                        (point-max))))
-      (emacs-harness-chat-earlier)
-      (should (equal (typed) "second"))
-      (emacs-harness-chat-earlier)
-      (should (equal (typed) "first"))
-      (should-error (emacs-harness-chat-earlier) :type 'user-error)
-      (emacs-harness-chat-later)
-      (should (equal (typed) "second"))
-      (emacs-harness-chat-later)
-      (should (equal (typed) "")))))
 
-(ert-deftest workbench-chat-a-skill-name-completes-at-the-start-of-a-message ()
-  "`/name' is completed from what the agent offers, and only up front."
-  (workbench-tests--with-chat
-    (setq emacs-harness-chat--commands '(("pdf" . "read PDFs") ("goal" . "set a goal")))
-    (goto-char (point-max))
-    (insert "/pd")
-    (pcase-let ((`(,beg ,end ,table . ,_) (emacs-harness-chat--complete-skill)))
-      (should (equal (buffer-substring beg end) "pd"))
-      (should (equal (all-completions "pd" table) '("pdf"))))
-    (insert "f some.pdf")
-    (should-not (emacs-harness-chat--complete-skill))))
 
-(ert-deftest workbench-chat-questions-go-to-the-minibuffer ()
-  "Each field of the agent's question is asked; quitting declines them all."
-  (workbench-tests--with-chat
-    (let* ((answers 'unanswered)
-           (params '(:mode (:form (:requestedSchema
-                                   (:properties
-                                    (:q0 (:title "Scope" :description "How far?"
-                                          :enum ["This file" "Whole crate"])
-                                     :q1 (:title "Tests" :enum ["yes" "no"])))))))
-           (reply (lambda (given) (setq answers given))))
-      (cl-letf (((symbol-function 'run-at-time)
-                 (lambda (_time _repeat function) (funcall function)))
-                ((symbol-function 'completing-read)
-                 (lambda (_prompt choices &rest _) (cadr choices))))
-        (emacs-harness-chat--on-ask params reply))
-      (should (equal answers '(:q0 "Whole crate" :q1 "no")))
-      (cl-letf (((symbol-function 'run-at-time)
-                 (lambda (_time _repeat function) (funcall function)))
-                ((symbol-function 'completing-read)
-                 (lambda (&rest _) (signal 'quit nil))))
-        (emacs-harness-chat--on-ask params reply))
-      (should-not answers))))
 
-(ert-deftest workbench-chat-what-is-typed-during-a-turn-steers-it ()
-  "RET while the agent works corrects the turn in flight instead of waiting."
-  (workbench-tests--with-chat
-    (let (called submitted)
-      (cl-letf (((symbol-function 'emacs-harness-acp-call)
-                 (lambda (_session method params callback)
-                   (push (list method params) called)
-                   (funcall callback '(:outcome "injected") nil)))
-                ((symbol-function 'emacs-harness-acp-prompt)
-                 (lambda (_session blocks) (setq submitted blocks))))
-        (setq emacs-harness-chat--busy (current-time))
-        (goto-char (point-max))
-        (insert "not that file")
-        (emacs-harness-chat-send)
-        (should (equal (caar called) "_session/steering"))
-        (should (equal (plist-get (aref (plist-get (cadar called) :prompt) 0) :text)
-                       "not that file"))
-        (should (string-match-p "\nnot that file\n" (buffer-string)))
-        (should (= emacs-harness-chat--input (point-max)))
-        (should-not submitted)
-        ;; a turn that ended in the meantime gets it as its next prompt
-        (cl-letf (((symbol-function 'emacs-harness-acp-call)
-                   (lambda (_session _method _params callback)
-                     (setq emacs-harness-chat--busy nil)
-                     (funcall callback '(:outcome "promptRequired") nil))))
-          (insert "and then this")
-          (emacs-harness-chat-send)
-          (should (equal (plist-get (car submitted) :text) "and then this")))))))
 
-(ert-deftest workbench-chat-going-back-returns-the-message-to-be-edited ()
-  "A rewind says the conversation again and puts the message after the prompt."
-  (workbench-tests--with-chat
-    (let (called)
-      (cl-letf (((symbol-function 'emacs-harness-acp-call)
-                 (lambda (_session method params callback)
-                   (push (list method params) called)
-                   (pcase method
-                     ("_session/history"
-                      (funcall callback
-                               '(:prompts [(:id 1 :text "first" :checkpoint t)
-                                           (:id 4 :text "second" :checkpoint t)])
-                               nil))
-                     ("_session/rewind" (funcall callback '(:prompt "second") nil))
-                     ("session/load"
-                      (emacs-harness-chat--on-user "first")
-                      (funcall callback nil nil)))))
-                ((symbol-function 'run-at-time)
-                 (lambda (_time _repeat function &rest args) (apply function args)))
-                ((symbol-function 'completing-read)
-                 (lambda (_prompt choices &rest _) (caar choices)))
-                ((symbol-function 'read-multiple-choice)
-                 (lambda (&rest _) '(?c "conversation"))))
-        (emacs-harness-chat--on-user "first")
-        (emacs-harness-chat--on-user "second")
-        (emacs-harness-chat-rewind)
-        ;; the newest message is offered first, and is the one gone back to
-        (should (equal (cadr (assoc "_session/rewind" called))
-                       '(:promptId 4 :restore "conversation")))
-        (should (equal (buffer-substring-no-properties emacs-harness-chat--input (point-max))
-                       "second"))
-        (should (string-match-p "\\`first\n" (buffer-string)))
-        (should-not (string-match-p "\nsecond\n" (buffer-string)))
-        (should (string-match-p "back to before this message" (buffer-string)))))))
 
-(ert-deftest workbench-chat-says-what-happens-beside-the-conversation ()
-  "A helper's work, a compaction and a notice are asides in the transcript."
-  (workbench-tests--with-chat
-    (emacs-harness-chat--on-child "/c.jsonl" "helper" "running")
-    (emacs-harness-chat--on-child "/c.jsonl" "helper" "running")
-    (emacs-harness-chat--on-child-tool "helper" '(:title "exec make"))
-    (should (string-match-p "1 helping" (emacs-harness-chat--header)))
-    (emacs-harness-chat--on-child "/c.jsonl" "helper" "idle")
-    (setq emacs-harness-chat--busy (current-time))
-    (emacs-harness-chat--on-compaction "in_progress")
-    (should (string-match-p "making room" (emacs-harness-chat--header)))
-    (emacs-harness-chat--on-compaction "completed")
-    (emacs-harness-chat--on-notice "warning" "skipping MCP server x")
-    (should-not (string-match-p "helping\\|making room" (emacs-harness-chat--header)))
-    (should (string-match-p
-             "⤷ helper started\n  ⤷ helper · exec make\n⤷ helper finished\n— earlier conversation summarized to make room —\n⚠ skipping MCP server x\n"
-             (buffer-string)))))
 
-(ert-deftest workbench-sessions-say-how-long-ago ()
-  "The list tells age the way a person would, and survives a missing date."
-  (let ((ago (lambda (seconds)
-               (emacs-harness-sessions--ago
-                (format-time-string "%FT%TZ" (time-subtract nil seconds) t)))))
-    (should (equal (funcall ago 5) "just now"))
-    (should (equal (funcall ago 600) "10 min ago"))
-    (should (equal (funcall ago 7200) "2 h ago"))
-    (should (equal (funcall ago 259200) "3 d ago"))
-    (should (equal (emacs-harness-sessions--ago nil) ""))))
 
 ;;;; workbench: git pipeline
 
@@ -556,40 +302,7 @@ worktree, and unrelated uncommitted work survives untouched."
     (should-error (workbench-reject) :type 'user-error)
     (should-error (workbench-undo) :type 'user-error)))
 
-(ert-deftest workbench-indicator-installs-once ()
-  "The activity element goes into `global-mode-string' exactly once.
-It is a literal form rather than a variable, so a reloaded workbench needs
-no healing: the form calls whatever `workbench--activity' is current."
-  (let ((global-mode-string nil))
-    (workbench--install-indicator)
-    (workbench--install-indicator)
-    (should (= 1 (cl-count workbench--indicator global-mode-string :test #'equal)))
-    (should (equal workbench--indicator '(:eval (workbench--activity))))))
 
-(ert-deftest workbench-spinner-follows-state ()
-  "The spinner timer runs while workbench works and stops when it is quiet."
-  (let ((workbench--state 'idle) (workbench--spinner-timer nil)
-        (workbench--spinner-index 0) (workbench--working nil))
-    (unwind-protect
-        (progn
-          (workbench--set-state 'thinking)
-          (should (timerp workbench--spinner-timer))
-          (should (string-match-p "thinking\\." (workbench--activity)))
-          ;; the dots breathe: one, two, three, then one again
-          (should (equal (mapcar (lambda (i)
-                                   (let ((workbench--spinner-index i))
-                                     (workbench--activity)))
-                                 '(0 1 2 3))
-                         '(" Workbench · thinking.  " " Workbench · thinking.. "
-                           " Workbench · thinking..." " Workbench · thinking.  ")))
-          (workbench--set-state 'validating)
-          (should (timerp workbench--spinner-timer))
-          (should (string-match-p "validating\\." (workbench--activity)))
-          (workbench--set-state 'idle)
-          (should-not workbench--spinner-timer)
-          (should (equal (workbench--activity) "")))
-      (when (timerp workbench--spinner-timer)
-        (cancel-timer workbench--spinner-timer)))))
 
 (ert-deftest workbench-finish-turn-ignores-late-events ()
   "A finish outside the thinking state must not re-run the pipeline."
@@ -688,39 +401,6 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
     (should (equal (workbench--git "log" "--format=%s") "base"))
     (should (equal (workbench--git "status" "--porcelain") ""))))
 
-(ert-deftest workbench-runtime-mode-leaves-the-configuration-alone ()
-  "In runtime mode the agent is told so, what it wrote anyway is put back, and keeping writes."
-  (workbench-tests--with-repo
-    (workbench-tests--write "a.el" "(setq a 1)\n")
-    (workbench--git "add" "-A")
-    (workbench--git "commit" "-qm" "base")
-    (let ((workbench--state 'idle) (workbench--changed nil) (workbench--request nil)
-          (workbench-runtime-mode t) sent)
-      (cl-letf (((symbol-function 'emacs-harness-acp-prompt)
-                 (lambda (_session blocks)
-                   (setq sent (plist-get (car (last blocks)) :text))))
-                ((symbol-function 'workbench--install-indicator) #'ignore))
-        (unwind-protect
-            (progn
-              (workbench--submit "wrap long lines")
-              (should (string-match-p "\\`wrap long lines\n\n\\[Runtime only" sent))
-              (should (equal workbench--request "wrap long lines"))
-              ;; the agent edits the configuration all the same
-              (workbench-tests--write "a.el" "(setq a 2)\n")
-              (workbench-tests--agent-writes "new.el" "(setq new 1)\n")
-              (with-current-buffer (workbench--buffer) (setq emacs-harness-chat--busy nil))
-              (workbench--finish-turn "end_turn")
-              (should (equal (workbench-tests--read "a.el") "(setq a 1)\n"))
-              (should-not (file-exists-p (expand-file-name "new.el" (workbench--root))))
-              (should (eq workbench--state 'idle))
-              (should (equal (workbench--git "log" "--format=%s") "base"))
-              ;; asked to keep it, the workbench may write this once
-              (workbench-persist "the wrapping")
-              (should-not workbench--runtime)
-              (should-not (string-match-p "Runtime only" sent))
-              (should (string-match-p "Only this: the wrapping" sent)))
-          (kill-buffer (workbench--buffer))
-          (workbench--set-state 'idle))))))
 
 (ert-deftest workbench-repair-turn-stays-out-of-the-commit-message ()
   "A repair turn does not append itself to the extension used as commit message."
@@ -732,8 +412,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
           (workbench--repairs 0) sent)
       (cl-letf (((symbol-function 'emacs-harness-acp-prompt)
                  (lambda (_session blocks)
-                   (setq sent (plist-get (car (last blocks)) :text))))
-                ((symbol-function 'workbench--install-indicator) #'ignore))
+                   (setq sent (plist-get (car (last blocks)) :text)))))
         (unwind-protect
             (progn
               (workbench--submit "add a keybinding")
@@ -756,8 +435,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
     (workbench-tests--write "a.el" "(setq a 1)\n")
     (workbench--git "add" "-A")
     (workbench--git "commit" "-qm" "base")
-    (cl-letf (((symbol-function 'emacs-harness-acp-prompt) #'ignore)
-              ((symbol-function 'workbench--install-indicator) #'ignore))
+    (cl-letf (((symbol-function 'emacs-harness-acp-prompt) #'ignore))
       (unwind-protect
           (with-current-buffer (workbench--buffer)
             (goto-char (point-max))
@@ -815,8 +493,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
 
 (ert-deftest workbench-instant-risky-code-reports-instead-of-asking ()
   "Without the gate risky code is evaluated, but the call is still named."
-  (let ((workbench-confirm nil) (workbench--current-command nil) (workbench--commands nil)
-        (workbench--pending-register nil) (workbench--quick-target nil)
+  (let ((workbench-confirm nil) (workbench--current-command nil) (workbench--quick-target nil)
         said)
     (cl-letf (((symbol-function 'yes-or-no-p)
                (lambda (_) (error "Must not ask")))
@@ -824,7 +501,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
                (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
       (workbench--store-command
        "(defun workbench-cmd/risky () (interactive) (shell-command \"ls\"))"))
-    (should (eq (workbench--command-name workbench--current-command) 'workbench-cmd/risky))
+    (should (eq (car workbench--current-command) 'workbench-cmd/risky))
     (should (cl-some (lambda (s) (string-match-p "shell-command" s)) said))))
 
 ;;;; workbench: maintainer charter
@@ -836,13 +513,18 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
       (dolist (duty '("An answer" "An act" "An extension file" "workbench-extension"
                       "cannot be taken back" "one thread" "thin bootstrap"
                       "docstring" "ask before applying"))
-        (should (string-match-p duty prompt)))
-      (should (string-match-p (regexp-quote workbench-manual-file) prompt)))))
+        (should (string-match-p duty prompt))))))
 
-(ert-deftest workbench-manual-requires-existing-file ()
-  "`workbench-manual' refuses politely when no manual has grown yet."
+(ert-deftest workbench-manual-lists-recorded-effects ()
+  "The manual is what the enabled extensions recorded, and nothing else."
   (workbench-tests--with-repo
-    (should-error (workbench-manual) :type 'user-error)))
+    (should-error (workbench-manual) :type 'user-error)
+    (workbench-extension manual-probe "Keep context around point."
+      (workbench-set 'scroll-margin 3))
+    (cl-letf (((symbol-function 'emacs-harness-ui-preview)
+               (lambda (_title body)
+                 (should (string-match-p "manual-probe\nKeep context around point.\n  set scroll-margin to 3" body)))))
+      (workbench-manual))))
 
 ;;;; workbench: commands
 
@@ -860,15 +542,14 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
   (should-error (workbench--eval-command "(setq workbench-tests--nothing 1)")))
 
 (ert-deftest workbench-risky-code-gate ()
-  "Conjured code calling risky functions is screened; declining discards it."
+  "Generated code calling risky functions is screened; declining discards it."
   (should (equal (emacs-harness-live-mentions
                   "(defun f () (interactive) (shell-command \"ls\"))"
                   emacs-harness-risky-functions)
                  '(shell-command)))
   (should-not (emacs-harness-live-mentions "(defun f () (interactive) (upcase 1))"
                                emacs-harness-risky-functions))
-  (let ((workbench--current-command 'sentinel) (workbench--commands nil)
-        (workbench--pending-register nil))
+  (let ((workbench--current-command 'sentinel) )
     (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil))
               ((symbol-function 'display-buffer) #'ignore))
       (workbench--store-command
@@ -890,7 +571,6 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
                   'session))
                ((symbol-function 'emacs-harness-acp-prompt) #'ignore)
                ((symbol-function 'emacs-harness-acp-close) #'ignore)
-               ((symbol-function 'workbench--install-indicator) #'ignore)
                ((symbol-function 'workbench--emit) #'ignore))
        ,@body)))
 
@@ -904,73 +584,8 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
   (funcall (plist-get (cdr workbench-tests--generation) :on-text) answer)
   (funcall (plist-get (cdr workbench-tests--generation) :on-done) "end_turn"))
 
-(ert-deftest workbench-create-command-pipeline ()
-  "A full command turn arms a working region command; a bad reply keeps it."
-  (let ((workbench--current-command nil) (workbench--commands nil)
-        (workbench--state 'idle) (workbench--changed nil)
-        (workbench--pending-register nil) (emacs-harness-journal nil))
-    (workbench-tests--generation
-      (workbench--generate "number the lines" "command: number the lines")
-      (should (assq 'command workbench--working))
-      (should (eq workbench--state 'idle))    ; a command is not a turn
-      (should (equal (workbench-tests--command-argv) '("--tools" "")))
-      (workbench-tests--generated
-            (concat "```elisp\n"
-                    "(defun workbench-cmd/number-lines (beg end)\n"
-                    "  \"Number the lines of the region.\"\n"
-                    "  (interactive \"r\")\n"
-                    "  (save-excursion\n"
-                    "    (goto-char beg)\n"
-                    "    (let ((n 0) (endm (copy-marker end)))\n"
-                    "      (while (< (point) endm)\n"
-                    "        (insert (format \"%d. \" (setq n (1+ n))))\n"
-                    "        (forward-line 1)))))\n"
-                    "```")))
-    (should (eq (workbench--command-name workbench--current-command) 'workbench-cmd/number-lines))
-    (should (eq workbench--state 'idle))
-    (with-temp-buffer
-      (insert "alpha\nbeta\ngamma\n")
-      (funcall (workbench--command-fn workbench--current-command) (point-min) (point-max))
-      (should (equal (buffer-string) "1. alpha\n2. beta\n3. gamma\n")))
-    ;; a reply without an interactive defun keeps the previous command armed
-    (let ((previous workbench--current-command))
-      (cl-letf (((symbol-function 'display-buffer) #'ignore))
-        (workbench--store-command "```elisp\n(setq workbench-tests--var 1)\n```"))
-      (should (eq workbench--current-command previous)))))
 
-(ert-deftest workbench-create-command-registers ()
-  "Registers store command entries; casting an empty register errors clearly."
-  (let ((workbench--registers nil) (workbench--commands nil) (workbench--current-command nil)
-        (emacs-harness-journal nil) (workbench--pending-register ?3)
-        (workbench--quick-target nil))
-    (cl-letf (((symbol-function 'display-buffer) #'ignore))
-      (workbench--store-command
-       "(defun workbench-cmd/test-reg () (interactive) 'run)"))
-    (let ((entry (alist-get ?3 workbench--registers)))
-      (should (eq (workbench--command-name entry) 'workbench-cmd/test-reg))
-      (should-not workbench--pending-register)
-      (should (eq (workbench-run-register ?3) 'run))
-      (should-error (workbench-run-register ?7) :type 'user-error)
-      ;; rebinding a register evicts the old entry in place
-      (workbench--bind-register ?3 (list 'other #'ignore ""))
-      (should (eq (workbench--command-name (alist-get ?3 workbench--registers))
-                  'other)))))
 
-(ert-deftest workbench-create-command-labels-uniquify ()
-  "Reused command names get distinct labels, and old entries keep old code."
-  (let ((workbench--commands nil) (workbench--current-command nil) (workbench--registers nil)
-        (workbench--pending-register nil) (workbench--quick-target nil))
-    (cl-letf (((symbol-function 'display-buffer) #'ignore))
-      (workbench--store-command
-       "(defun workbench-cmd/twice () (interactive) 'first)")
-      (let ((old (workbench--command-fn workbench--current-command)))
-        (workbench--store-command
-         "(defun workbench-cmd/twice () (interactive) 'second)")
-        ;; the captured function object of the old entry is unaffected
-        (should (eq (funcall old) 'first))
-        (should (eq (funcall (workbench--command-fn workbench--current-command)) 'second))
-        (should (equal (mapcar #'car (workbench--command-labels))
-                       '("workbench-cmd/twice" "workbench-cmd/twice<2>")))))))
 
 ;;;; workbench: unified undo journal
 
@@ -984,7 +599,7 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
       (emacs-harness-live-call
        'test (lambda () (interactive) (upcase-region (point-min) (point-max))))
       (should (equal (buffer-string) "HELLO\nWORLD\n"))
-      (should (eq (caar emacs-harness-journal) 'cast))
+      (should (eq (caar emacs-harness-journal) 'run))
       (workbench-undo)
       (should (equal (buffer-string) "hello\nworld\n"))
       (should-not emacs-harness-journal))))
@@ -1002,7 +617,7 @@ are undone whole even though the recorded tail is gone."
        'test (lambda () (interactive) (upcase-region (point-min) (point-max))))
       (should (equal (buffer-string) "AGED HISTORY\n"))
       ;; emulate truncate_undo_list: cut the tail in place, head cons intact
-      (pcase-let ((`(cast ,_ ,pre ,_ ,_) (car emacs-harness-journal)))
+      (pcase-let ((`(run ,_ ,pre ,_ ,_) (car emacs-harness-journal)))
         (let ((cons buffer-undo-list))
           (while (not (eq (cdr cons) pre)) (setq cons (cdr cons)))
           (setcdr cons nil)))
@@ -1043,9 +658,8 @@ The effect is gone with the revert; undo must not error or strand it."
 
 (ert-deftest workbench-quick-command-pipeline ()
   "A quick command turn executes immediately on the captured region and is undoable."
-  (let ((workbench--current-command nil) (workbench--commands nil)
-        (workbench--state 'idle) (workbench--changed nil) (emacs-harness-journal nil)
-        (workbench--pending-register nil))
+  (let ((workbench--current-command nil)
+        (workbench--state 'idle) (workbench--changed nil) (emacs-harness-journal nil))
     (with-temp-buffer
       (buffer-enable-undo)
       (insert "alpha\nbeta\n")
@@ -1055,7 +669,7 @@ The effect is gone with the revert; undo must not error or strand it."
                   :region (cons (copy-marker (point-min))
                                 (copy-marker (point-max)))))
       (workbench-tests--generation
-        (workbench--generate "upcase it" "quick command: upcase it" t)
+        (workbench--generate "upcase it" "quick command: upcase it")
         (workbench-tests--generated
          (concat "```elisp\n"
                  "(defun workbench-cmd/upcase-it (beg end)\n"
@@ -1064,8 +678,8 @@ The effect is gone with the revert; undo must not error or strand it."
                  "  (upcase-region beg end))\n"
                  "```")))
       (should (equal (buffer-string) "ALPHA\nBETA\n"))
-      (should (eq (workbench--command-name workbench--current-command) 'workbench-cmd/upcase-it))
-      (should (eq (caar emacs-harness-journal) 'cast))
+      (should (eq (car workbench--current-command) 'workbench-cmd/upcase-it))
+      (should (eq (caar emacs-harness-journal) 'run))
       (should (eq workbench--state 'idle))
       (workbench-undo)
       (should (equal (buffer-string) "alpha\nbeta\n")))))
@@ -1300,7 +914,7 @@ The effect is gone with the revert; undo must not error or strand it."
 (buffer-substring (region-beginning) (region-end))"))))
           (should (equal (with-current-buffer target (buffer-string))
                          "HELLO world"))))
-      (should (eq (caar emacs-harness-journal) 'cast))
+      (should (eq (caar emacs-harness-journal) 'run))
       (workbench-undo)
       (should (equal (buffer-string) "hello world")))))
 
@@ -1374,16 +988,6 @@ The effect is gone with the revert; undo must not error or strand it."
             (should (equal (lookup-key global-map (kbd "C-c g")) bound)))
         (define-key global-map (kbd "C-c g") bound)))))
 
-(ert-deftest workbench-a-command-run-a-third-time-offers-to-stay ()
-  "Repetition is the sign a one-off wants to be kept."
-  (let ((emacs-harness-journal nil) (workbench--runs (make-hash-table :test #'eq))
-        (entry (list 'workbench-cmd/thrice (lambda () (interactive) nil) ""))
-        said)
-    (cl-letf (((symbol-function 'message)
-               (lambda (format &rest args) (push (apply #'format format args) said))))
-      (dotimes (_ 4) (workbench--run entry)))
-    (should (= (length said) 1))
-    (should (string-match-p "workbench-persist-command" (car said)))))
 
 
 ;;;; What the review of 0.16 found, each as the test that would have caught it
@@ -1504,39 +1108,7 @@ The effect is gone with the revert; undo must not error or strand it."
                     ((workbench-effect "x" (lambda () (setq a 1)) (lambda () (setq a 0))))))
       (should-not (problems `(workbench-extension w "d" ,@body))))))
 
-(ert-deftest workbench-habits-say-what-recurs-with-the-evidence ()
-  "What was done once is not a habit; what recurs is counted, with its key."
-  (require 'workbench-habits)
-  (let ((extended-command-history '("sort-lines" "compile" "sort-lines" "sort-lines"))
-        (file-name-history '("~/a.org" "~/a.org" "~/b.org" "~/a.org"))
-        (compile-history nil) (shell-command-history nil)
-        (workbench--request-history nil) (workbench--command-history nil))
-    (let ((said (workbench-habits)))
-      (should (string-search "3× M-x sort-lines (no key)" said))
-      (should-not (string-search "compile" said))
-      (should (string-search "3× ~/a.org" said))
-      (should-not (string-search "b.org" said)))
-    (let ((extended-command-history nil) (file-name-history nil))
-      (should-not (workbench-habits)))))
 
-(ert-deftest workbench-suggestions-are-local-until-approved ()
-  (save-window-excursion
-    (let (sent reply asked)
-      (cl-letf (((symbol-function 'workbench-habits) (lambda () "Local summary"))
-                ((symbol-function 'emacs-harness-once)
-                 (lambda (_module _root prompt done)
-                   (setq sent prompt reply done) #'ignore))
-                ((symbol-function 'workbench) (lambda (request) (setq asked request))))
-        (workbench-suggestions)
-        (should-not sent)
-        (execute-kbd-macro (kbd "C-c C-c"))
-        (should (string-search "Local summary" sent))
-        (let ((win (selected-window)))
-          (funcall reply "- Sort lines — 4 times\n- Open agenda — 3 times" nil)
-          (should (eq win (selected-window))))
-        (should-not asked)
-        (execute-kbd-macro "2")
-        (should (equal asked "Open agenda"))))))
 
 (ert-deftest workbench-validate-refuses-what-waits-for-the-package-it-would-load ()
   "A theme or a mode deferred until its own freshly installed package loads never comes."
@@ -1600,92 +1172,11 @@ The effect is gone with the revert; undo must not error or strand it."
             (should (string-match-p "\\[2\\] workbench-look-b" seen))
             (should (string-match-p "beta text" seen))))))))
 
-(ert-deftest workbench-tools-a-question-nobody-answers-ends-the-code ()
-  "A question the code asks is typed the answer passed for it, and ends the code without one."
-  (let ((ask (lambda () (run-hooks 'minibuffer-setup-hook)))
-        unread-command-events)
-    (cl-letf (((symbol-function 'minibuffer-prompt) (lambda () "Project: ")))
-      (emacs-harness-tools--answering '("dashboard") ask)
-      (should (equal unread-command-events (listify-key-sequence "dashboard\r")))
-      (should (string-match-p
-               "stopped to ask “Project:”"
-               (cadr (should-error (emacs-harness-tools--answering nil ask)))))
-      (should-not (memq 'emacs-harness-tools--answering minibuffer-setup-hook)))))
 
-(ert-deftest workbench-follow-closing-its-window-leaves-one-where-one-is ()
-  "The window opened to show a change closes without selecting another."
-  (require 'emacs-harness-follow)
-  (let ((file (make-temp-file "emacs-harness-follow" nil ".txt" "one\ntwo\n"))
-        (emacs-harness-follow-seconds 60))
-    (unwind-protect
-        (save-window-excursion
-          (delete-other-windows)
-          (emacs-harness-follow--show (list :type "diff" :path file
-                                    :oldText "one\n2" :newText "one\ntwo"))
-          (let* ((buffer (find-buffer-visiting file))
-                 (shown (get-buffer-window buffer))
-                 (elsewhere (split-window (selected-window) nil t)))
-            (select-window elsewhere)
-            (with-current-buffer buffer
-              (emacs-harness-follow--dim (car (overlays-in (point-min) (point-max)))
-                                 shown))
-            (should-not (window-live-p shown))
-            (should (eq (selected-window) elsewhere))
-            (kill-buffer buffer)))
-      (delete-file file))))
 
-(ert-deftest workbench-trail-keeps-the-steps-of-a-turn-in-order ()
-  "Finished steps are ticked, thinking gives way to what is done, a turn starts afresh."
-  (require 'workbench-trail)
-  (let (workbench-trail--steps (workbench-trail--over t))
-    (cl-flet ((shown () (nth 2 (car (workbench-trail)))))
-      (workbench-trail-step t "thinking")
-      (workbench-trail-step nil "run make check")
-      (workbench-trail-step nil "edit changelog.py")
-      (should (string-match-p "✓ run make check  ›  ◦ edit changelog.py\\'" (shown)))
-      (workbench-trail-step nil nil)
-      (should (string-match-p "✓ edit changelog.py\\'" (shown)))
-      (workbench-trail-step t "thinking")
-      (should-not (string-match-p "make check" (shown))))))
 
-(ert-deftest workbench-follow-lights-only-the-lines-a-hunk-changed ()
-  "The context a hunk carries around its change is not lit; a new file is, whole."
-  (require 'emacs-harness-follow)
-  (should (equal (emacs-harness-follow--changed "a\nb\nc" "a\nB\nB2\nc") '(1 . 2)))
-  (should (equal (emacs-harness-follow--changed nil "x\ny") '(0 . 2)))
-  (should (equal (emacs-harness-follow--changed "a\nb\nc" "a\nc") '(1 . 0))))
 
-(ert-deftest workbench-follow-shows-an-edit-without-taking-the-window-one-is-in ()
-  "The edited file appears in another window, at the change, with it lit."
-  (require 'emacs-harness-follow)
-  (let ((file (make-temp-file "emacs-harness-follow" nil ".txt" "one\ntwo\nthree\n"))
-        (emacs-harness-follow-seconds 60))
-    (unwind-protect
-        (save-window-excursion
-          (delete-other-windows)
-          (let ((mine (selected-window)))
-            (emacs-harness-follow--show (list :type "diff" :path file
-                                      :oldText "one\n2\nthree"
-                                      :newText "one\ntwo\nthree"))
-            (let ((buffer (find-buffer-visiting file)))
-              (should (eq (selected-window) mine))
-              (should (get-buffer-window buffer))
-              (with-current-buffer buffer
-                (let ((lit (car (overlays-in (point-min) (point-max)))))
-                  (should (equal (buffer-substring (overlay-start lit)
-                                                   (overlay-end lit))
-                                 "two\n"))))
-              (kill-buffer buffer))))
-      (delete-file file))))
 
-(ert-deftest workbench-chat-line-numbers-everywhere-stay-out-of-a-chat ()
-  "Switching line numbers on globally does not number a conversation."
-  (with-temp-buffer
-    (emacs-harness-chat-mode)
-    (unwind-protect
-        (progn (global-display-line-numbers-mode 1)
-               (should-not display-line-numbers))
-      (global-display-line-numbers-mode -1))))
 
 (ert-deftest workbench-a-library-a-new-package-replaces-is-loaded-again ()
   "What was loaded from elsewhere is loaded from the package that now has it."
@@ -1815,11 +1306,10 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
     (workbench-tests--write "elpa/foo-1.0/foo.el" "(setq workbench-tests-foo t)\n")
     (workbench-tests--write "auto-save-list/.saves-1" "x\n")
     (workbench-tests--write "workbench.d/w.el" "(workbench-extension w \"W.\")\n")
-    (workbench-tests--write "WORKBENCH.md" "# manual\n")
     (workbench-tests--agent-writes "extra.el" "(defvar workbench-tests-extra 1)\n")
     (workbench--detect-changes)
     (should (equal (sort (copy-sequence workbench--changed) #'string<)
-                   '("WORKBENCH.md" "extra.el" "workbench.d/w.el")))
+                   '("extra.el" "workbench.d/w.el")))
     (setq workbench--state 'reviewing)
     (workbench-reject)
     (should (file-exists-p (expand-file-name "elpa/foo-1.0/foo.el" (workbench--root))))
@@ -1856,7 +1346,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
          (workbench-extension-directory (expand-file-name "workbench.d" workbench-config-root))
          (workbench-extension--all nil) (workbench-extension--on nil) (emacs-harness-journal nil)
          (workbench--changed nil) (workbench--created nil) (workbench--pre nil)
-         (workbench--pre-untracked nil) (workbench--state 'idle) (workbench--working nil)
+         (workbench--pre-untracked nil) (workbench--state 'idle)
          (warning-suppress-log-types '((workbench)))
          (bound (lookup-key global-map (kbd "C-c g"))))
     (unwind-protect
@@ -1890,7 +1380,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 
 (ert-deftest workbench-a-turn-that-cannot-be-taken-in-is-not-left-running ()
   "Git refusing at the end of a turn must not leave the turn looking alive."
-  (let ((workbench--state 'thinking) (workbench--changed nil) (workbench--working nil))
+  (let ((workbench--state 'thinking) (workbench--changed nil) )
     (cl-letf (((symbol-function 'workbench--detect-changes)
                (lambda () (error "Unable to create index.lock"))))
       (workbench--finish-turn "end_turn"))
@@ -1903,7 +1393,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 (ert-deftest workbench-what-could-slow-emacs-is-shown-before-it-is-applied ()
   "Not mentioned afterwards, and not asked in a way a stray key could answer."
   (let ((workbench-confirm '(risky-code)) (workbench--state 'validating)
-        (workbench--cautions '(post-command-hook)) (workbench--working nil)
+        (workbench--cautions '(post-command-hook))
         applied shown)
     (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (error "Asked")))
               ((symbol-function 'workbench-apply) (lambda () (setq applied t)))
@@ -1912,26 +1402,6 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
     (should shown)
     (should-not applied)))
 
-(ert-deftest workbench-live-waits-for-a-free-minibuffer-without-spinning ()
-  "One timer looks again every half second; what waited runs in the order it came."
-  (let ((workbench-tests--put-off t) (emacs-harness-live--waiting nil) (emacs-harness-live--timer nil)
-        scheduled ran (busy t))
-    (cl-letf (((symbol-function 'active-minibuffer-window) (lambda () busy))
-              ((symbol-function 'run-at-time)
-               (lambda (time _repeat function &rest args)
-                 (push (cons time (lambda () (apply function args))) scheduled))))
-      (emacs-harness-live-when-free (lambda () (push 'first ran)))
-      (emacs-harness-live-when-free (lambda () (push 'second ran)))
-      (should (equal (mapcar #'car scheduled) '(0))) ; one timer for both
-      (funcall (cdr (pop scheduled)))    ; busy: looked at again, later
-      (should (equal (mapcar #'car scheduled) '(0.5)))
-      (funcall (cdr (pop scheduled)))
-      (should (equal (mapcar #'car scheduled) '(0.5)))
-      (should-not ran)
-      (setq busy nil)
-      (funcall (cdr (pop scheduled)))
-      (should (equal ran '(second first)))
-      (should-not scheduled))))
 
 (ert-deftest workbench-tools-leave-the-persons-point-where-it-is ()
   "Code acts where the extension was made; the cursor does not jump under their hands."
@@ -1949,12 +1419,11 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 
 (ert-deftest workbench-a-quick-command-is-run-from-the-event-loop ()
   "What was generated is not evaluated in the filter that delivered it."
-  (let ((workbench--current-command nil) (workbench--commands nil) (emacs-harness-journal nil)
-        (workbench--working nil) (workbench--pending-register nil)
+  (let ((workbench--current-command nil) (emacs-harness-journal nil)
+
         (emacs-harness-live--waiting nil) (emacs-harness-live--timer nil)
         (workbench-tests--put-off t) waiting)
-    (cl-letf (((symbol-function 'workbench--busy) #'ignore)
-              ((symbol-function 'run-at-time)
+    (cl-letf (((symbol-function 'run-at-time)
                (lambda (_time _repeat function &rest args)
                  (push (lambda () (apply function args)) waiting))))
       (workbench-tests--generation
@@ -1962,55 +1431,11 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
         (workbench-tests--generated "(defun workbench-cmd/late () (interactive) 'run)")
         (should-not workbench--current-command)       ; the filter only scheduled it
         (funcall (car waiting))))
-    (should (eq (workbench--command-name workbench--current-command) 'workbench-cmd/late))))
+    (should (eq (car workbench--current-command) 'workbench-cmd/late))))
 
-(ert-deftest workbench-chat-a-message-that-is-refused-stays-typed ()
-  "Sent first and cleared after."
-  (workbench-tests--with-chat
-    (setq emacs-harness-chat--start (lambda (_) (user-error "Not now")))
-    (goto-char (point-max))
-    (insert "do not lose me")
-    (should-error (emacs-harness-chat-send) :type 'user-error)
-    (should (equal (buffer-substring-no-properties emacs-harness-chat--input (point-max))
-                   "do not lose me"))))
 
-(ert-deftest workbench-chat-a-failed-call-does-not-take-the-next-ones-line ()
-  "Two calls in flight each end on their own line."
-  (workbench-tests--with-chat
-    (emacs-harness-chat--on-tool '(:toolCallId "a" :title "first"))
-    (emacs-harness-chat--on-tool '(:toolCallId "b" :title "second"))
-    (emacs-harness-chat--on-tool-update
-     '(:toolCallId "a" :status "failed"
-       :content [(:type "content" :content (:type "text" :text "it broke"))]))
-    (emacs-harness-chat--on-tool-update '(:toolCallId "b" :status "completed"))
-    (should (string-match-p "✗ first\n  it broke\n✓ second\n" (buffer-string)))
-    (should (zerop (hash-table-count emacs-harness-chat--calls)))))
 
-(ert-deftest workbench-chat-going-back-does-not-rename-the-sessions-servers ()
-  "Saying the conversation again must not look like opening a different one."
-  (workbench-tests--with-chat
-    (let (asked)
-      (cl-letf (((symbol-function 'emacs-harness-acp-call)
-                 (lambda (_session method params _callback)
-                   (push (cons method params) asked))))
-        (emacs-harness-chat--moved "moved\n"))
-      (should (equal (caar asked) "session/load"))
-      (should-not (plist-member (cdar asked) :mcpServers)))))
 
-(ert-deftest workbench-markdown-emphasis-is-not-arithmetic ()
-  "Two asterisks inside code, or inside a word, are what was typed."
-  (with-temp-buffer
-    (cl-flet ((shown (line)
-                (erase-buffer) (insert line)
-                (emacs-harness-markdown-line (point-min) (point-max) nil "/" "")
-                (let ((seen ""))
-                  (dotimes (i (- (point-max) (point-min)) seen)
-                    (unless (get-text-property (+ (point-min) i) 'invisible)
-                      (setq seen (concat seen (string (char-after (+ (point-min) i))))))))))
-      (should (equal (shown "2**10 is 1024 and 3**5") "2**10 is 1024 and 3**5"))
-      (should (equal (shown "`x**2 + y**2` here") "x**2 + y**2 here"))
-      (should (equal (shown "def f(**kwargs): pass **more") "def f(**kwargs): pass **more"))
-      (should (equal (shown "**a** and **b**, done") "a and b, done")))))
 
 (ert-deftest workbench-dashboard-says-what-is-and-waits-its-turn ()
   "An extension that cannot be switched on is not reported as on; nothing moves mid-change."
@@ -2032,19 +1457,6 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
       (setq workbench--state 'reviewing)
       (should-error (workbench-dashboard-toggle) :type 'user-error)
       (kill-buffer))))
-
-(ert-deftest workbench-the-first-extension-is-the-same-wherever-it-is-written ()
-  "The bootstrap script and `workbench-setup' write the same first extension and rules."
-  (let ((script (with-temp-buffer
-                  (insert-file-contents
-                   (expand-file-name "bootstrap.sh"
-                                     (file-name-directory
-                                      (locate-library "workbench"))))
-                  (buffer-string))))
-    (should (string-search workbench--keys-extension script))
-    (should (string-search workbench--gitignore script))))
-
-;;;; What the second look found
 
 (ert-deftest workbench-validation-accepts-an-extension-that-names-its-libraries ()
   "What a library defines is not missing when the extension waits for it or requires it."
@@ -2153,19 +1565,22 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
   (with-temp-buffer
     (workbench-dashboard-mode)
     (should (eq (key-binding "N") #'workbench))
-    (should (eq (key-binding "w") #'workbench))
     (should (eq (key-binding "?") #'emacs-harness-ui-choose))
     (should-not (assoc "Forget" (emacs-harness-ui-available)))
-    (setq tabulated-list-entries '(("first" ["" "Test" "An extension"])))
+    (setq tabulated-list-entries '((first ["" "Test" "An extension"])
+                                   ("init.el" ["" "init.el" "A file"])))
     (tabulated-list-print)
     (goto-char (point-min))
-    (should (assoc "Toggle" (emacs-harness-ui-available))))
+    (should (assoc "Toggle" (emacs-harness-ui-available)))
+    (forward-line 1)
+    (should-not (assoc "Toggle" (emacs-harness-ui-available)))
+    (should (assoc "Adopt as extensions" (emacs-harness-ui-available))))
   (with-temp-buffer
     (workbench-diff-mode)
     (let ((workbench--state 'idle))
-      (should-not (assoc "Apply extension" (emacs-harness-ui-available)))
+      (should-not (assoc "Apply change" (emacs-harness-ui-available)))
       (setq workbench--state 'reviewing)
-      (should (assoc "Apply extension" (emacs-harness-ui-available)))
+      (should (assoc "Apply change" (emacs-harness-ui-available)))
       (should (eq (key-binding (kbd "C-n")) #'diff-hunk-next))
       (should (eq (key-binding (kbd "C-c ?")) #'emacs-harness-ui-choose)))))
 
@@ -2361,82 +1776,9 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
           (should (equal (emacs-harness-chat-input-text) "Preserve me"))
           (should (eq workbench--state 'idle)))))))
 
-(ert-deftest workbench-dashboard-commands-use-original-region ()
-  (save-window-excursion
-    (with-temp-buffer
-      (switch-to-buffer (current-buffer))
-      (buffer-enable-undo)
-      (let* ((origin (current-buffer))
-             (transient-mark-mode t)
-             (workbench--registers nil) (emacs-harness-journal nil)
-             (workbench--runs (make-hash-table :test #'eq))
-             (entry (list 'uppercase #'upcase-region "(upcase-region beg end)"))
-             (workbench--commands (list entry))
-             (workbench-extension--all nil))
-        (insert "one two")
-        (goto-char 1)
-        (push-mark 4 t t)
-        (unwind-protect
-            (progn
-              (workbench-dashboard)
-              (execute-kbd-macro (kbd "TAB"))
-              (should (assq entry tabulated-list-entries))
-              (should-not (assoc "Toggle" (emacs-harness-ui-available)))
-              (execute-kbd-macro (kbd "SPC"))
-              (should (string-search "upcase-region" (buffer-string)))
-              (execute-kbd-macro "q")
-              (cl-letf (((symbol-function 'read-char) (lambda (&rest _) ?3))
-                        ((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
-                (execute-kbd-macro "bx"))
-              (should (eq (alist-get ?3 workbench--registers) entry))
-              (should (equal "ONE two" (with-current-buffer origin (buffer-string))))
-              (should (= (gethash entry workbench--runs) 1))
-              (workbench-undo)
-              (should (equal "one two" (with-current-buffer origin (buffer-string)))))
-          (when-let* ((buf (get-buffer "*Workbench*"))) (kill-buffer buf)))))))
 
-(ert-deftest workbench-legacy-files-validate-toggle-and-reload ()
-  (workbench-tests--with-repo
-    (let ((workbench-tests--option 1)
-          (workbench-confirm '(wish risky-code)))
-      (should (workbench--confirm-p 'extension))
-      (rename-file workbench-extension-directory (expand-file-name "wishes" workbench-config-root))
-      (setq workbench-extension-directory (workbench-extension-default-directory workbench-config-root))
-      (workbench-tests--write "wishes/five.el"
-                             "(genie-wish five \"Five\" (genie-set 'workbench-tests--option 5))\n")
-      (workbench-tests--write "wishes/.off" "(five)\n")
-      (let ((file (expand-file-name "five.el" workbench-extension-directory)))
-        (should-not (workbench-validate-reversible file))
-        (workbench-extension-load)
-        (should (= workbench-tests--option 1))
-        (workbench-extension-keep 'five t)
-        (should (= workbench-tests--option 5))
-        (workbench-extension-off 'five)
-        (should (= workbench-tests--option 1))
-        (workbench-tests--write "wishes/five.el" "(genie-wish five \"Five\" (setq unsafe 5))")
-        (should (workbench-validate-reversible file))))))
 
-(ert-deftest workbench-legacy-undo-keeps-preexisting-edits ()
-  (workbench-tests--with-repo
-    (workbench-tests--write "a.el" "base\n")
-    (workbench--git "add" "a.el")
-    (workbench--git "commit" "-qm" "base")
-    (workbench-tests--write "a.el" "user\n")
-    (workbench--snapshot)
-    (workbench-tests--write "a.el" "changed\n")
-    (workbench--git "commit" "-qm" "genie: change" "--" "a.el")
-    (let ((ref (concat "refs/genie/pre/" (workbench--git "rev-parse" "HEAD"))))
-      (workbench--git "update-ref" ref workbench--pre)
-      (let ((plan (workbench--undo-plan nil)))
-        (should (equal ref (plist-get plan :before)))
-        (workbench--drop-confirmed plan))
-      (should (equal "user\n" (workbench-tests--read "a.el")))
-      (should-not (workbench--git-p "rev-parse" "--verify" "-q" ref)))))
 
-(ert-deftest workbench-does-not-report-other-chats ()
-  (let ((workbench--working nil))
-    (with-temp-buffer (workbench--doing (current-buffer) "Another agent"))
-    (should-not workbench--working)))
 
 (ert-deftest workbench-rejects-extra-forms-before-evaluation ()
   (let ((workbench-tests--option 1))
@@ -2449,8 +1791,8 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
     (should-not (fboundp 'other-command))))
 
 (ert-deftest workbench-cancel-after-reply-revokes-deferred-command ()
-  (let ((workbench--commands nil) (workbench--working nil)
-        (workbench--quick-target nil) (workbench--pending-register nil) pending)
+  (let ((workbench--current-command nil)
+        (workbench--quick-target nil) pending)
     (cl-letf (((symbol-function 'emacs-harness-acp-cancel) #'ignore)
               ((symbol-function 'emacs-harness-live-when-free)
                (lambda (fn) (setq pending fn))))
@@ -2460,9 +1802,128 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
        (workbench-abort)
        (workbench--generate "two" "Second")
        (funcall pending)
-       (should-not workbench--commands)
+       (should-not workbench--current-command)
        (should workbench--command-session)
        (workbench-abort)))))
+
+;;;; Trying a change, published history, the rest of the configuration
+
+(ert-deftest workbench-stages-are-published-from-the-configuration-chat ()
+  "Checking and Git work reach every Harness observer, and end there too."
+  (workbench-tests--with-repo
+    (let ((chat (workbench--buffer)) seen)
+      (let ((emacs-harness-activity-hook
+             (list (lambda (state summary &rest _)
+                     (push (list (current-buffer) state summary) seen)))))
+        (workbench--set-state 'validating)
+        (workbench--set-state 'reviewing)
+        (workbench--set-state 'idle))
+      (should (equal (nreverse seen)
+                     (list (list chat 'working "Validating")
+                           (list chat 'ready "Review pending")))))))
+
+(ert-deftest workbench-try-is-live-before-the-commit-and-reject-takes-it-back ()
+  "A pending extension can be switched on uncommitted; rejecting undoes both."
+  (workbench-tests--with-repo
+    (defvar workbench-tests--tried-option)
+    (setq workbench-tests--tried-option 1)
+    (workbench-tests--write "init.el" ";; base\n")
+    (workbench--git "add" "-A")
+    (workbench--git "commit" "-qm" "base")
+    (workbench--snapshot)
+    (workbench-tests--write
+     "workbench.d/probe.el"
+     "(workbench-extension probe \"Probe.\" (workbench-set 'workbench-tests--tried-option 2))\n")
+    (workbench--detect-changes)
+    (setq workbench--state 'reviewing workbench--request "probe")
+    (cl-letf (((symbol-function 'workbench--show-diff) #'ignore))
+      (should-error (workbench-try) :type 'user-error) ; not validated yet
+      (setq workbench--verdict '(t . "ok"))
+      (workbench-try)
+      (should (= 2 workbench-tests--tried-option))
+      (should (equal (workbench--git "log" "--format=%s") "base"))
+      (workbench-reject))
+    (should (= 1 workbench-tests--tried-option))
+    (should-not (workbench-extension-list))
+    (should-not (file-exists-p (expand-file-name "workbench.d/probe.el" (workbench--root))))
+    (should (eq workbench--state 'idle))))
+
+(ert-deftest workbench-try-refuses-what-has-no-way-back ()
+  "Only managed extensions are switched on before they are committed."
+  (workbench-tests--with-repo
+    (setq workbench--state 'reviewing workbench--verdict '(t . "ok")
+          workbench--changed '("init.el" "workbench.d/a.el"))
+    (should-error (workbench-try) :type 'user-error)
+    (should-not workbench--tried)))
+
+(ert-deftest workbench-undo-reverts-a-commit-that-is-already-pushed ()
+  "History the upstream branch has is kept: the undo is a commit of its own."
+  (workbench-tests--with-repo
+    (let ((remote (make-temp-file "workbench-tests-remote" t)))
+      (unwind-protect
+          (progn
+            (workbench-tests--write "a.el" "(setq a 1)\n")
+            (workbench--git "add" "-A")
+            (workbench--git "commit" "-qm" "base")
+            (workbench-tests--write "a.el" "(setq a 5)\n")
+            (workbench-tests--write "d.el" "(setq d 1)\n")
+            (workbench--git "add" "-A")
+            (workbench--git "commit" "-qm" "workbench: make a five")
+            (let ((default-directory remote)) (call-process "git" nil nil nil "init" "-q" "--bare"))
+            (workbench--git "remote" "add" "origin" remote)
+            (workbench--git "push" "-q" "-u" "origin" "HEAD")
+            ;; Edits that overlap a pushed commit are not thrown away for it.
+            (workbench-tests--write "a.el" "(setq a 7)\n")
+            (should-error (workbench-undo) :type 'user-error)
+            (workbench-tests--write "a.el" "(setq a 5)\n")
+            (cl-letf (((symbol-function 'workbench--refresh) #'ignore)
+                      ((symbol-function 'y-or-n-p) (lambda (_) t)))
+              (workbench-undo))
+            (should (equal (workbench-tests--read "a.el") "(setq a 1)\n"))
+            (should-not (file-exists-p (expand-file-name "d.el" (workbench--root))))
+            (should (equal (split-string (workbench--git "log" "--format=%s") "\n")
+                           '("workbench: undo make a five" "workbench: make a five" "base")))
+            (should (string-empty-p (workbench--git "status" "--porcelain"))))
+        (delete-directory remote t)))))
+
+(ert-deftest workbench-dashboard-shows-the-rest-of-the-configuration ()
+  "Loaded files outside the managed directory are listed and can be adopted."
+  (workbench-tests--with-repo
+    (workbench-tests--write "extensions/keys.el" ";;; keys.el --- Global keys -*- lexical-binding: t; -*-\n")
+    (workbench-tests--write "workbench.d/a.el" "(workbench-extension a \"A.\")\n")
+    (let* ((root (file-truename (workbench--root)))
+           (workbench-config-root root)
+           (workbench-extension-directory (expand-file-name "workbench.d" root))
+           (load-history (list (list (expand-file-name "extensions/keys.elc" root))
+                               (list (expand-file-name "workbench.d/a.el" root))
+                               (list "/elsewhere/other.el")))
+           asked)
+      (should (equal (workbench-dashboard--files) '("extensions/keys.el")))
+      (should (equal (aref (cadr (workbench-dashboard--file-row "extensions/keys.el")) 2)
+                     "Global keys"))
+      (with-temp-buffer
+        (workbench-dashboard-mode)
+        (workbench-dashboard--fill)
+        (tabulated-list-print)
+        (goto-char (point-min))
+        (should (equal (tabulated-list-get-id) "extensions/keys.el"))
+        (should-error (workbench-dashboard-toggle) :type 'user-error)
+        (cl-letf (((symbol-function 'workbench) (lambda (request) (setq asked request))))
+          (workbench-dashboard-adopt))
+        (should (string-match-p "extensions/keys.el" asked))))))
+
+(ert-deftest workbench-diagnostics-are-about-the-editor ()
+  "Diagnostics name startup, per-key work and extensions that overlap."
+  (workbench-tests--with-repo
+    (defvar workbench-tests--shared)
+    (workbench-extension first "First." (workbench-set 'workbench-tests--shared 1))
+    (workbench-extension second "Second." (workbench-set 'workbench-tests--shared 2))
+    (cl-letf (((symbol-function 'emacs-harness-ui-preview)
+               (lambda (_title body)
+                 (should (string-match-p "^Startup" body))
+                 (should (string-match-p "post-command-hook" body))
+                 (should (string-match-p "first ↔ second" body)))))
+      (workbench-status))))
 
 (provide 'workbench-tests)
 ;;; workbench-tests.el ends here

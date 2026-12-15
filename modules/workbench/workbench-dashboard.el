@@ -4,7 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.20.0
 ;; Keywords: convenience, tools
 ;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
@@ -22,10 +21,13 @@
 ;; implied.  See the License for the specific language governing
 ;; permissions and limitations under the License.
 ;;; Commentary:
-;; One local view for installed extensions and session commands.  Opening
-;; this view never starts an agent or runs Git.
+;; One local view of the configuration: managed extensions first, then the
+;; other Lisp files this session loaded from the configuration root.
+;; Opening it never starts an agent or runs Git.
 ;;; Code:
 
+(require 'workbench-pipeline)
+(require 'workbench-undo)
 (require 'workbench-commands)
 (require 'emacs-harness-ui)
 
@@ -33,34 +35,51 @@
 (declare-function workbench-chat "workbench" ())
 (declare-function workbench-abort "workbench" ())
 
-(defvar-local workbench-dashboard--commands nil "Show session commands.")
-(defvar-local workbench-dashboard--origin nil "Original editor location.")
 (defvar-local workbench-dashboard--snapshot nil "Extensions shown at last refresh.")
 
+(defun workbench-dashboard--overlaps ()
+  "Return lines naming enabled extensions that change the same thing."
+  (cl-loop for extension in workbench-extension--on
+           for later = (workbench-extension--entangled extension)
+           when later
+           collect (format "%s ↔ %s" (workbench-extension--record-name extension)
+                           (mapconcat (lambda (item)
+                                        (symbol-name (workbench-extension--record-name item)))
+                                      later ", "))))
+
 (defun workbench-status ()
-  "Inspect local configuration, validation state and failed extensions."
+  "Inspect the editor and the configuration without an agent.
+Startup time, work done on every key, failed or overlapping extensions,
+recent warnings and the state of the pending change."
   (interactive)
   (let* ((extensions (workbench-extension-list))
-         (failed (seq-filter (lambda (item) (eq (plist-get item :state) 'broken)) extensions)))
+         (failed (seq-filter (lambda (item) (eq (plist-get item :state) 'broken)) extensions))
+         (overlaps (workbench-dashboard--overlaps))
+         (warnings (when-let* ((buffer (get-buffer "*Warnings*")))
+                     (with-current-buffer buffer
+                       (seq-take (nreverse (split-string (buffer-string) "\n" t)) 5)))))
     (emacs-harness-ui-preview
      "Workbench · Diagnostics"
      (concat
-      (format "Configuration   %s\nExtensions      %s\nManual          %s\n"
+      (format "Startup         %s\nEvery key       %d on post-command-hook · %d on pre-command-hook\n"
+              (emacs-init-time)
+              (length (remq t (default-value 'post-command-hook)))
+              (length (remq t (default-value 'pre-command-hook))))
+      (format "\nConfiguration   %s\nExtensions      %s\nValidation      %s\nConfirm         %s\n"
               (abbreviate-file-name (workbench--root))
-              (abbreviate-file-name workbench-extension-directory) workbench-manual-file)
-      (format "\nMode            %s\nValidation      %s\nConfirm         %s\n"
-              (if workbench-runtime-mode "Temporary" "Persistent")
+              (abbreviate-file-name workbench-extension-directory)
               (or workbench-validate "disabled")
               (if workbench-confirm (mapconcat #'symbol-name workbench-confirm ", ") "none"))
-      (format "\nRequest         %s\nCommand         %s\n"
-              workbench--state (if workbench--command-session "generating" "idle"))
+      (format "\nRequest         %s\n" workbench--state)
       (when workbench--history-error (format "Git error       %s\n" workbench--history-error))
       (when workbench--changed (concat "Changed files   " (string-join workbench--changed ", ") "\n"))
       (when workbench--verdict
         (format "Last check      %s\n" (if (car workbench--verdict) "passed" (cdr workbench--verdict))))
       (format "\n%d managed extensions · %d failed\n" (length extensions) (length failed))
-      (mapconcat (lambda (item) (format "%s · %s" (plist-get item :name)
-                                        (plist-get item :error))) failed "\n")))))
+      (mapconcat (lambda (item) (format "  %s · %s\n" (plist-get item :name)
+                                        (plist-get item :error))) failed "")
+      (when overlaps (concat "\nOverlapping extensions\n  " (string-join overlaps "\n  ") "\n"))
+      (when warnings (concat "\nRecent warnings\n  " (string-join warnings "\n  ") "\n"))))))
 
 (defun workbench-history (&optional file)
   "Browse recent configuration commits, optionally limited to FILE."
@@ -71,29 +90,26 @@
            (list (if file (file-relative-name file (workbench--root)) ".")))))
 
 (defun workbench-dashboard-history ()
-  "Show Git history for the selected extension."
+  "Show Git history for the file of the row at point."
   (interactive)
-  (workbench-history (plist-get (workbench-dashboard--extension) :file)))
+  (workbench-history (workbench-dashboard--file)))
 
 (defun workbench-dashboard--actions ()
-  "Return commands available in this view."
+  "Return commands available on the row at point."
   (append
-   (when (tabulated-list-get-id)
-     (if workbench-dashboard--commands
-         '(("Preview code" . workbench-dashboard-effects)
-           ("Run in original buffer" . workbench-dashboard-run)
-           ("Assign register" . workbench-dashboard-bind)
-           ("Persist command" . workbench-dashboard-persist))
-       '(("Open source" . workbench-dashboard-visit)
-         ("Inspect effects" . workbench-dashboard-effects)
-         ("File history" . workbench-dashboard-history)
-         ("Toggle" . workbench-dashboard-toggle)
-         ("Delete extension" . workbench-dashboard-forget))))
-   (list (cons (if workbench-dashboard--commands "Show extensions" "Show commands")
-               #'workbench-dashboard-switch))
+   (pcase (tabulated-list-get-id)
+     ((pred stringp) '(("Open file" . workbench-dashboard-visit)
+                       ("File history" . workbench-dashboard-history)
+                       ("Adopt as extensions" . workbench-dashboard-adopt)))
+     ('nil nil)
+     (_ '(("Open source" . workbench-dashboard-visit)
+          ("Inspect effects" . workbench-dashboard-effects)
+          ("File history" . workbench-dashboard-history)
+          ("Toggle" . workbench-dashboard-toggle)
+          ("Delete extension" . workbench-dashboard-forget))))
    (when (or workbench--command-session (eq workbench--state 'thinking)) '(("Stop request" . workbench-abort)))
    '(("New request" . workbench) ("Configuration chat" . workbench-chat)
-     ("Create command" . workbench-create-command) ("Review changes" . workbench-diff)
+     ("Review changes" . workbench-diff) ("Manual" . workbench-manual)
      ("Diagnostics" . workbench-status) ("Session journal" . workbench-journal) ("Git history" . workbench-history)
      ("Undo last action" . workbench-undo) ("Refresh" . revert-buffer)
      ("Close" . quit-window))))
@@ -102,41 +118,35 @@
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map emacs-harness-ui-rows-mode-map)
     (dolist (entry '(("RET" . workbench-dashboard-visit) ("SPC" . workbench-dashboard-effects)
-                     ("TAB" . workbench-dashboard-switch) ("t" . workbench-dashboard-toggle)
-                     ("e" . workbench-dashboard-effects) ("D" . workbench-dashboard-forget)
+                     ("t" . workbench-dashboard-toggle) ("A" . workbench-dashboard-adopt)
+                     ("D" . workbench-dashboard-forget)
                      ("l" . workbench-dashboard-history) ("h" . workbench-history)
-                     ("v" . workbench-status) ("j" . workbench-journal) ("d" . workbench-diff) ("u" . workbench-undo)
-                     ("s" . workbench-create-command) ("b" . workbench-dashboard-bind)
-                     ("x" . workbench-dashboard-run) ("P" . workbench-dashboard-persist)
-                     ("w" . workbench) ("N" . workbench) ("c" . workbench-chat)
-                     ("k" . workbench-abort)))
+                     ("v" . workbench-status) ("m" . workbench-manual)
+                     ("j" . workbench-journal) ("d" . workbench-diff) ("u" . workbench-undo)
+                     ("N" . workbench) ("c" . workbench-chat) ("k" . workbench-abort)))
       (define-key map (kbd (car entry)) (cdr entry)))
     map)
   "Keyboard controls for the Workbench dashboard.")
 
 (define-derived-mode workbench-dashboard-mode emacs-harness-ui-rows-mode "Workbench"
-  "Inspect extensions and generated commands.  TAB switches views."
+  "Inspect the configuration: managed extensions and other loaded files."
   (setq-local emacs-harness-ui-actions #'workbench-dashboard--actions
               emacs-harness-ui-sections
-              '(("Extensions" workbench-dashboard-visit workbench-dashboard-effects
-                 workbench-dashboard-toggle workbench-dashboard-history workbench-dashboard-forget)
-                ("Commands" workbench-create-command workbench-dashboard-run
-                 workbench-dashboard-bind workbench-dashboard-persist)
-                ("Review" workbench-status workbench-diff workbench-journal workbench-history workbench-undo))
+              '(("Row" workbench-dashboard-visit workbench-dashboard-effects
+                 workbench-dashboard-toggle workbench-dashboard-adopt
+                 workbench-dashboard-history workbench-dashboard-forget)
+                ("Review" workbench-status workbench-manual workbench-diff
+                 workbench-journal workbench-history workbench-undo))
               tabulated-list-padding 1
-              tabulated-list-format [("State" 10 nil) ("Extension" 23 t) ("Description" 0 nil)])
+              tabulated-list-format [("State" 10 nil) ("Name" 32 t) ("Description" 0 nil)]
+              mode-line-format
+              (emacs-harness-ui-bar
+               '(("?" "actions" emacs-harness-ui-choose) ("SPC" "effects" workbench-dashboard-effects)
+                 ("t" "toggle" workbench-dashboard-toggle) ("A" "adopt" workbench-dashboard-adopt)
+                 ("N" "new" workbench) ("d" "diff" workbench-diff) ("u" "undo" workbench-undo)
+                 ("q" "back" quit-window))))
   (add-hook 'tabulated-list-revert-hook #'workbench-dashboard--fill nil t)
   (tabulated-list-init-header))
-
-(defun workbench-dashboard--command-row (pair)
-  "Render the command and its registers from PAIR."
-  (let* ((entry (cdr pair))
-         (keys (cl-loop for (digit . saved) in workbench--registers
-                        when (eq entry saved) collect (char-to-string digit))))
-    (list entry
-          (vector (if keys (string-join keys " ") "–")
-                  (number-to-string (gethash entry workbench--runs 0))
-                  (string-remove-prefix "workbench-cmd/" (car pair))))))
 
 (defun workbench-dashboard--extension-row (extension)
   "Render EXTENSION with a readable status on color and monochrome displays."
@@ -150,43 +160,41 @@
                   (car (split-string (or (plist-get extension :error)
                                          (plist-get extension :doc) "") "\n"))))))
 
+(defun workbench-dashboard--files ()
+  "Return the unmanaged Lisp files this session loaded from the configuration.
+Relative to the root, without the managed extensions."
+  (let ((root (workbench--root)) files)
+    (dolist (entry load-history (sort (delete-dups files) #'string<))
+      (when-let* ((file (car entry))
+                  ((stringp file))
+                  (source (concat (file-name-sans-extension file) ".el"))
+                  ((file-in-directory-p source root))
+                  ((file-exists-p source))
+                  ((not (file-in-directory-p source workbench-extension-directory))))
+        (push (file-relative-name source root) files)))))
+
+(defun workbench-dashboard--file-row (file)
+  "Render unmanaged FILE with the summary from its first line."
+  (list file
+        (vector (propertize "File" 'face 'shadow) file
+                (with-temp-buffer
+                  (insert-file-contents (expand-file-name file (workbench--root)) nil 0 200)
+                  (if (looking-at ";+ *[^ \n]+ --- \\([^\n]*?\\)\\(?: *-\\*-.*\\)?$")
+                      (match-string 1) "")))))
+
 (defun workbench-dashboard--fill ()
-  "Refresh both counts and the selected local view."
+  "Refresh the rows and the counts above them."
   (setq workbench-dashboard--snapshot (workbench-extension-list)
         tabulated-list-entries
-        (if workbench-dashboard--commands
-            (mapcar #'workbench-dashboard--command-row (workbench--command-labels))
-          (mapcar #'workbench-dashboard--extension-row workbench-dashboard--snapshot)))
-  (setq-local mode-line-format
-              (emacs-harness-ui-bar
-               (append '(("?" "actions" emacs-harness-ui-choose))
-                       (if workbench-dashboard--commands
-                           '(("TAB" "extensions" workbench-dashboard-switch)
-                             ("SPC" "code" workbench-dashboard-effects)
-                             ("x" "run" workbench-dashboard-run)
-                             ("b" "bind" workbench-dashboard-bind)
-                             ("P" "persist" workbench-dashboard-persist))
-                         '(("TAB" "commands" workbench-dashboard-switch)
-                           ("SPC" "effects" workbench-dashboard-effects)
-                           ("t" "toggle" workbench-dashboard-toggle)
-                           ("N" "new" workbench)))
-                       '(("d" "diff" workbench-diff) ("u" "undo" workbench-undo)
-                         ("q" "back" quit-window)))))
-  (setq-local tabulated-list-format
-              (if workbench-dashboard--commands
-                  [("Register" 10 nil) ("Runs" 6 nil) ("Session command" 0 t)]
-                [("State" 10 nil) ("Extension" 23 t) ("Description" 0 nil)]))
-  (tabulated-list-init-header)
+        (append (mapcar #'workbench-dashboard--extension-row workbench-dashboard--snapshot)
+                (mapcar #'workbench-dashboard--file-row (workbench-dashboard--files))))
   (let ((enabled (cl-count 'on workbench-dashboard--snapshot
                            :key (lambda (item) (plist-get item :state)))))
     (setq-local header-line-format
                 (list :eval
                       (list 'emacs-harness-ui-trail "Workbench"
-                            (if workbench-dashboard--commands
-                                (format "Session commands · %d" (length workbench--commands))
-                              (format "Extensions · %d/%d enabled" enabled
-                                      (length workbench-dashboard--snapshot)))
-                            '(if workbench-runtime-mode "Temporary" "Configuration")
+                            (format "Extensions · %d/%d enabled" enabled
+                                    (length workbench-dashboard--snapshot))
                             '(capitalize (symbol-name workbench--state)))))))
 
 (defun workbench-dashboard-refresh ()
@@ -197,71 +205,22 @@
         (workbench-dashboard--fill)
         (emacs-harness-ui-print-rows)))))
 
-(defun workbench-dashboard--hint ()
-  "Say how to fill the selected view when it has no rows."
-  (unless tabulated-list-entries
-    (message (if workbench-dashboard--commands "No commands yet.  Press s to create one"
-               "No extensions yet.  Press N for a request or ? for actions"))))
-
-(defun workbench-dashboard-switch ()
-  "Switch between extensions and commands without changing the source buffer."
-  (interactive)
-  (setq workbench-dashboard--commands (not workbench-dashboard--commands)
-        tabulated-list-sort-key nil)
-  (workbench-dashboard--fill)
-  (tabulated-list-print)
-  (goto-char (point-min))
-  (workbench-dashboard--hint))
-
 ;;;###autoload
 (defun workbench-dashboard ()
-  "Browse reversible extensions and commands from this session."
+  "Browse reversible extensions and the rest of the loaded configuration."
   (interactive)
-  (let ((origin (unless (derived-mode-p 'workbench-dashboard-mode)
-                  (emacs-harness-live-place))))
-    (pop-to-buffer (get-buffer-create "*Workbench*"))
-    (unless (derived-mode-p 'workbench-dashboard-mode) (workbench-dashboard-mode))
-    (when origin (setq workbench-dashboard--origin origin))
-    (workbench-dashboard--fill)
-    (emacs-harness-ui-print-rows)
-    (workbench-dashboard--hint)))
-
-(defun workbench-dashboard--command ()
-  "Resolve the current command by identity, even after redefinition."
-  (let ((entry (tabulated-list-get-id)))
-    (unless (and workbench-dashboard--commands entry (memq entry workbench--commands))
-      (user-error "Select a session command"))
-    entry))
-
-(defun workbench-dashboard-run ()
-  "Run the selected command in the buffer that opened the dashboard."
-  (interactive)
-  (let ((entry (workbench-dashboard--command))
-        (buffer (plist-get workbench-dashboard--origin :buffer)))
-    (unless (buffer-live-p buffer) (user-error "Original buffer closed"))
-    (unless (yes-or-no-p (format "Run %s in %s? " (workbench--command-name entry)
-                                 (buffer-name buffer)))
-      (user-error "Cancelled"))
-    (emacs-harness-live-at workbench-dashboard--origin (lambda () (workbench--run entry)))
-    (revert-buffer)))
-
-(defun workbench-dashboard-bind ()
-  "Assign the selected command to a digit register."
-  (interactive)
-  (let ((entry (workbench-dashboard--command)))
-    (workbench--bind-register (workbench--read-register "Register (0-9): ") entry)
-    (revert-buffer)))
-
-(defun workbench-dashboard-persist ()
-  "Request a persistent extension for the selected command."
-  (interactive)
-  (let ((workbench--current-command (workbench-dashboard--command)))
-    (workbench-persist-command)))
+  (pop-to-buffer (get-buffer-create "*Workbench*"))
+  (unless (derived-mode-p 'workbench-dashboard-mode) (workbench-dashboard-mode))
+  (workbench-dashboard--fill)
+  (emacs-harness-ui-print-rows)
+  (unless workbench-dashboard--snapshot
+    (message "No extensions yet.  Press N for a request or A on a file to adopt it")))
 
 (defun workbench-dashboard--extension ()
   "Return the extension at point, as `workbench-extension-list' gives it now."
-  (when workbench-dashboard--commands (user-error "Select the Extensions view first"))
-  (let ((name (or (tabulated-list-get-id) (user-error "No extension here"))))
+  (let ((name (tabulated-list-get-id)))
+    (unless (and name (symbolp name))
+      (user-error "Not a managed extension.  Press A on a file to adopt it"))
     (let* ((key (lambda (extension) (plist-get extension :name)))
            (shown (cl-find name workbench-dashboard--snapshot :key key))
            (live (cl-find name (workbench-extension-list) :key key)))
@@ -269,11 +228,27 @@
         (user-error "Extension changed or disappeared.  Press g to refresh"))
       live)))
 
+(defun workbench-dashboard--file ()
+  "Return the absolute file of the row at point."
+  (let ((id (or (tabulated-list-get-id) (user-error "No row here"))))
+    (if (stringp id) (expand-file-name id (workbench--root))
+      (plist-get (workbench-dashboard--extension) :file))))
+
 (defun workbench-dashboard-visit ()
-  "Open the file of the extension at point."
+  "Open the file of the row at point."
   (interactive)
-  (if workbench-dashboard--commands (workbench-dashboard-effects)
-    (find-file (plist-get (workbench-dashboard--extension) :file))))
+  (find-file (workbench-dashboard--file)))
+
+(defun workbench-dashboard-adopt ()
+  "Ask the agent to rewrite the file at point as reversible extensions.
+The result goes through the usual validation and review."
+  (interactive)
+  (let ((file (tabulated-list-get-id)))
+    (unless (stringp file) (user-error "Select an unmanaged file"))
+    (workbench (format "Move the configuration in `%s' into managed extensions, \
+one independent concern to a file.  Keep the behavior identical, remove what you \
+move from `%s' and leave there what cannot be expressed through reversible effects."
+                       file file))))
 
 (defun workbench-dashboard-toggle ()
   "Switch the extension at point off, or back on, and keep it so."
@@ -296,29 +271,26 @@
                (_ (format "%s is off — what it changed is as it was" name))))))
 
 (defun workbench-dashboard-effects ()
-  "Preview command source or the active effects of an extension."
+  "Preview the active effects of the extension at point."
   (interactive)
-  (if workbench-dashboard--commands
-      (emacs-harness-ui-preview "Command source"
-                                (workbench--command-code (workbench-dashboard--command)))
-    (let* ((extension (workbench-dashboard--extension))
-           (name (plist-get extension :name))
-           (affected (workbench-extension--entangled (workbench-extension--get name))))
-      (emacs-harness-ui-preview
-       "Extension details"
-       (concat (format "%s · %s\n%s\n\n" name (plist-get extension :state)
-                       (plist-get extension :doc))
-               (when-let* ((why (plist-get extension :error))) (concat "Error · " why "\n\n"))
-               (if-let* ((effects (plist-get extension :effects)))
-                   (concat "Active effects\n  " (string-join effects "\n  ") "\n")
-                 "No active effects.\n")
-               (when affected
-                 (concat "\nReapplied after a toggle\n  "
-                         (mapconcat (lambda (item)
-                                      (symbol-name (workbench-extension--record-name item)))
-                                    affected "\n  ") "\n"))
-               (when-let* ((file (plist-get extension :file)))
-                 (concat "\n" (abbreviate-file-name file))))))))
+  (let* ((extension (workbench-dashboard--extension))
+         (name (plist-get extension :name))
+         (affected (workbench-extension--entangled (workbench-extension--get name))))
+    (emacs-harness-ui-preview
+     "Extension details"
+     (concat (format "%s · %s\n%s\n\n" name (plist-get extension :state)
+                     (plist-get extension :doc))
+             (when-let* ((why (plist-get extension :error))) (concat "Error · " why "\n\n"))
+             (if-let* ((effects (plist-get extension :effects)))
+                 (concat "Active effects\n  " (string-join effects "\n  ") "\n")
+               "No active effects.\n")
+             (when affected
+               (concat "\nReapplied after a toggle\n  "
+                       (mapconcat (lambda (item)
+                                    (symbol-name (workbench-extension--record-name item)))
+                                  affected "\n  ") "\n"))
+             (when-let* ((file (plist-get extension :file)))
+               (concat "\n" (abbreviate-file-name file)))))))
 
 (defun workbench-dashboard-forget ()
   "Forget the extension at point for good: switch it off and delete its file."

@@ -4,7 +4,6 @@
 
 ;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
 ;; Maintainer: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
-;; Version: 0.20.0
 ;; Keywords: lisp, tools
 ;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/workbench
 
@@ -217,9 +216,7 @@ cannot be taken back — put it in the `workbench-extension', through an effect"
     (let (forms)
       (condition-case nil
           (while t
-            (push (cl-sublis workbench-extension-legacy-forms (read (current-buffer))
-                             :test #'eq)
-                  forms))
+            (push (read (current-buffer)) forms))
         (error nil))
       (nreverse forms))))
 
