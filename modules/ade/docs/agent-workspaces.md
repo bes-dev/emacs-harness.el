@@ -33,7 +33,7 @@ These views can sit side by side. Readiness order depends on event delivery. At 
 6. Open `C-c h b`. Mark two conversations with `m`, moving with `n/p`. Press `G` for their shared feed and `G` again for the list. In the feed `r` addresses a quote to the author of the selected entry. Check the other chat for accidental delivery.
 7. Search for “migration” with `C-c h k`. Compare with `C-s` inside one conversation. The former searches short records from live buffers. The latter searches all accessible characters in one buffer.
 
-Load ADE from this checkout and run `M-x emacs-ade-navigation-mode` for daily use. That mode claims `C-c h` only while active. If the prefix is busy, leave the mode off and bind `emacs-ade-map` elsewhere. Chat and the Coauthor field also offer `C-c C-l` for the list.
+Load ADE from this checkout and run `M-x harness-ade-navigation-mode` for daily use. That mode claims `C-c h` only while active. If the prefix is busy, leave the mode off and bind `harness-ade-map` elsewhere. Chat and the Coauthor field also offer `C-c C-l` for the list.
 
 ## What was compared
 
@@ -81,15 +81,15 @@ Several child processes still share one editor display. The [Emacs threading mod
 
 1. The filter queues chunks. One scheduler shares about 3 ms across agents with up to 96 lines or fragments per agent turn. Adjacent text for a common session and messageId is merged. Tool calls, message boundaries and final replies retain order.
 2. Sidebar refreshes coalesce over 100 ms. Search, selection and minibuffer activity defer reconstruction. A live buffer and view type identify the selected row.
-3. On POSIX with Python 3 the optional `emacs-harness-worker.py` batches adjacent fragments before Emacs sees them. Its 8 ms window has count and size caps. Control requests pass directly to the child. Consider process cost and first-fragment latency before opting in.
+3. On POSIX with Python 3 the optional `harness-worker.py` batches adjacent fragments before Emacs sees them. Its 8 ms window has count and size caps. Control requests pass directly to the child. Consider process cost and first-fragment latency before opting in.
 4. Workbench runs both Git reads for diff in processes without selecting a window on completion. Coauthor navigation refreshes two cards and one highlight. Prefix updates preserve the draft and adjust ordinary undo positions.
 
 ```elisp
-(require 'emacs-harness)
-(emacs-harness-use 'ade)
-(emacs-ade-navigation-mode 1)
+(require 'harness)
+(harness-use 'ade)
+(harness-ade-navigation-mode 1)
 ;; Optional on POSIX. Applies to agents started after this setting.
-(setq emacs-harness-acp-worker t)
+(setq harness-acp-worker t)
 ```
 
 **Method.** On macOS with Emacs 30.1, a parent sent 120 characters through a PTY at intervals of at least 15 ms. Wall-clock time from writing a byte to `post-self-insert-hook` measures handler response. Display latency requires a separate measurement. The test checked exact final replies and preserved input. Three or eight independent peers sent plain text and Markdown into an active chat. The newer version also displayed the panel. Both sides of the 0.1.0 comparison used byte-compiled files. Preliminary source-only baseline runs were excluded.

@@ -1,6 +1,6 @@
 # Architecture and ownership
 
-Start with `emacs-harness.el`. It loads ACP, jobs and events. Applications
+Start with `harness.el`. It loads ACP, jobs and events. Applications
 load on explicit request. A third-party consumer can require just the
 libraries it needs. [Independent probe](../test/independent.el) exercises
 a cancellable request with a local ACP peer and no application on the
@@ -33,7 +33,7 @@ flowchart TD
 
 ## Source map
 
-Core names below omit `emacs-harness-`. The [inventory script](../scripts/audit.el)
+Core names below omit `harness-`. The [inventory script](../scripts/audit.el)
 reads source without loading the target. Run from the repository root.
 
 ```sh
@@ -50,20 +50,20 @@ establish that a command is dead.
 | Owner | Files and responsibilities |
 |---|---|
 | Agent | `acp` owns processes, framing, requests and session generations. Optional `worker.py` batches adjacent compatible text updates. |
-| Module | `emacs-harness.el` binds a document, queues turns, supports one-shot calls and releases sessions. `events` publishes local activity and can show it in every mode line. |
+| Module | `harness.el` binds a document, queues turns, supports one-shot calls and releases sessions. `events` publishes local activity and can show it in every mode line. |
 | Conversation | `chat` provides the interaction layer. `chat-session` owns turn and session lifetimes. `transcript` renders output. `chat-state` holds the draft, attachments and buffer-local fields. `markdown` decorates completed lines. `sessions` lists and selects saved conversations. `delivery` settles one attempt. |
 | Editor | `tools` declares MCP capabilities. `live` tracks origin, consent and undo. `follow` highlights reported changes. |
 | Views | `ui` owns placement, key hints, input protection, cancellation and coalescing. `table` owns stable rows and paging. `graph` navigates edges. `inspect` and `review` query local providers. |
 | Local data | `jobs` isolates work and serializes writes. `archive` pages immutable segments. `anchor` resolves passages. `task` checks prerequisites and transitions. |
-| ADE | `emacs-ade` observes activity and owns the sidebar. `state` owns the v1 workspace record. `outbox` owns addressed drafts and delivery. `checkpoint` saves drafts and layouts. `spaces` filters views. `room` merges events. `history` reads retained messages. `tasks` coordinates assignments. `review` aggregates decisions. `files` and `worktrees` run Git operations. |
-| Workbench | `workbench` routes editor requests. Harness owns background project tasks. `live` and `chat` bind Workbench policy. `state` holds the single pending change, its Git transactions and the live refresh. `pipeline` brackets agent turns with detection and validation, and `charter` is its prompt. `review` shows the diff and tries, applies or rejects it. `undo` takes back commits and buffer edits. `git` runs history transactions without loading the chat UI. `validate` and `packages` check configuration. `extension` tracks reversible effects. `dashboard` presents them with the rest of the loaded configuration. `commands` generates quick buffer commands. `ledger` counts work done with and without a model in the Harness archive. |
-| Coauthor | `coauthor` routes commands. `notes` owns threads and persistence. `text` tracks source passages. `margin` renders cards and replies. `agent` owns scoped requests and tools. |
+| ADE | `harness-ade` observes activity and owns the sidebar. `state` owns the v1 workspace record. `outbox` owns addressed drafts and delivery. `checkpoint` saves drafts and layouts. `spaces` filters views. `room` merges events. `history` reads retained messages. `tasks` coordinates assignments. `review` aggregates decisions. `files` and `worktrees` run Git operations. |
+| Workbench | `harness-workbench` routes editor requests. Harness owns background project tasks. `live` and `chat` bind Workbench policy. `state` holds the single pending change, its Git transactions and the live refresh. `pipeline` brackets agent turns with detection and validation, and `charter` is its prompt. `review` shows the diff and tries, applies or rejects it. `undo` takes back commits and buffer edits. `git` runs history transactions without loading the chat UI. `validate` and `packages` check configuration. `extension` tracks reversible effects. `dashboard` presents them with the rest of the loaded configuration. `commands` generates quick buffer commands. `ledger` counts work done with and without a model in the Harness archive. |
+| Coauthor | `harness-coauthor` routes commands. `notes` owns threads and persistence. `text` tracks source passages. `margin` renders cards and replies. `agent` owns scoped requests and tools. |
 | Wiki | `harness-wiki` owns views and requests. `graph` reconciles links and backlinks. `index` scans and searches. `edit` handles local pages. `move` validates reviewed moves. `chat` exposes saved content and optional review. |
 
 ## Contracts checked during simplification
 
 - One chat buffer owns a protected prefix and writable suffix. Use
-  `emacs-harness-chat-transcript-end` to exclude drafts from searches.
+  `harness-chat-transcript-end` to exclude drafts from searches.
   Replay and tool updates preserve point and mark. Temporary expansion
   checks for concurrent edits. The previous split editor is retired.
   Its file is a source-reload migration for old live buffers only.
@@ -96,7 +96,7 @@ for global registrations. Avoid a second dependency container.
 
 `make smoke` uses [clean-process assertions](../test/architecture.el) for
 the chat layers, ADE state, Git worker and Wiki graph. The public entry
-point remains `emacs-harness-chat`. An ACP callback captures the identity
+point remains `harness-chat`. An ACP callback captures the identity
 of its session. A late reply cannot mutate a new conversation in the same
 buffer. A module shutdown first detaches only its own buffers.
 
@@ -123,7 +123,7 @@ a model. These rules come from reading agent traces, here and in
 - **Accept what the model already writes.** When agents keep writing a
   call one way, make that way work. A line of instructions about the
   correct form is a fence across a path people walk anyway. Workbench
-  takes `(workbench-after org ...)` with or without the quote for this
+  takes `(harness-workbench-after org ...)` with or without the quote for this
   reason.
 - **An action returns the state it produced.** A tool that changes
   something reports the result, so the agent does not spend a turn

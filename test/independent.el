@@ -2,11 +2,11 @@
 ;; SPDX-License-Identifier: MIT
 
 ;; A disposable module.  No application or chat implementation on load-path.
-(require 'emacs-harness)
-(require 'emacs-harness-ui)
+(require 'harness)
+(require 'harness-ui)
 
 (defvar brief-module
-  (emacs-harness-module
+  (harness-module
    :name "brief"
    :command (list "python3" (expand-file-name "modules/ade/scripts/workspace-demo.py")
                   "--peer" "Docs")))
@@ -15,8 +15,8 @@
 
 (defun brief-request (text)
   "Request a brief for TEXT.  A newer request supersedes this one."
-  (emacs-harness-ui-read-latest
-   (lambda (done) (emacs-harness-once brief-module default-directory text done))
+  (harness-ui-read-latest
+   (lambda (done) (harness-once brief-module default-directory text done))
    (lambda (answer failure) (setq brief-answer (or failure answer)))))
 
 (let* ((root (make-temp-file "brief" t))
@@ -34,8 +34,8 @@
           (cl-assert (string-match-p "migration guide\\|follow-up" brief-answer))
           (cl-assert (equal (buffer-string) "Untouched draft")))
         (cl-assert (eq source (current-buffer)))
-        (dolist (feature '(emacs-harness-chat emacs-ade workbench coauthor harness-wiki))
+        (dolist (feature '(harness-chat harness-ade harness-workbench harness-coauthor harness-wiki))
           (cl-assert (not (featurep feature))))
         (princ "Independent consumer passed\n"))
-    (emacs-harness-shutdown brief-module)
+    (harness-shutdown brief-module)
     (delete-directory root t)))

@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as home:
         if name in os.environ:
             env[name] = os.environ[name]
     display = ["-geometry", "168x38"] if "--gui" in sys.argv else ["-nw"]
-    run = subprocess.run(["emacs", "-Q", *display, "-L", str(script.parents[1]),
+    run = subprocess.run(["emacs", "-Q", *display, "-L", str(script.parents[1] / "lisp"),
                           "-l", str(script.with_suffix(".el"))],
                          cwd=home, env=env, timeout=20)
     text = report.read_text() if report.exists() else ""

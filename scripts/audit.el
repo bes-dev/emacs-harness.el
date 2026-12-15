@@ -16,7 +16,7 @@
 
 (princ "file\tline\tlines\tdefinition\tname\tresponsibility\tlocal_references\toperations\tlibraries\n")
 (let ((defs (make-hash-table :test #'eq)) entries)
-  (dolist (file (sort (append (file-expand-wildcards "emacs-harness*.el")
+  (dolist (file (sort (append (file-expand-wildcards "harness*.el")
                               (file-expand-wildcards "modules/*/*.el")) #'string<))
     (with-temp-buffer
       (insert-file-contents file)

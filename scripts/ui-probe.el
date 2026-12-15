@@ -3,8 +3,8 @@
 ;; SPDX-License-Identifier: MIT
 
 ;; Invoke from a separate Emacs -Q using the cookbook's probe command.
-(require 'emacs-harness-ui)
-(require 'emacs-harness-ui-demo "examples/emacs-harness-ui-demo")
+(require 'harness-ui)
+(require 'harness-ui-demo (expand-file-name "examples/harness-ui-demo"))
 (require 'benchmark)
 
 (defun harness-probe--time (action)
@@ -45,8 +45,8 @@
   "Write display observations to absolute OUTPUT and run FINISH."
   (unless (and (file-name-absolute-p output) (not (file-exists-p output)))
     (user-error "Choose a new absolute output path"))
-  (let* ((data (emacs-harness-ui-capabilities))
-         (meter (emacs-harness-ui-meter 3 5))
+  (let* ((data (harness-ui-capabilities))
+         (meter (harness-ui-meter 3 5))
          (graphic (get-text-property 0 'display meter))
          (origin (selected-window))
          (before (window-point origin))
@@ -55,9 +55,9 @@
                        (list :version emacs-version :child child
                              :meter (and graphic (image-size graphic t))
                              :bench (harness-probe--bench))))
-    (emacs-harness-ui-demo)
-    (emacs-harness-ui-next)
-    (emacs-harness-ui-toggle)
+    (harness-ui-demo)
+    (harness-ui-next)
+    (harness-ui-toggle)
     (let ((view (current-buffer))
           (pos (point)))
       (setq data (append data
@@ -68,18 +68,18 @@
                                         (format-mode-line header-line-format))
                                :actions (substring-no-properties
                                          (format-mode-line mode-line-format)))))
-      (emacs-harness-ui-run)
+      (harness-ui-run)
       (run-at-time
        3.6 nil
        (lambda ()
          (with-current-buffer view
            (setq data (append data
-                              (list :events emacs-harness-ui--count
-                                    :updates emacs-harness-ui--paints
-                                    :idle (not (or emacs-harness-ui--run
-                                                   emacs-harness-ui--pending))
+                              (list :events harness-ui--count
+                                    :updates harness-ui--paints
+                                    :idle (not (or harness-ui--run
+                                                   harness-ui--pending))
                                     :stable (= pos (point)))))
-           (emacs-harness-ui-quit))
+           (harness-ui-quit))
          (setq data (append data
                             (list :returned (and (eq (selected-window) origin)
                                                  (= (window-point origin) before)))))

@@ -1,7 +1,11 @@
 ;;; harness-wiki-reader.el --- Read Wiki pages in place -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Sergei Belousov
+
 ;; SPDX-License-Identifier: MIT
 
 ;;; Commentary:
+
 ;; Keep file positions, selections, xref and undo in the original document.
 ;;; Code:
 
@@ -120,7 +124,7 @@
   "l" #'xref-go-back "r" #'xref-go-forward "h" #'harness-wiki
   "j" #'harness-wiki-jump "/" #'harness-wiki-search
   "k" #'harness-wiki-chat "D" #'harness-wiki-discuss "C" #'harness-wiki-annotate
-  "e" #'harness-wiki-reader-mode "?" #'emacs-harness-ui-choose
+  "e" #'harness-wiki-reader-mode "?" #'harness-ui-choose
   "SPC" #'scroll-up-command "q" #'quit-window)
 
 (defun harness-wiki-reader--leave ()
@@ -147,10 +151,10 @@
       (setq-local buffer-read-only t word-wrap t truncate-lines nil
                   display-line-numbers nil line-spacing 0.15
                   header-line-format
-                  (list :eval (list 'emacs-harness-ui-trail "Wiki" name title))
+                  (list :eval (list 'harness-ui-trail "Wiki" name title))
                   mode-line-format
-                  (emacs-harness-ui-bar
-                   '(("?" "actions" emacs-harness-ui-choose)
+                  (harness-ui-bar
+                   '(("?" "actions" harness-ui-choose)
                      ("e" "source" harness-wiki-reader-mode)
                      ("TAB" "fold" harness-wiki-reader-fold)
                      ("i" "contents" harness-wiki-heading)

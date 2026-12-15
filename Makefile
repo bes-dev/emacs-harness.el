@@ -1,20 +1,20 @@
 EMACS ?= emacs
-FILES = emacs-harness-task.el emacs-harness-archive.el emacs-harness-review.el emacs-harness-delivery.el emacs-harness-anchor.el emacs-harness-acp.el emacs-harness-follow.el emacs-harness-live.el \
-        emacs-harness-tools.el emacs-harness-ui.el emacs-harness-jobs.el emacs-harness-markdown.el emacs-harness-table.el emacs-harness-graph.el emacs-harness-inspect.el emacs-harness-events.el \
-        emacs-harness-chat-state.el emacs-harness-transcript.el emacs-harness-chat-session.el emacs-harness-chat.el \
-        emacs-harness-sessions.el emacs-harness.el
+FILES = lisp/harness-task.el lisp/harness-archive.el lisp/harness-review.el lisp/harness-delivery.el lisp/harness-anchor.el lisp/harness-acp.el lisp/harness-follow.el lisp/harness-live.el \
+        lisp/harness-tools.el lisp/harness-ui.el lisp/harness-jobs.el lisp/harness-markdown.el lisp/harness-table.el lisp/harness-graph.el lisp/harness-inspect.el lisp/harness-events.el \
+        lisp/harness-chat-state.el lisp/harness-transcript.el lisp/harness-chat-session.el lisp/harness-chat.el \
+        lisp/harness-sessions.el lisp/harness.el
 
 .PHONY: all compile checkdoc test clean
 all: compile checkdoc test
 
 compile: clean
-	$(EMACS) -Q --batch -L . --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $(FILES)
+	$(EMACS) -Q --batch -L lisp --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $(FILES)
 
 checkdoc:
-	$(EMACS) -Q --batch -L . -l scripts/checkdoc.el $(FILES)
+	$(EMACS) -Q --batch -L lisp -l scripts/checkdoc.el $(FILES)
 
 test:
-	$(EMACS) -Q --batch -L . -l test/emacs-harness-job-tests.el -l test/emacs-harness-tests.el -l test/emacs-harness-ui-tests.el -l test/emacs-harness-keyboard-tests.el -l test/emacs-harness-chat-tests.el -f ert-run-tests-batch-and-exit
+	$(EMACS) -Q --batch -L lisp -l test/harness-job-tests.el -l test/harness-tests.el -l test/harness-ui-tests.el -l test/harness-keyboard-tests.el -l test/harness-chat-tests.el -f ert-run-tests-batch-and-exit
 
 clean:
 	rm -f *.elc test/*.elc
@@ -27,11 +27,11 @@ modules: all
 	done
 
 smoke:
-	HARNESS_MODULES="$(MODULES)" $(EMACS) -Q --batch -L . -l test/architecture.el
-	HARNESS_MODULES="$(MODULES)" $(EMACS) -Q --batch -L . -l test/lifetime.el
-	$(EMACS) -Q --batch -L . -l examples/harness-example.el --eval '(dolist (f (quote (emacs-harness-chat emacs-harness-tools emacs-harness-ui emacs-ade coauthor workbench harness-wiki))) (when (featurep f) (error "Eager dependency %s" f)))'
+	HARNESS_MODULES="$(MODULES)" $(EMACS) -Q --batch -L lisp -l test/architecture.el
+	HARNESS_MODULES="$(MODULES)" $(EMACS) -Q --batch -L lisp -l test/lifetime.el
+	$(EMACS) -Q --batch -L lisp -l examples/harness-example.el --eval '(dolist (f (quote (harness-chat harness-tools harness-ui harness-ade harness-coauthor harness-workbench harness-wiki))) (when (featurep f) (error "Eager dependency %s" f)))'
 	@set -e; for module in $(MODULES); do \
-	  $(EMACS) -Q --batch -L . -l emacs-harness --eval "(emacs-harness-use '$$module)"; \
+	  $(EMACS) -Q --batch -L lisp -l harness --eval "(harness-use '$$module)"; \
 	done
 
 .PHONY: latency soak
@@ -40,11 +40,11 @@ latency:
 	python3 scripts/keyboard-load.py --ade modules/ade --peers 3 --width 140 --max-p95-ms 100
 
 soak:
-	$(EMACS) -Q --batch -L . -l scripts/soak.el
+	$(EMACS) -Q --batch -L lisp -l scripts/soak.el
 
 integration:
-	$(EMACS) -Q --batch -L . -l test/independent.el
-	$(EMACS) -Q --batch -L . -L modules/ade -L modules/wiki -l scripts/task-flow.el
+	$(EMACS) -Q --batch -L lisp -l test/independent.el
+	$(EMACS) -Q --batch -L lisp -L modules/ade -L modules/wiki -l scripts/task-flow.el
 	cd modules/coauthor && python3 scripts/acp.py --with-workbench --wiki
 	cd modules/coauthor && python3 scripts/acp.py --with-workbench --wiki --worker
 	python3 modules/ade/scripts/restart.py
@@ -53,5 +53,6 @@ workspace: modules
 	$(MAKE) smoke
 	$(MAKE) integration
 
+# Needs network access: installs package-lint from MELPA into a temp dir.
 lint:
-	$(MAKE) -C modules/workbench HARNESS_DIR="$(CURDIR)" lint
+	$(EMACS) -Q --batch -l scripts/lint.el

@@ -1,7 +1,7 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
-FILES = emacs-ade-files.el emacs-ade-state.el emacs-ade-outbox.el emacs-ade-tasks.el emacs-ade-spaces.el emacs-ade-history.el emacs-ade-worktrees.el emacs-ade-room.el emacs-ade-checkpoint.el emacs-ade-review.el emacs-ade.el
-BATCH = $(EMACS) -Q --batch -L "$(HARNESS_DIR)" -L .
+FILES = harness-ade-files.el harness-ade-state.el harness-ade-outbox.el harness-ade-tasks.el harness-ade-spaces.el harness-ade-history.el harness-ade-worktrees.el harness-ade-room.el harness-ade-checkpoint.el harness-ade-review.el harness-ade.el
+BATCH = $(EMACS) -Q --batch -L "$(HARNESS_DIR)/lisp" -L .
 .PHONY: all compile checkdoc test clean
 all: compile checkdoc test
 compile: clean
@@ -10,6 +10,6 @@ checkdoc:
 	$(BATCH) -l "$(HARNESS_DIR)/scripts/checkdoc.el" $(FILES)
 test:
 	$(BATCH) -l test/provider-lifetime.el
-	$(BATCH) -l test/emacs-ade-tests.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l test/harness-ade-tests.el -f ert-run-tests-batch-and-exit
 clean:
 	rm -f *.elc test/*.elc

@@ -59,7 +59,7 @@ def run(args, folder):
         os.chdir(folder)
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 36, args.width, 0, 0))
         emacs = shutil.which("emacs")
-        os.execve(emacs, [emacs, "-nw", "-Q", "-L", str(args.root.resolve()),
+        os.execve(emacs, [emacs, "-nw", "-Q", "-L", str(args.root.resolve() / "lisp"),
                           "-l", str(SCRIPT.with_suffix(".el"))], env)
     try:
         sent = []

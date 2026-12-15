@@ -1,0 +1,848 @@
+;;; harness-ui.el --- Adaptive panels and keyboard actions -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Sergei Belousov
+
+;; SPDX-License-Identifier: MIT
+
+;;; Commentary:
+
+;; Display policy, capability inspection and input handling.
+;; No agent, network connection or global binding is required.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'button)
+(require 'tabulated-list)
+(require 'subr-x)
+
+(defun harness-ui-capabilities (&optional window)
+  "Report capabilities for WINDOW, defaulting to the selected window.
+The result describes this display, not all frames of a daemon."
+  (let* ((win (or window (selected-window)))
+         (frame (window-frame win))
+         (graphic (display-graphic-p frame))
+         (images (and graphic (display-images-p frame))))
+    (with-selected-window win
+      (list :backend (or (window-system frame) 'tty)
+            :columns (window-body-width win) :rows (window-body-height win)
+            :pixels (and graphic (cons (window-body-width win t)
+                                       (window-body-height win t)))
+            :colors (display-color-cells frame)
+            :images (and images t)
+            :svg (and images (image-type-available-p 'svg) t)
+            :xwidgets (and graphic (featurep 'xwidget-internal))
+            :mouse (and (display-mouse-p frame) t)
+            :margins (window-margins win)
+            :fringes (and graphic (window-fringes win))))))
+
+(declare-function svg-create "svg" (width height &rest args))
+(declare-function svg-rectangle "svg" (svg x y width height &rest args))
+(declare-function svg-image "svg" (svg &rest props))
+
+(defun harness-ui-meter (done total &optional window)
+  "Return a small inline meter for DONE out of TOTAL in WINDOW.
+The underlying string always contains both the bar and its label.
+Build it outside redisplay, with a known positive TOTAL."
+  (unless (and (integerp total) (> total 0)
+               (integerp done) (<= 0 done total))
+    (error "Expected an integer count between zero and a positive total"))
+  (with-selected-window (or window (selected-window))
+    (let* ((n (/ (* 8 done) total))
+           (bar (concat "[" (make-string n ?#) (make-string (- 8 n) ?-) "]")))
+      (when (and (display-graphic-p) (display-images-p)
+                 (image-type-available-p 'svg) (require 'svg nil t))
+        (condition-case nil
+            (let* ((rgb (color-values (face-foreground 'default nil t)))
+                   (ink (apply #'format "#%02x%02x%02x"
+                               (mapcar (lambda (x) (/ x 257)) rgb)))
+                   (width (* 8 (frame-char-width)))
+                   (height (max 4 (/ (frame-char-height) 2)))
+                   (svg (svg-create width height)))
+              (svg-rectangle svg 0 0 width height :fill ink :opacity 0.18)
+              (svg-rectangle svg 0 0 (/ (* width done) total) height :fill ink)
+              (put-text-property 0 (length bar) 'display
+                                 (svg-image svg :ascent 'center) bar))
+          (error nil)))
+      (concat bar (format " %d/%d" done total)))))
+
+;;;###autoload
+(defun harness-ui-inspect ()
+  "Inspect the current display and window without starting the agent."
+  (interactive)
+  (let ((data (harness-ui-capabilities))
+        (name (buffer-name))
+        (meter (harness-ui-meter 3 5))
+        (mode major-mode))
+    (with-help-window "*Harness display*"
+      (princ (format "Emacs %s   %s   %s\n\n" emacs-version name mode))
+      (while data
+        (princ (format "%-15s %S\n" (pop data) (pop data))))
+      (with-current-buffer standard-output
+        (insert "\nSample meter   " meter "\n"))
+      (princ "\nCapabilities are local to the inspected display.\n")
+      (princ "Pixel dimensions exclude window decorations.\n"))))
+
+(defun harness-ui-line (width primary &rest extras)
+  "Fit PRIMARY and whole optional EXTRAS within WIDTH columns.
+Return plain text.  Use `harness-ui-format' in a mode line."
+  (let ((line (truncate-string-to-width primary (max 0 width) nil nil
+                                        (and (> width 1) "…"))))
+    (dolist (part extras line)
+      (when (and part (not (string-empty-p part))
+                 (<= (+ (string-width line) 3 (string-width part)) width))
+        (setq line (concat line " · " part))))))
+
+(defun harness-ui-format (line)
+  "Quote percent signs in LINE for use as a mode line format string."
+  (string-replace "%" "%%" line))
+
+(defun harness-ui--side (buffer alist)
+  "Try a free side slot for BUFFER using ALIST without replacing a neighbor."
+  (let* ((side (alist-get 'side alist))
+         (windows (window-list nil 'no-minibuffer))
+         (used (cl-loop for w in windows
+                        when (eq side (window-parameter w 'window-side))
+                        collect (window-parameter w 'window-slot)))
+         (limit (nth (cl-position side '(left top right bottom)) window-sides-slots))
+         (slot (cl-loop for n from 0 unless (memq n used) return n)))
+    (when (and (or (null limit) (< (length used) limit))
+               (or (null used)
+                   (if (memq side '(left right))
+                       (>= (window-body-height) 18)
+                     (>= (window-body-width) 96))))
+      (display-buffer-in-side-window buffer (cons (cons 'slot slot) alist)))))
+
+(defface harness-ui-heading '((t :inherit font-lock-keyword-face :weight bold))
+  "Section headings for action panels and previews." :group 'emacs)
+
+(defun harness-ui--hide-line-numbers ()
+  "Switch line numbers off again in a view that is not a file."
+  (when (bound-and-true-p display-line-numbers-mode)
+    (display-line-numbers-mode -1)))
+
+(defun harness-ui-no-line-numbers ()
+  "Keep line numbers out of the current view, also when they are on globally.
+Call it from the body of the view's major mode."
+  (add-hook 'display-line-numbers-mode-hook #'harness-ui--hide-line-numbers nil t))
+
+(defun harness-ui-trail (&rest items)
+  "Fit the most specific end of ITEMS into the current window."
+  (let* ((width (max 1 (- (window-body-width) 3)))
+         (items (delq nil items))
+         (text (mapconcat #'identity items " › ")))
+    (while (and (cdr items) (> (string-width text) width))
+      (setq items (cdr items) text (concat "… › " (string-join items " › "))))
+    (harness-ui-format (concat " " (truncate-string-to-width text width nil nil "…")))))
+
+(defun harness-ui-preview (title body)
+  "Present BODY under TITLE in a temporary read-only view with q to return."
+  (let* ((win (selected-window)) (source (window-buffer win))
+         (origin (buffer-name source)) (preview (generate-new-buffer "*Harness preview*")))
+    (with-current-buffer preview
+      (insert (substring-no-properties body))
+      (goto-char (point-min))
+      (special-mode)
+      (visual-line-mode 1)
+      (setq-local header-line-format
+                  `(:eval (harness-ui-trail ,origin ,title "q back")))
+      (use-local-map (copy-keymap (current-local-map)))
+      (let ((close (lambda () (interactive)
+                     (quit-window t)
+                     (when (and (window-live-p win) (eq source (window-buffer win)))
+                       (select-window win)))))
+        (dolist (key '("q" "C-g" "<escape>")) (local-set-key (kbd key) close))))
+    (let ((win (harness-ui-display preview :width 56 :height 13 :reserve 54)))
+      (if (window-live-p win) (select-window win) (pop-to-buffer-same-window preview)))))
+
+(defun harness-ui-panel-plan (window width height reserve side)
+  "Choose SIDE, bottom or nil using WINDOW, WIDTH, HEIGHT and RESERVE."
+  (let ((cols (window-body-width window)) (rows (window-body-height window)))
+    (cond ((and (>= cols (+ reserve width 2)) (>= rows 12)) side)
+          ((>= rows (+ height 7)) 'bottom)
+          ((and (>= rows 13) (>= cols 40)) 'bottom))))
+
+(cl-defun harness-ui-display (buffer &key (width 44) (height 11) (reserve 72) (side 'right))
+  "Display BUFFER without selecting it, following user display rules.
+Prefer WIDTH columns on SIDE (left or right) when RESERVE columns can remain in
+the selected source.  Otherwise request HEIGHT rows below.  Sizes are
+hints.  Return the actual window or nil."
+  (let* ((room (harness-ui-panel-plan (selected-window) width height reserve side))
+         (wide (memq room '(left right)))
+         (height (min height (max 4 (- (window-body-height) 7)))))
+    (display-buffer
+     buffer
+     `((display-buffer-reuse-window
+        ,@(when room '(harness-ui--side))
+        display-buffer-pop-up-window)
+       (reusable-frames . nil)
+       (side . ,(if wide side 'bottom))
+       ,(if wide (cons 'window-width width) (cons 'window-height height))))))
+
+(defvar-local harness-ui--pending nil "Presentation timer or temporary resume hook.")
+(defvar-local harness-ui--render nil "Latest presentation function.")
+
+(defun harness-ui-cancel-refresh ()
+  "Cancel the pending presentation callback in the current buffer."
+  (when harness-ui--pending
+    (if (timerp harness-ui--pending) (cancel-timer harness-ui--pending)
+      (remove-hook 'post-command-hook harness-ui--pending)))
+  (setq harness-ui--pending nil harness-ui--render nil))
+
+(defun harness-ui-request-refresh (render &optional delay visible)
+  "Run the latest RENDER once in this buffer after DELAY seconds.
+A burst keeps its original deadline.  VISIBLE skips hidden views and
+defers drawing during selection, incremental search or minibuffer input."
+  (setq harness-ui--render render)
+  (unless harness-ui--pending
+    (add-hook 'kill-buffer-hook #'harness-ui-cancel-refresh nil t)
+    (add-hook 'change-major-mode-hook #'harness-ui-cancel-refresh nil t)
+    (let ((buf (current-buffer)) ticket)
+      (cl-labels
+          ((resume ()
+             (when (buffer-live-p buf)
+               (with-current-buffer buf
+                 (when (eq ticket harness-ui--pending)
+                   (cond
+                    ((and visible (not (get-buffer-window buf t)))
+                     (harness-ui-cancel-refresh))
+                    ((and visible (or (use-region-p) (bound-and-true-p isearch-mode)
+                                      (active-minibuffer-window)))
+                     (when (timerp ticket)
+                       (setq ticket #'resume harness-ui--pending ticket)
+                       (add-hook 'post-command-hook ticket)))
+                    (t (let ((fn harness-ui--render))
+                         (harness-ui-cancel-refresh)
+                         (funcall fn)))))))))
+        (setq ticket (run-at-time (or delay 0.05) nil #'resume)
+              harness-ui--pending ticket)))))
+
+(defun harness-ui-refresh-view (view render &optional mode)
+  "Coalesce RENDER in visible VIEW while it still belongs to MODE."
+  (when (and (buffer-live-p view) (get-buffer-window view t))
+    (with-current-buffer view
+      (when (or (not mode) (derived-mode-p mode))
+        (harness-ui-request-refresh render 0.1 t)))))
+
+;;;; Ownership of asynchronous reads and presentation windows
+
+(defvar-local harness-ui--read-ticket nil "Current cancellable view read.")
+
+(defun harness-ui-cancel-read ()
+  "Revoke the pending read before requesting cancellation."
+  (interactive)
+  (let ((ticket harness-ui--read-ticket))
+    (setq harness-ui--read-ticket nil)
+    (when (functionp (cdr ticket)) (funcall (cdr ticket)))))
+
+(defun harness-ui-read-latest (start deliver)
+  "Run START with a completion callback, replacing the current view read.
+START returns a cancel function or nil.  DELIVER receives the callback
+arguments once, in the originating buffer, if it still owns the request.
+Use only for reads.  Changing modes or killing the view cancels the read."
+  (harness-ui-cancel-read)
+  (add-hook 'kill-buffer-hook #'harness-ui-cancel-read nil t)
+  (add-hook 'change-major-mode-hook #'harness-ui-cancel-read nil t)
+  (let ((view (current-buffer)) (ticket (cons 'pending nil)))
+    (setq harness-ui--read-ticket ticket)
+    (condition-case err
+        (setcdr ticket
+                (funcall start
+                         (lambda (&rest args)
+                           (when (buffer-live-p view)
+                             (with-current-buffer view
+                               (when (eq ticket harness-ui--read-ticket)
+                                 (setq harness-ui--read-ticket nil)
+                                 (apply deliver args)))))))
+      ((error quit)
+       (when (eq ticket harness-ui--read-ticket)
+         (setq harness-ui--read-ticket nil))
+       (signal (car err) (cdr err))))))
+
+(defun harness-ui-main-window ()
+  "Return the current normal window or the largest usable one on this frame."
+  (let ((usable (seq-filter
+                 (lambda (w)
+                   (not (or (window-dedicated-p w) (window-parameter w 'window-side)
+                            (window-parameter w 'no-other-window))))
+                 (window-list nil 'no-minibuffer))))
+    (or (car (memq (selected-window) usable))
+        (car (sort usable (lambda (a b) (> (* (window-body-width a) (window-body-height a))
+                                          (* (window-body-width b) (window-body-height b))))))
+        (user-error "No ordinary workspace window"))))
+
+(declare-function harness-process "harness" (command callback))
+
+(defvar-local harness-ui--output-view nil "Whether Harness owns this output buffer.")
+
+(defun harness-ui-process-view (title directory command &optional mode)
+  "Display read-only output of COMMAND in DIRECTORY under TITLE.
+Use MODE on success.  COMMAND must be a trusted, finite read-only argv.
+Closing or reusing the buffer revokes late responses."
+  (require 'harness)
+  (let* ((existing (get-buffer title))
+         (view (if (and existing (or (buffer-modified-p existing)
+                                     (not (buffer-local-value 'harness-ui--output-view existing))))
+                   (generate-new-buffer title)
+                 (get-buffer-create title))))
+    (select-window (harness-ui-main-window))
+    (pop-to-buffer-same-window view)
+    (special-mode)
+    (setq-local harness-ui--output-view t)
+    (setq default-directory (file-name-as-directory directory))
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert "Loading…\n"))
+    (harness-ui-read-latest
+     (lambda (done) (harness-process command done))
+     (lambda (status text)
+       (let ((inhibit-read-only t))
+         (erase-buffer)
+         (insert (if (string-empty-p text) "No recorded changes" text))
+         (goto-char (point-min))
+         (when (and (zerop status) mode) (funcall mode))
+         (setq-local harness-ui--output-view t)
+         (setq buffer-read-only t)
+         (set-buffer-modified-p nil))))
+    view))
+
+
+;;;; Keyboard affordances shared by editor views
+
+(defvar-local harness-ui-actions nil
+  "Function returning applicable (LABEL . COMMAND) pairs for this point.")
+
+(defvar-local harness-ui-action-functions nil
+  "Additional functions returning lists of (LABEL . COMMAND) pairs.
+Use a buffer-local hook for optional integrations with a host view.")
+
+(defvar-local harness-ui-target nil
+  "Optional function returning the stable ID of the current menu target.")
+
+(defcustom harness-ui-show-actions t
+  "Show candidates immediately with standard minibuffer completion."
+  :type 'boolean :group 'emacs)
+
+(defun harness-ui-available ()
+  "Collect available commands for the current context without invoking them."
+  (let (entries)
+    (dolist (fn (cons harness-ui-actions harness-ui-action-functions))
+      (when (functionp fn)
+        (dolist (entry (funcall fn))
+          (when (and (commandp (cdr entry)) (not (assoc (car entry) entries)))
+            (push entry entries)))))
+    (when (and buffer-read-only (eq (key-binding "?") #'harness-ui-choose))
+      (dolist (item '(("n" . "Next item") ("p" . "Previous item") ("TAB" . "Toggle details")))
+        (let ((cmd (key-binding (kbd (car item)))))
+          (when (and (commandp cmd) (not (rassq cmd entries))
+                     (not (memq cmd '(self-insert-command indent-for-tab-command))))
+            (push (cons (cdr item) cmd) entries)))))
+    (nreverse entries)))
+
+(defun harness-ui--read (prompt actions keys)
+  "Read one of ACTIONS using PROMPT, displaying KEYS beside candidates."
+  (unless actions (user-error "No actions here"))
+  (let ((completion-extra-properties
+         (list :annotation-function
+               (lambda (name)
+                 (when-let* ((key (cdr (assoc name keys))))
+                   (propertize (concat "  " key) 'face 'help-key-binding))))))
+    (minibuffer-with-setup-hook
+        (lambda ()
+          (when (and harness-ui-show-actions
+                     (eq completing-read-function 'completing-read-default)
+                     (not (bound-and-true-p vertico-mode))
+                     (not (bound-and-true-p icomplete-mode)))
+            (minibuffer-completion-help)))
+      (completing-read prompt actions nil t))))
+
+(defcustom harness-ui-menu-style 'panel
+  "Use a keyboard panel or the current completion frontend for actions."
+  :type '(choice (const panel) (const completion)) :group 'emacs)
+
+(defvar-local harness-ui-sections nil
+  "Optional list of (HEADING COMMAND...) groups for the action panel.")
+(defvar-local harness-ui--return nil "Function restoring the origin of a panel.")
+(defvar-local harness-ui--positions nil "Positions of selectable commands.")
+(defvar-local harness-ui--sections nil "First selectable position of each command group.")
+(defvar-local harness-ui--cursor nil "Highlight for the selected command.")
+
+(defun harness-ui--select (pos)
+  "Select the command at POS in the keyboard panel."
+  (goto-char pos)
+  (setq mode-line-format
+        (harness-ui-line
+         (max 1 (1- (window-body-width)))
+         (format " %d/%d" (1+ (cl-position pos harness-ui--positions))
+                 (length harness-ui--positions))
+         "RET run" "q back" "TAB next" "/ search" "M-n/p group"))
+  (move-overlay harness-ui--cursor pos
+                (next-single-property-change pos 'harness-action nil (point-max))))
+
+(defun harness-ui--step (step &optional sections)
+  "Move STEP items, or SECTIONS when requested."
+  (let* ((items (if sections harness-ui--sections harness-ui--positions))
+         (pos (overlay-start harness-ui--cursor))
+         (index (cl-position-if (lambda (item) (<= item pos)) items :from-end t)))
+    (harness-ui--select (nth (mod (+ (or index 0) step) (length items)) items))))
+
+(defun harness-ui--vertical (direction)
+  "Move in DIRECTION to the nearest command on the next populated row."
+  (let* ((column (current-column))
+         (items harness-ui--positions)
+         (rows (seq-group-by (lambda (pos) (line-number-at-pos pos)) items))
+         (index (or (cl-position (line-number-at-pos) rows :key #'car) 0))
+         (row (cdr (nth (mod (+ index direction) (length rows)) rows))))
+    (harness-ui--select
+     (car (sort (copy-sequence row)
+                (lambda (a b)
+                  (< (save-excursion (goto-char a) (abs (- (current-column) column)))
+                     (save-excursion (goto-char b) (abs (- (current-column) column))))))))))
+
+(defun harness-ui--close ()
+  "Leave the command panel."
+  (interactive)
+  (funcall harness-ui--return nil))
+
+(defun harness-ui--accept ()
+  "Invoke the selected action in its original window."
+  (interactive)
+  (funcall harness-ui--return
+           (get-text-property (overlay-start harness-ui--cursor) 'harness-action)))
+
+(define-derived-mode harness-ui-menu-mode special-mode "Actions"
+  "Choose an action with a shortcut, the arrows and Return, or slash."
+  (setq-local truncate-lines t cursor-type nil display-line-numbers nil
+              mode-line-format " / search   TAB next   RET run   C-g cancel")
+  (setq harness-ui--cursor (make-overlay (point-min) (point-min)))
+  (overlay-put harness-ui--cursor 'face 'highlight))
+
+(defun harness-ui--layout (groups keys width)
+  "Render GROUPS and KEYS in as many columns as fit WIDTH."
+  (let* ((longest (cl-loop for (name . key) in keys
+                           maximize (+ 5 (string-width name) (string-width (or key "")))))
+         (cols (max 1 (min 3 (/ width (max 28 (or longest 28))))))
+         (size (/ width cols))
+         (inhibit-read-only t))
+    (dolist (group groups)
+      (insert (propertize (concat " " (car group) "\n") 'face 'harness-ui-heading))
+      (push (point) harness-ui--sections)
+      (let ((i 0))
+        (dolist (name (cdr group))
+          (let* ((key (or (cdr (assoc name keys)) "·"))
+                 (reserved (member key '("TAB" "RET" "C-n" "C-p" "M-n" "M-p" "q" "/" "<down>" "<up>")))
+                 (cell (concat "  " (propertize key 'face (if reserved 'shadow 'help-key-binding))
+                               "  " name))
+                 (start (point)))
+            (push start harness-ui--positions)
+            (insert cell)
+            (put-text-property start (point) 'harness-action name)
+            (if (zerop (mod (cl-incf i) cols)) (insert "\n")
+              (insert (make-string (max 1 (- size (string-width cell))) ?\s)))))
+        (unless (bolp) (insert "\n"))))
+    (when (> (or longest 0) width) (setq truncate-lines nil))
+    (setq harness-ui--positions (nreverse harness-ui--positions)
+          harness-ui--sections (nreverse harness-ui--sections))
+    (harness-ui--select (car harness-ui--positions))
+    (set-buffer-modified-p nil)))
+
+(defun harness-ui--pick (prompt actions keys bindings run &optional sections)
+  "Offer ACTIONS using PROMPT, KEYS and live BINDINGS, then call RUN.
+Optional SECTIONS groups commands.  The panel does not enter a read loop."
+  (unless actions (user-error "No actions here"))
+  (if (or current-prefix-arg (eq harness-ui-menu-style 'completion))
+      (funcall run (harness-ui--read prompt actions keys))
+    (let* ((origin (current-buffer)) (window (selected-window))
+           (start (copy-marker (window-start window)))
+           (panel (generate-new-buffer "*Harness actions*"))
+           (remaining (mapcar #'car actions)) groups
+           (win (display-buffer
+                 panel '((harness-ui--side display-buffer-pop-up-window)
+                         (side . bottom) (slot . 20) (window-height . 0.4)))))
+      (unless (window-live-p win)
+        (kill-buffer panel)
+        (user-error "No room for actions.  Use a prefix argument for completion"))
+      (dolist (section sections)
+        (let ((names (cl-loop for (name . cmd) in actions
+                              when (and (member name remaining)
+                                        (memq (if (and (consp cmd) (not (functionp cmd))) (car cmd) cmd) (cdr section)))
+                              collect name)))
+          (when names
+            (push (cons (car section) names) groups)
+            (setq remaining (seq-difference remaining names #'equal)))))
+      (when remaining (push (cons (if groups "More" "Commands") remaining) groups))
+      (select-window win)
+      (with-current-buffer panel
+        (harness-ui-menu-mode)
+        (setq header-line-format (harness-ui-format
+                                  (format " %s%d · M-n/p group · / search · q back" prompt (length actions))))
+        (setq harness-ui--return
+              (lambda (name)
+                (when (and (window-live-p win) (eq panel (window-buffer win)))
+                  (quit-window t win))
+                (when (buffer-live-p panel) (kill-buffer panel))
+                (unless (and (window-live-p window) (eq origin (window-buffer window)))
+                  (user-error "Original view closed"))
+                (select-window window)
+                (when (eq (marker-buffer start) origin)
+                  (set-window-start window start t))
+                (set-marker start nil)
+                (when name
+                  (with-current-buffer origin
+                    (funcall run (if (eq name 'search)
+                                     (harness-ui--read prompt actions keys) name))))))
+        (let ((map (make-sparse-keymap)))
+          (set-keymap-parent map harness-ui-menu-mode-map)
+          (dolist (binding bindings)
+            (let ((name (car binding)) (key (cdr binding)))
+              (when (and key (> (length key) 0))
+                (define-key map key (lambda () (interactive)
+                                      (funcall harness-ui--return name))))))
+          (dolist (key '("C-g" "q" "<escape>"))
+            (define-key map (kbd key) #'harness-ui--close))
+          (dolist (key '("TAB" "<right>" "C-n"))
+            (define-key map (kbd key) (lambda () (interactive) (harness-ui--step 1))))
+          (dolist (key '("<backtab>" "<left>" "C-p"))
+            (define-key map (kbd key) (lambda () (interactive) (harness-ui--step -1))))
+          (define-key map (kbd "<down>") (lambda () (interactive) (harness-ui--vertical 1)))
+          (define-key map (kbd "<up>") (lambda () (interactive) (harness-ui--vertical -1)))
+          (define-key map (kbd "M-n") (lambda () (interactive) (harness-ui--step 1 t)))
+          (define-key map (kbd "M-p") (lambda () (interactive) (harness-ui--step -1 t)))
+          (define-key map (kbd "RET") #'harness-ui--accept)
+          (define-key map "/" (lambda () (interactive) (funcall harness-ui--return 'search)))
+          (use-local-map map))
+        (harness-ui--layout (nreverse groups) keys (max 1 (1- (window-body-width win))))
+        (when (eq (window-parameter win 'window-side) 'bottom)
+          (fit-window-to-buffer win (max 5 (floor (* 0.62 (frame-height)))) 5))))))
+
+(defun harness-ui-choose ()
+  "Show context actions.  With a prefix argument use completion directly."
+  (interactive)
+  (let* ((origin (current-buffer))
+         (target (and harness-ui-target (funcall harness-ui-target)))
+         (actions (harness-ui-available))
+         (bindings (mapcar (lambda (item)
+                             (cons (car item) (where-is-internal (cdr item) nil t)))
+                           actions))
+         (keys (mapcar (lambda (item)
+                         (cons (car item) (and (cdr item) (key-description (cdr item)))))
+                       bindings)))
+    (harness-ui--pick
+     (concat (format-mode-line mode-name) " actions: ") actions keys bindings
+     (lambda (choice)
+       (when-let* ((command (cdr (assoc choice actions))))
+         (unless (and (eq origin (current-buffer))
+                      (equal target (and harness-ui-target (funcall harness-ui-target)))
+                      (eq command (cdr (assoc choice (harness-ui-available)))))
+           (user-error "Selection changed.  Open actions again"))
+         (setq this-command command)
+         (call-interactively command)))
+     harness-ui-sections)))
+
+(defun harness-ui-prefix-menu (map title labels &optional sections)
+  "Show TITLE and direct commands in prefix MAP, using command LABELS.
+Group entries under SECTIONS when provided.
+Read the map on demand to include new bindings.  Preserve numeric events
+for registers and direct jumps.  Nested keymaps keep their own menus."
+  (let ((origin (current-buffer)) groups actions keys)
+    (map-keymap
+     (lambda (event _definition)
+       (let ((cmd (lookup-key map (vector event))))
+         (when (and (not (eq event ??)) (symbolp cmd) (commandp cmd) (not (keymapp cmd)))
+           (push event (alist-get cmd groups)))))
+     map)
+    (dolist (group groups)
+      (let* ((cmd (car group))
+             (events (cdr group))
+             (label (or (cdr (assq cmd labels))
+                        (capitalize (string-replace "-" " " (symbol-name cmd)))))
+             (shortcuts (mapconcat (lambda (e) (key-description (vector e))) events " "))
+             (name (if (assoc label actions) (concat label " (" shortcuts ")") label)))
+        (push (list name cmd events) actions)
+        (push (cons name shortcuts) keys)))
+    (setq actions (sort actions (lambda (a b) (string-lessp (car a) (car b)))))
+    (harness-ui--pick
+     (concat title ": ") actions keys
+     (cl-loop for (name _ events) in actions
+              append (mapcar (lambda (event) (cons name (vector event))) events))
+     (lambda (choice)
+       (let* ((item (assoc choice actions)) (events (nth 2 item)) (cmd (cadr item)))
+         (when cmd
+           (let ((last-command-event
+                  (cond ((memq last-command-event events) last-command-event)
+                        ((and (cdr events) (cl-every (lambda (e) (and (characterp e) (<= ?0 e ?9))) events))
+                         (read-char-choice (concat choice " [" (cdr (assoc choice keys)) "]: ") events))
+                        (t (car events)))))
+             (unless (and (eq origin (current-buffer))
+                          (eq (lookup-key map (vector last-command-event)) cmd))
+               (user-error "Binding changed.  Reopen the menu"))
+             (setq this-command cmd)
+             (call-interactively cmd)))))
+     sections)))
+
+(defun harness-ui-prefix (map title labels &optional sections)
+  "Give MAP a searchable question-mark menu named TITLE with command LABELS.
+Use optional SECTIONS to group related commands.
+Use native named bindings so which-key can display them when enabled.
+LABELS is an alist keyed by command symbols.  No global keys are installed."
+  (let (named)
+    (map-keymap (lambda (event cmd)
+                  (when-let* ((label (cdr (assq cmd labels))))
+                    (push (list event label cmd) named)))
+                map)
+    (pcase-dolist (`(,event ,label ,cmd) named)
+      (define-key map (vector event) (cons label cmd))))
+  (define-key map "?"
+              (cons (concat title " actions")
+                    (lambda () (interactive)
+                      (harness-ui-prefix-menu map title labels sections))))
+  map)
+
+(defun harness-ui-page (rows page size)
+  "Return (VISIBLE PAGE COUNT) for ROWS, clamping PAGE to a valid SIZE slice."
+  (let* ((count (max 1 (ceiling (length rows) size)))
+         (page (max 0 (min page (1- count)))))
+    (list (seq-take (nthcdr (* page size) rows) size) page count)))
+
+(defun harness-ui-next-row (&optional count)
+  "Move COUNT records in a table without landing on its trailing empty line."
+  (interactive "p")
+  (let ((step (if (< (or count 1) 0) -1 1)))
+    (dotimes (_ (abs (or count 1)))
+      (let ((start (point)))
+        (while (and (zerop (forward-line step)) (not (eobp))
+                    (not (tabulated-list-get-id))))
+        (unless (tabulated-list-get-id) (goto-char start))))))
+
+(defun harness-ui-previous-row (&optional count)
+  "Move COUNT records backward."
+  (interactive "p")
+  (harness-ui-next-row (- (or count 1))))
+
+(defun harness-ui-list-keys (map next previous)
+  "Install row navigation and contextual help in read-only MAP.
+NEXT and PREVIOUS move by logical items.  Never use this on a text field."
+  (dolist (key '("n" "C-n" "<down>")) (define-key map (kbd key) next))
+  (dolist (key '("p" "C-p" "<up>")) (define-key map (kbd key) previous))
+  (dolist (key '("?" "C-c ?")) (define-key map (kbd key) #'harness-ui-choose))
+  map)
+
+(define-derived-mode harness-ui-rows-mode tabulated-list-mode "Rows"
+  "Navigate selectable entries and offer actions for the current identity."
+  (setq-local harness-ui-target #'tabulated-list-get-id)
+  (hl-line-mode 1))
+
+(harness-ui-list-keys harness-ui-rows-mode-map
+                            #'harness-ui-next-row #'harness-ui-previous-row)
+
+(defun harness-ui-print-rows ()
+  "Keep the selected identity or its nearest surviving row."
+  (let ((id (tabulated-list-get-id)) (line (line-number-at-pos)))
+    (tabulated-list-print t)
+    (when (and tabulated-list-entries
+               (or (not (tabulated-list-get-id))
+                   (and id (not (equal id (tabulated-list-get-id))))))
+      (goto-char (point-min))
+      (forward-line (1- (min line (length tabulated-list-entries))))
+      (unless (tabulated-list-get-id) (harness-ui-previous-row)))))
+
+;;;; Cooperative search over live buffer ranges
+
+(defun harness-ui-scan (sources query done)
+  "Search SOURCES for literal QUERY without monopolizing the editor.
+Each source is (BUFFER START END), with a fixed snapshot of the bounds.
+Return a cancel function.  Call DONE with up to 200 hits and a limit flag.
+Each hit contains a live marker and a short plain-text preview."
+  (when (or (string-blank-p query) (> (length query) 512))
+    (user-error "Enter between 1 and 512 characters"))
+  (let ((queue (copy-tree sources)) hits timer cancelled (count 0))
+    (cl-labels
+        ((slice ()
+           (unless cancelled
+             (let ((until (+ (float-time) 0.003)))
+               (while (and queue (< count 200) (< (float-time) until))
+                 (pcase-let ((`(,buffer ,beg ,end) (car queue)))
+                   (if (not (buffer-live-p buffer)) (pop queue)
+                     (with-current-buffer buffer
+                       (save-excursion
+                         (save-match-data
+                           (let* ((case-fold-search t)
+                                  (stop (min end (point-max)))
+                                  (limit (min stop (+ beg 32768))))
+                             (goto-char (max (point-min) beg))
+                             (if (and (< (point) limit)
+                                      (search-forward query limit t))
+                                 (let ((start (- (point) (length query))))
+                                   (push (list (copy-marker start)
+                                               (replace-regexp-in-string
+                                                "[\r\n\t]+" " "
+                                                (buffer-substring-no-properties
+                                                 (max (point-min) (- start 36))
+                                                 (min stop (+ (point) 90))))) hits)
+                                   (cl-incf count)
+                                   (setcar (cdar queue) (point)))
+                               (if (>= limit stop) (pop queue)
+                                 (setcar (cdar queue) (- (1+ limit) (length query))))))))))))
+               (if (and queue (< count 200))
+                   (setq timer (run-at-time 0.005 nil #'slice))
+                 (funcall done (nreverse hits) (and queue t)))))))
+      (setq timer (run-at-time 0 nil #'slice))
+      (lambda () (setq cancelled t) (when timer (cancel-timer timer))))))
+
+
+;;;; A single writable suffix below a protected history
+
+(defvar-local harness-ui--input nil "Boundary of the editable suffix.")
+(defvar-local harness-ui--editor nil "Expanded draft owned by this view.")
+
+(defun harness-ui--guard (beg _end)
+  "Protect all text before the composer starting at BEG."
+  (when (and (not inhibit-read-only) harness-ui--input
+             (marker-buffer harness-ui--input) (< beg harness-ui--input))
+    (user-error "Read-only history.  Use C-c C-j for the draft")))
+
+(defun harness-ui-input (marker)
+  "Limit manual edits to text starting at MARKER, or remove the guard for nil."
+  (unless (eq marker harness-ui--input)
+    (setq harness-ui--editor nil))
+  (setq harness-ui--input marker)
+  (if marker
+      (add-hook 'before-change-functions #'harness-ui--guard nil t)
+    (remove-hook 'before-change-functions #'harness-ui--guard t)))
+
+(defun harness-ui-home ()
+  "Move to the start of this line without crossing the draft boundary."
+  (interactive)
+  (let ((in-input (and harness-ui--input (>= (point) harness-ui--input))))
+    (beginning-of-line)
+    (when (and in-input (< (point) harness-ui--input))
+      (goto-char harness-ui--input))))
+
+(defun harness-ui-prompt (label)
+  "Return a protected prompt with a divider identifying LABEL."
+  (concat (propertize (concat "\n── " label " ")
+                      'face 'font-lock-keyword-face)
+          (propertize " " 'display '(space :align-to (- right 1))
+                      'face '(:inherit shadow :strike-through t))
+          (propertize "\n❯ " 'face 'minibuffer-prompt)))
+
+(defvar-local harness-ui--commit nil "Apply the current expanded draft locally.")
+
+(defun harness-ui-finish-draft ()
+  "Put the edited text back in its original field without sending it."
+  (interactive)
+  (funcall harness-ui--commit (buffer-substring-no-properties (point-min) (point-max)))
+  (set-buffer-modified-p nil)
+  (quit-window t))
+
+(defvar harness-ui-compose-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-c") #'harness-ui-finish-draft)
+    (define-key map (kbd "C-c C-k") #'quit-window)
+    (define-key map (kbd "C-c ?") #'harness-ui-choose)
+    map)
+  "Local editing keys for expanded drafts.")
+
+(define-derived-mode harness-ui-compose-mode text-mode "Draft"
+  "Write longer messages in an independent text buffer."
+  (visual-line-mode 1)
+  (setq-local header-line-format " Draft  ·  Return adds a line"
+              mode-line-format
+              '(:eval (harness-ui-hints
+                       (max 1 (- (window-body-width) 3)) "C-c ?"
+                       '("C-c C-c return to input" "C-c C-k hide")))
+              harness-ui-actions
+              (lambda () '(("Return to input" . harness-ui-finish-draft)
+                           ("Hide draft" . quit-window)))))
+
+(defun harness-ui-compose-window (buffer)
+  "Select an editor for BUFFER beneath the current view if space permits."
+  (let ((win (display-buffer
+              buffer '((display-buffer-reuse-window display-buffer-below-selected
+                                                    display-buffer-pop-up-window)
+                       (window-height . 8)))))
+    (unless (window-live-p win) (user-error "No room for an editor"))
+    (select-window win)))
+
+(defun harness-ui-expand-draft ()
+  "Expand the current input into a separate editor without submitting."
+  (interactive)
+  (unless harness-ui--input (user-error "Open an input field first"))
+  (let* ((origin (current-buffer)) (boundary harness-ui--input)
+         (base (buffer-substring-no-properties boundary (point-max))))
+    (unless (buffer-live-p harness-ui--editor)
+      (setq harness-ui--editor
+            (generate-new-buffer (format "*Draft · %s*" (buffer-name))))
+      (with-current-buffer harness-ui--editor
+        (harness-ui-compose-mode)
+        (insert base)
+        (set-buffer-modified-p nil)
+        (setq harness-ui--commit
+              (lambda (text)
+                (unless (buffer-live-p origin) (user-error "Original conversation closed"))
+                (with-current-buffer origin
+                  (unless (and (eq boundary harness-ui--input)
+                               (equal base (buffer-substring-no-properties boundary (point-max))))
+                    (user-error "Original input changed.  Your draft remains here"))
+                  (atomic-change-group
+                    (delete-region boundary (point-max))
+                    (goto-char boundary)
+                    (insert text)))))))
+    (harness-ui-compose-window harness-ui--editor)))
+
+(defun harness-ui-hints (width menu labels)
+  "Fit complete LABELS and an explicit MENU hint in WIDTH columns."
+  (let* ((width (max 0 width))
+         (all (concat " " menu " actions" (when labels (concat " · " (string-join labels " · "))))))
+    (if (<= (string-width all) width) all
+      (let ((result (concat " " menu " more"))
+            (left (length labels)))
+        (while (and labels
+                    (<= (+ (string-width result) 3 (string-width (car labels))
+                           (string-width (format " +%d" (1- left)))) width))
+          (setq result (concat result " · " (pop labels)) left (1- left)))
+        (let ((full (if (zerop left) result (concat result (format " +%d" left)))))
+          (if (<= (string-width full) width) full
+            (truncate-string-to-width (if (zerop left) menu (concat menu " +" (number-to-string left))) width)))))))
+
+
+(defun harness-ui-bar (entries)
+  "Build an adaptive mode line from ENTRIES of (KEY LABEL COMMAND).
+Resolve key sequences once.  Drop shadowed hints and fit whole labels to
+the current window.  Return a mode line format suitable for local use."
+  (let ((parts (mapcar (lambda (item)
+                         (list (kbd (car item)) (nth 2 item)
+                               (concat (car item) " " (cadr item)))) entries)))
+    (list :eval
+          (list 'harness-ui--bar (list 'quote parts)))))
+
+(defun harness-ui--bar (parts)
+  "Return visible hints from precomputed PARTS without scanning keymaps."
+  (let ((labels (cl-loop for (key cmd label) in parts
+                         when (eq (key-binding key) cmd) collect label)))
+    (when labels
+      (harness-ui-format
+       (harness-ui-hints (max 1 (- (window-body-width) 3))
+                               (if (eq (key-binding "?") #'harness-ui-choose) "?" "C-c ?")
+                               (remove "? actions" labels))))))
+
+(defun harness-ui-output (function)
+  "Run FUNCTION to edit only the prefix before a writable draft.
+Keep ordinary Emacs undo entries relative to the draft as output grows
+or shrinks.  Use only where every user edit is in the suffix."
+  (let ((before (buffer-size)))
+    (unwind-protect
+        (let ((buffer-undo-list t) (inhibit-read-only t))
+          (funcall function))
+      (when (and (consp buffer-undo-list) (/= before (buffer-size)))
+        ;; Preserve the cons cells used by pending-undo-list and undo-redo.
+        (let ((tail buffer-undo-list)
+              (delta (list (cons 0 (- before (buffer-size))))))
+          (while (consp tail)
+            (when (car tail)
+              (setcar tail (undo-adjust-elt (car tail) delta)))
+            (setq tail (cdr tail))))))))
+
+(provide 'harness-ui)
+;;; harness-ui.el ends here

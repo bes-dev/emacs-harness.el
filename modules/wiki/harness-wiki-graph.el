@@ -1,7 +1,11 @@
 ;;; harness-wiki-graph.el --- Incremental page relationships -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Sergei Belousov
+
 ;; SPDX-License-Identifier: MIT
 
 ;;; Commentary:
+
 ;; Keep unresolved references indexed too.  A name can become resolvable
 ;; or ambiguous when another page changes without its source being edited.
 ;;; Code:

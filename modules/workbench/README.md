@@ -12,16 +12,16 @@ Requests use [Emacs Harness](../../README.md).
 ## Install
 
 Use Emacs 28.1 or later and the [Harness source checkout](../../README.md#install).
-Put the checkout root on `load-path`, then evaluate the following.
+Put the `lisp` directory of the checkout on `load-path`, then evaluate the following.
 
 ```elisp
-(require 'emacs-harness)
+(require 'harness)
 ;; For a separate configuration repository, set these before loading Workbench.
-;; (setq workbench-config-root (expand-file-name "~/src/emacs-config/")
-;;       workbench-extension-directory (expand-file-name "workbench.d" workbench-config-root))
-(emacs-harness-use 'workbench)
-(global-set-key (kbd "C-c g") workbench-command-map)
-(workbench-extension-load)
+;; (setq harness-workbench-config-root (expand-file-name "~/src/emacs-config/")
+;;       harness-workbench-extension-directory (expand-file-name "workbench.d" harness-workbench-config-root))
+(harness-use 'workbench)
+(global-set-key (kbd "C-c g") harness-workbench-command-map)
+(harness-workbench-extension-load)
 ```
 
 Try `C-c g K` to inspect a key, `C-c g v` to check the editor and
@@ -30,7 +30,7 @@ from an editor buffer to discover actions.
 
 For configuration requests, install [elmee](https://github.com/elmyx-labs/elmee)
 on `PATH` and keep your configuration in a local Git repository. Review
-your current changes first. `M-x workbench-setup` can initialize Git, add
+your current changes first. `M-x harness-workbench-setup` can initialize Git, add
 the loader form to the init file, create a managed key binding and commit
 those changes.
 
@@ -52,7 +52,7 @@ now”. The agent changes the running editor and nothing on disk. Ask it to
 keep the change when you want an extension.
 
 Validation and Git work are published as activity of the configuration
-chat. `emacs-harness-activity-mode` shows them in every mode line and
+chat. `harness-activity-mode` shows them in every mode line and
 ADE lists them with other views.
 
 Configuration chat uses the same review process. A follow-up during
@@ -73,7 +73,7 @@ These bindings follow `C-c g`. Choose another prefix in your init if needed.
 | `r` | Show usage: work with and without a model, and which extensions are used |
 | `a` / `t` | Open the shared project chat or submit a background project task |
 
-Project tasks use `emacs-harness-project-task`, also available in ADE.
+Project tasks use `harness-project-task`, also available in ADE.
 They run in the current project chat and preserve any unsent draft and
 its attachments. Workbench validation and Git rollback cover configuration
 requests only.
@@ -96,7 +96,7 @@ reopen it.
      ● Review    Waiting for your decision
 
  Quick command
-   workbench-cmd/upcase-title
+   harness-workbench-cmd/upcase-title
      Ready to run again in your buffer
 
  ▾ Extensions · 1 of 2 on
@@ -173,7 +173,7 @@ there, such as a key that is taken, the agent can ask you with `ask_user`.
 `C-c g !` generates one interactive command from your request and runs it
 in the buffer you asked from, on the region captured at that moment. It
 uses a fresh session without editor tools. The response must contain one
-`workbench-cmd/` definition. Risky calls ask for approval first.
+`harness-workbench-cmd/` definition. Risky calls ask for approval first.
 `C-c g x` runs the latest command again and `C-c g u` undoes its edits.
 A quick command lasts for the session. `C-c g p` asks for the latest one
 as a persistent extension, through the usual validation and review.
@@ -184,14 +184,14 @@ as a persistent extension, through the usual validation and review.
 many actions called a model and how many ran code that already existed.
 Requests, repairs and generated commands count as model work. Reruns of a
 quick command and uses of an extension count as local work. An extension
-is used when a key it bound with `workbench-key` is pressed or a command
+is used when a key it bound with `harness-workbench-key` is pressed or a command
 its file defines is run, by key or by `M-x`. The report also ranks
 extensions by use and lists the ones that bind keys nobody pressed, which
 are candidates for removal.
 
 The ledger stores counts, extension names and generated command names in
 `workbench-ledger/` under your Emacs directory. It stores no request text
-and never leaves your machine. Set `workbench-ledger-directory` to `nil`
+and never leaves your machine. Set `harness-workbench-ledger-directory` to `nil`
 to record nothing. An extension that only sets options or hooks has no
 use to count. It is never listed as unused.
 
@@ -200,35 +200,35 @@ use to count. It is never listed as unused.
 Save this as `workbench.d/scroll-context.el` and evaluate the form.
 
 ```elisp
-(workbench-extension scroll-context
+(harness-workbench-extension scroll-context
   "Keep three lines visible above and below point."
-  (workbench-set 'scroll-margin 3))
+  (harness-workbench-set 'scroll-margin 3))
 ```
 
 Use one extension per file. Define functions at top level. Inside the
-extension use `workbench-key`, `workbench-set`, `workbench-hook`,
-`workbench-advice`, `workbench-add`, `workbench-enable`, `workbench-disable`
-and `workbench-timer`. For other reversible changes use
-`(workbench-effect description apply-function undo-function)`.
-`workbench-after` defers effects until a library loads.
+extension use `harness-workbench-key`, `harness-workbench-set`, `harness-workbench-hook`,
+`harness-workbench-advice`, `harness-workbench-add`, `harness-workbench-enable`, `harness-workbench-disable`
+and `harness-workbench-timer`. For other reversible changes use
+`(harness-workbench-effect description apply-function undo-function)`.
+`harness-workbench-after` defers effects until a library loads.
 
 Keep the body repeatable. When two extensions affect the same setting,
 Workbench can temporarily undo the later extension and reapply it.
-The `.off` file records disabled names. Loading only `workbench-extension`
-and calling `workbench-extension-load` works without loading the chat stack.
+The `.off` file records disabled names. Loading only `harness-workbench-extension`
+and calling `harness-workbench-extension-load` works without loading the chat stack.
 
 ## Customization
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `workbench-config-root` | `user-emacs-directory` | Configuration repository |
-| `workbench-extension-directory` | `workbench.d/` under the root | Managed files |
-| `workbench-confirm` | `(extension risky-code undo)` | Diff review, risky Lisp approval and history confirmation |
-| `workbench-validate` | `batch` | Check startup in a child Emacs, check only parentheses with `parens`, or disable with `nil` |
-| `workbench-validate-timeout` | `120` | Batch validation timeout in seconds |
-| `workbench-repair-attempts` | `2` | Automatic repair attempts for failed checks |
-| `workbench-ledger-directory` | `workbench-ledger/` in the Emacs directory | Local usage ledger, or `nil` to record nothing |
-| `emacs-harness-elmee-program` / `emacs-harness-elmee-args` | Harness settings | Agent program and arguments |
+| `harness-workbench-config-root` | `user-emacs-directory` | Configuration repository |
+| `harness-workbench-extension-directory` | `workbench.d/` under the root | Managed files |
+| `harness-workbench-confirm` | `(extension risky-code undo)` | Diff review, risky Lisp approval and history confirmation |
+| `harness-workbench-validate` | `batch` | Check startup in a child Emacs, check only parentheses with `parens`, or disable with `nil` |
+| `harness-workbench-validate-timeout` | `120` | Batch validation timeout in seconds |
+| `harness-workbench-repair-attempts` | `2` | Automatic repair attempts for failed checks |
+| `harness-workbench-ledger-directory` | `workbench-ledger/` in the Emacs directory | Local usage ledger, or `nil` to record nothing |
+| `harness-elmee-program` / `harness-elmee-args` | Harness settings | Agent program and arguments |
 
 Removing `extension` from the confirmation list allows successful changes
 to be committed and activated automatically. Removing `undo` can allow
@@ -249,7 +249,7 @@ change that also edits other Lisp files must be applied to take effect.
 After applying, such files are loaded again in the running session, which
 can repeat their side effects. Restart when in doubt.
 
-`M-x workbench-panic` stops Workbench activity and switches off managed
+`M-x harness-workbench-panic` stops Workbench activity and switches off managed
 extensions for the current session. It cannot reverse arbitrary Lisp,
 effects already executed by hooks, installed packages or external
 processes. Workbench only attributes selected new files to the current
@@ -273,4 +273,4 @@ and ERT. Run `make workspace` from the checkout root for cross-module tests
 with a local provider. The [keyboard tour](../../scripts/keyboard-tour.py)
 also accepts `--gui`.
 
-[Apache License 2.0](LICENSE)
+[MIT license](LICENSE)

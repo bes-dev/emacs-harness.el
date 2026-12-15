@@ -2,7 +2,7 @@
 
 Ask for feedback while writing an essay in Emacs. Opening a document,
 typing and saving are local. Only explicit requests start the agent.
-Requires Emacs 30.1, [Emacs Harness](../../README.md#install) 0.2.0
+Requires Emacs 30.1, [Emacs Harness](../../README.md#install) 0.3.0
 for local notes. Discussions require an ACP agent supporting MCP over ACP.
 The default is elmee with an
 allowlist of four Coauthor tools. The model and effort default to the
@@ -22,10 +22,10 @@ agent's configuration.
 Install the runtime once, then add the bindings you want.
 
 ```elisp
-(require 'emacs-harness)
-(emacs-harness-use 'coauthor)
-(global-set-key (kbd "C-c d") #'coauthor)
-(add-hook 'find-file-hook #'coauthor-restore)
+(require 'harness)
+(harness-use 'coauthor)
+(global-set-key (kbd "C-c d") #'harness-coauthor)
+(add-hook 'find-file-hook #'harness-coauthor-restore)
 ```
 
 ## One key
@@ -41,7 +41,7 @@ cursor is, and the bottom line of the margin always says which:
 | on a note | open it |
 
 Use `C-u C-c d` to open the overview directly. Use `C-u C-u C-c d` or
-`M-x coauthor-local-note` to start a local note on the selection or paragraph. `C-c ?` offers
+`M-x harness-coauthor-local-note` to start a local note on the selection or paragraph. `C-c ?` offers
 contextual actions with completion and `C-c C-l` opens the ADE sidebar when installed, otherwise the buffer switcher.
 
 ## The margin
@@ -105,7 +105,7 @@ edits appear in the document for review.
 | `R` | confirm sending the last unanswered message again, without duplicating it locally |
 | `h` | toggle earlier exchanges |
 | `e` / `D` | edit your message locally / delete this thread |
-| `C-c i` | inspect the local discussion context and material access |
+| `C-c C-i` | inspect the local discussion context and material access |
 | `L` or `C-c C-a` | open the log outside or inside the field |
 | `a` `k` | accept, reject the suggested text |
 | `1`–`9` | pick the way the co-author numbered |
@@ -134,14 +134,14 @@ matches. In a changed document, the surrounding words help distinguish copies.
 Older snapshots require a unique quote. An empty insertion point needs context.
 
 When a passage cannot be identified, the note stays visible as **unresolved**.
-Select the exact quote in the document and run `M-x coauthor-reattach`.
+Select the exact quote in the document and run `M-x harness-coauthor-reattach`.
 For an insertion, place point at the intended location. Confirm the location
 and review the proposal before applying. Reattachment is local. It never
 submits the passage or applies a replacement automatically.
 
 With ADE loaded, proposed edits and unresolved anchors appear in the
 review center. Plain personal annotations do not create review rows.
-Use `C-c i` in the margin to inspect unsent input, the passage and
+Use `C-c C-i` in the margin to inspect unsent input, the passage and
 possible tool access. Previewing a draft is local. Discussion, proofreading
 and source checks have different scopes as described below.
 
@@ -159,7 +159,7 @@ Check the message before confirming. This uses the current passage and may
 repeat work the previous agent completed before disconnecting. No request
 is retried automatically. Stopping drops queued requests. A transport failure also clears the queue
 and reports how many requests were dropped. To leave a conversation or
-recover from a missing session, use `M-x coauthor-new-session`.
+recover from a missing session, use `M-x harness-coauthor-new-session`.
 
 - **Send** shares the question and passage. The agent can request a snapshot
   of the accessible draft at send time. Local note messages are omitted.
@@ -178,15 +178,15 @@ recover from a missing session, use `M-x coauthor-new-session`.
 The old read-along setting is ignored. There is no background reader.
 
 ```elisp
-(setopt coauthor-model nil coauthor-effort nil)
+(setopt harness-coauthor-model nil harness-coauthor-effort nil)
 ```
 
-Notes are kept in `~/.emacs.d/coauthor/`, one file per document.
+Notes are kept in `~/.emacs.d/harness-coauthor/`, one file per document.
 
 Note contents and source lookups use isolated batch Emacs jobs.
 Pending saves are coalesced per document. A cold read attaches notes
 to the current text. Failed reads block writes to avoid overwriting the
-old file. Use `M-x coauthor-save-notes` to retry a failed write.
+old file. Use `M-x harness-coauthor-save-notes` to retry a failed write.
 
 ## Development
 
@@ -194,14 +194,14 @@ old file. Use `M-x coauthor-save-notes` to retry a failed write.
 
 | File | Holds |
 |---|---|
-| `coauthor.el` | the mode and the commands |
-| `coauthor-margin.el` | the column: the list, a note, the field |
-| `coauthor-text.el` | numbers and tracked changes in the document |
-| `coauthor-notes.el` | the notes and their storage |
-| `coauthor-agent.el` | explicit requests, queue and tools |
+| `harness-coauthor.el` | the mode and the commands |
+| `harness-coauthor-margin.el` | the column: the list, a note, the field |
+| `harness-coauthor-text.el` | numbers and tracked changes in the document |
+| `harness-coauthor-notes.el` | the notes and their storage |
+| `harness-coauthor-agent.el` | explicit requests, queue and tools |
 | Emacs Harness | ACP, MCP tools, process lifecycle, queue and progress |
 
 Run `python3 scripts/acp.py` for an isolated integration
 test with real elmee and a local model stub. Add `--with-workbench` to exercise
 the bundled Workbench module in the same Emacs instance. Run
-`M-x emacs-harness-describe` in the document to inspect the connection.
+`M-x harness-describe` in the document to inspect the connection.

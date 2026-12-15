@@ -86,9 +86,23 @@
     (let ((chat (harness-wiki-chat-buffer)))
       (should (eq chat (harness-wiki-chat-buffer)))
       (with-current-buffer chat
-        (should (equal (mapcar (lambda (x) (plist-get x :name)) emacs-harness-chat--tools)
-                       '("wiki_search" "wiki_read")))
-        (should-not (emacs-harness-acp-session-id emacs-harness-chat--session))))))
+        (should (equal (mapcar (lambda (x) (plist-get x :name)) harness-chat--tools)
+                       '("wiki_search" "wiki_read" "wiki_write")))
+        (should-not (harness-acp-session-id harness-chat--session))))))
+
+(ert-deftest wiki-write-leaves-the-page-unsaved ()
+  (wiki-test
+    (let ((file (expand-file-name "projects/lab/doc/fresh.md" root)))
+      (should (string-search "not saved"
+                             (harness-wiki--write root "projects/lab/doc/fresh" "# Fresh\n")))
+      (with-current-buffer (get-file-buffer file)
+        (should (equal (buffer-string) "# Fresh\n"))
+        (should (buffer-modified-p))
+        (should-not (file-exists-p file))
+        (should-error (harness-wiki--write root "projects/lab/doc/fresh" "again"))
+        (set-buffer-modified-p nil))
+      (should-error (harness-wiki--write root "raw/source" "x"))
+      (should-error (harness-wiki--write root "../outside" "x")))))
 
 (ert-deftest wiki-search-background ()
   (wiki-test
@@ -103,7 +117,7 @@
 (ert-deftest wiki-saving-updates-the-graph ()
   (wiki-test
     (harness-wiki-goto "projects/lab/doc/guide")
-    (should-not coauthor-agent-allow-materials)
+    (should-not harness-coauthor-agent-allow-materials)
     (goto-char (point-min))
     (search-forward "Plan")
     (harness-wiki-toggle-task)
@@ -118,7 +132,7 @@
 (ert-deftest wiki-late-search-does-not-replace-agenda ()
   (wiki-test
     (let (complete cancelled)
-      (cl-letf (((symbol-function 'emacs-harness-job)
+      (cl-letf (((symbol-function 'harness-job)
                  (lambda (_lib _fn _args done)
                    (setq complete done)
                    (lambda () (setq cancelled t)))))
@@ -144,16 +158,16 @@
     (harness-wiki)
     (should (eq (key-binding "s") #'harness-wiki-search))
     (should (eq (key-binding (kbd "<down>")) #'harness-wiki-next))
-    (should (assoc "Open" (emacs-harness-ui-available)))
+    (should (assoc "Open" (harness-ui-available)))
     (harness-wiki-goto "projects/lab/doc/guide")
-    (should (eq (key-binding (kbd "C-c ?")) #'emacs-harness-ui-choose))
-    (should (assoc "Review" (emacs-harness-ui-available)))
+    (should (eq (key-binding (kbd "C-c ?")) #'harness-ui-choose))
+    (should (assoc "Review" (harness-ui-available)))
     (should (eq (key-binding "?") #'self-insert-command))
     (harness-wiki-goto "raw/book/_map")
-    (should-not (assoc "Review" (emacs-harness-ui-available)))
-    (should (assoc "Connections" (emacs-harness-ui-available)))
+    (should-not (assoc "Review" (harness-ui-available)))
+    (should (assoc "Connections" (harness-ui-available)))
     (harness-wiki-page-mode -1)
-    (should-not (assoc "Connections" (emacs-harness-ui-available)))))
+    (should-not (assoc "Connections" (harness-ui-available)))))
 
 (ert-deftest wiki-first-jump-and-abandoned-intent ()
   (wiki-test
@@ -189,7 +203,7 @@
     (insert "- [ ] unpublished42")
     (let* ((request (list 'search root "unpublished42" nil))
            (snapshots (harness-wiki--snapshots root))
-           (emacs-harness-task-create-function #'emacs-harness-task)
+           (harness-task-create-function #'harness-task)
            (task (cl-letf (((symbol-function 'read-string) (lambda (_ initial) initial)))
                    (harness-wiki-task))))
       (should (harness-wiki-index-job (append request (list snapshots))))
@@ -197,7 +211,7 @@
       (should (assoc "projects/lab/doc/guide" snapshots))
       (goto-char (point-min))
       (insert "Extra line\n")
-      (emacs-harness-task-visit task)
+      (harness-task-visit task)
       (should (looking-at-p "- .*unpublished42"))
       (should (buffer-modified-p)))))
 
@@ -313,7 +327,7 @@
 (ert-deftest wiki-refresh-burst-publishes-once ()
   (wiki-test
     (let ((harness-wiki--requests (make-hash-table :test #'equal)) jobs done)
-      (cl-letf (((symbol-function 'emacs-harness-job)
+      (cl-letf (((symbol-function 'harness-job)
                  (lambda (_ _ data cb) (push (cons data cb) jobs) #'ignore)))
         (dotimes (_ 4)
           (harness-wiki-index root (lambda (_ why) (should-not why) (push t done)) "index"))
@@ -331,23 +345,23 @@
          (hit (list :id sample :line 1 :snippet (concat sample (make-string 230 ?\")) :score 8))
          (hits (make-list 12 hit))
          (text (harness-wiki--search-json hits))
-         (packet (emacs-harness-acp-text (json-serialize (list :text text))))
+         (packet (harness-acp-text (json-serialize (list :text text))))
          (inner (plist-get (json-parse-string packet :object-type 'plist) :text))
          (rows (json-parse-string inner :object-type 'plist :array-type 'list)))
     (should (<= (length text) 6000))
     (should (< 0 (length rows) 12))
     (should (equal sample (plist-get (car rows) :id)))
     (should (equal "[]" (harness-wiki--search-json nil)))
-    (let ((emacs-harness-tools--limit 8))
+    (let ((harness-tools--limit 8))
       (should (equal (concat sample "\n[cut]")
-                     (emacs-harness-tools--clip (encode-coding-string (concat sample "tail") 'utf-8-unix)))))))
+                     (harness-tools--clip (encode-coding-string (concat sample "tail") 'utf-8-unix)))))))
 
 (ert-deftest wiki-chat-uses-a-readable-vault-label ()
   (wiki-test
     (with-current-buffer (harness-wiki-chat-buffer)
       (let ((hash (secure-hash 'sha256 root)))
         (should (string-search "Wiki ·" (buffer-string)))
-        (should (string-search "Wiki ·" (emacs-harness-chat--header)))
+        (should (string-search "Wiki ·" (harness-chat--header)))
         (should-not (string-search hash (buffer-string)))
         (should (string-search hash default-directory))))))
 
@@ -360,9 +374,9 @@
         (should (eq chat (harness-wiki-chat-buffer))))
       (with-current-buffer chat
         (should (= (point) (- (point-max) 3)))
-        (should (equal "unfinished" (emacs-harness-chat-input-text)))
-        (should (equal '("wiki_search" "wiki_read")
-                       (mapcar (lambda (item) (plist-get item :name)) emacs-harness-chat--tools)))))))
+        (should (equal "unfinished" (harness-chat-input-text)))
+        (should (equal '("wiki_search" "wiki_read" "wiki_write")
+                       (mapcar (lambda (item) (plist-get item :name)) harness-chat--tools)))))))
 
 (ert-deftest wiki-reader-journey ()
   (wiki-test
@@ -470,7 +484,7 @@
     (should-error (harness-wiki-section-up) :type 'user-error)
     (harness-wiki-read "projects/lab/doc/guide")
     (should-error (harness-wiki-section-down) :type 'buffer-read-only)
-    (should-not (assoc "Move section down" (emacs-harness-ui-available)))))
+    (should-not (assoc "Move section down" (harness-ui-available)))))
 
 (ert-deftest wiki-backlink-context-and-return ()
   (wiki-test
@@ -533,7 +547,7 @@
     (should (eq (car (harness-wiki-index-profile root)) 'markdown))
     (should (equal (harness-wiki--edges "Home" nil) '("notes/First page")))
     (should (equal (harness-wiki--edges "Home" t) '("notes/First page")))
-    (should-not (assoc "Move article" (emacs-harness-ui-available)))
+    (should-not (assoc "Move article" (harness-ui-available)))
     (execute-kbd-macro (kbd "RET n RET"))
     (should (looking-at "## Next step"))
     (execute-kbd-macro (kbd "n RET"))
@@ -614,7 +628,7 @@
       (should (eq (harness-wiki-index-detect dir) 'kb))
       (should (equal (car harness-wiki--recent) dir))
       (should-not (directory-files-recursively dir "\\.md$"))
-      (should (assoc "Capture evidence" (emacs-harness-ui-available))))))
+      (should (assoc "Capture evidence" (harness-ui-available))))))
 
 (ert-deftest wiki-attachment-lookup-does-not-index-assets ()
   (wiki-folder-test
@@ -634,7 +648,7 @@
 (ert-deftest wiki-profile-change-rejects-late-tool-output ()
   (wiki-folder-test
     (let (finish delivered)
-      (cl-letf (((symbol-function 'emacs-harness-job)
+      (cl-letf (((symbol-function 'harness-job)
                  (lambda (_file _fn _data callback) (setq finish callback))))
         (harness-wiki--job (list 'search root "example" nil)
                            (lambda (data why) (setq delivered (list data why))))

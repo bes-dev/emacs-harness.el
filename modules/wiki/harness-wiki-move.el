@@ -1,7 +1,11 @@
 ;;; harness-wiki-move.el --- Reviewed local article moves -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Sergei Belousov
+
 ;; SPDX-License-Identifier: MIT
 
 ;;; Commentary:
+
 ;; Plan on disk, validate again in a separate worker, then replace files
 ;; individually with rollback copies.  No editor buffer is written.
 
@@ -132,7 +136,7 @@
     (let ((preview (current-buffer)))
       (local-set-key (kbd "C-c C-c") #'ignore)
       (setq header-line-format " Applying reviewed move…")
-      (emacs-harness-job
+      (harness-job
        "harness-wiki-move" 'harness-wiki-move-job (list root old new summary)
        (lambda (_result why)
          (if why
@@ -154,15 +158,15 @@
   (let ((root (harness-wiki-root)) (old (harness-wiki-id))
         (origin (selected-window)) (target (harness-wiki--target)))
     (when harness-wiki--query (harness-wiki-cancel))
-    (emacs-harness-ui-read-latest
+    (harness-ui-read-latest
      (lambda (done)
-       (emacs-harness-job "harness-wiki-move" 'harness-wiki-move-job (list root old new nil) done))
+       (harness-job "harness-wiki-move" 'harness-wiki-move-job (list root old new nil) done))
      (lambda (summary why)
        (cond
         (why (message "%s" why))
         ((and (eq origin (selected-window)) (eq (window-buffer) (current-buffer))
               (equal target (harness-wiki--target)) (not (active-minibuffer-window)))
-         (emacs-harness-ui-preview
+         (harness-ui-preview
           "Move article"
           (concat old " → " new "\n\n"
                   (mapconcat (lambda (row) (format "%4d links   %s" (cadr row) (car row))) summary "\n")

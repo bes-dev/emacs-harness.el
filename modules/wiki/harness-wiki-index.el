@@ -1,8 +1,11 @@
 ;;; harness-wiki-index.el --- Local Markdown graph and search worker -*- lexical-binding: t; -*-
-;; Copyright 2026 Sergei Belousov
+
+;; Copyright (C) 2026 Sergei Belousov
+
 ;; SPDX-License-Identifier: MIT
 
 ;;; Commentary:
+
 ;; Standalone, read-only indexer.  Only plain data crosses the worker
 ;; boundary.  Project decks, evidence and immutable sources share path IDs.
 

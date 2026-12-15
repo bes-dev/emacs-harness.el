@@ -1,12 +1,16 @@
 ;;; harness-wiki.el --- Local Markdown wiki with optional agent assistance -*- lexical-binding: t; -*-
 
-;; Copyright 2026 Sergei Belousov
+;; Copyright (C) 2026 Sergei Belousov
+
+;; Author: Sergei Belousov <3617413+bes-dev@users.noreply.github.com>
+;; URL: https://github.com/bes-dev/emacs-harness.el/tree/main/modules/wiki
+;; Version: 0.2.0
+;; Package-Requires: ((emacs "30.1") (harness "0.3.0"))
+;; Keywords: hypermedia, text
 ;; SPDX-License-Identifier: MIT
-;; Author: Sergei Belousov
-;; Version: 0.1.0
-;; Package-Requires: ((emacs "30.1") (emacs-harness "0.2.0"))
 
 ;;; Commentary:
+
 ;; A project wiki over ordinary files.  The graph lives in memory.
 ;; Compilation, search and agent tools run in background jobs.  Navigation
 ;; does not start a model.  Use the optional page mode alongside Markdown.
@@ -17,13 +21,13 @@
 (require 'subr-x)
 (require 'button)
 (require 'xref)
-(require 'emacs-harness)
-(require 'emacs-harness-ui)
-(require 'emacs-harness-task)
-(require 'emacs-harness-graph)
+(require 'harness)
+(require 'harness-ui)
+(require 'harness-task)
+(require 'harness-graph)
 (require 'harness-wiki-graph)
 
-(defgroup harness-wiki nil "Local project wiki." :group 'emacs-harness)
+(defgroup harness-wiki nil "Local project wiki." :group 'harness)
 (defcustom harness-wiki-directory nil
   "Optional default directory for local Wiki commands."
   :type '(choice (const nil) directory))
@@ -79,7 +83,7 @@
          (profile (or policy (harness-wiki-index-profile root))))
     (unless (equal profile (harness-wiki-index-profile root))
       (user-error "The Wiki profile changed.  Reopen the conversation"))
-    (emacs-harness-job
+    (harness-job
      "harness-wiki-index" 'harness-wiki-index-scoped-job (cons profile request)
      (lambda (value why)
        (if (equal profile (harness-wiki-index-profile root))
@@ -130,13 +134,13 @@
     (let ((harness-wiki-root root))
       (harness-wiki-goto id line text))))
 
-(unless (assq 'wiki emacs-harness-task-sources)
-  (setf (alist-get 'wiki emacs-harness-task-sources) #'harness-wiki-task-visit))
+(unless (assq 'wiki harness-task-sources)
+  (setf (alist-get 'wiki harness-task-sources) #'harness-wiki-task-visit))
 
 (defun harness-wiki-task ()
   "Capture a local task from a page or agenda entry."
   (interactive)
-  (unless emacs-harness-task-create-function (user-error "Load a task provider such as ADE"))
+  (unless harness-task-create-function (user-error "Load a task provider such as ADE"))
   (let* ((root (harness-wiki-root)) (id (harness-wiki-id))
          (row (harness-wiki--target))
          (line (if row (or (nth 2 row) 1) (line-number-at-pos nil t)))
@@ -144,7 +148,7 @@
                  (string-trim (buffer-substring-no-properties
                                (line-beginning-position) (line-end-position))))))
     (harness-wiki-index-safe root id)
-    (funcall emacs-harness-task-create-function
+    (funcall harness-task-create-function
              (read-string "Local task: " (if (string-blank-p (or text "")) id text))
              (list 'wiki root id line text))))
 
@@ -178,8 +182,8 @@
           (when graph (puthash root graph harness-wiki--graphs))
           (when view
             (with-current-buffer view
-              (when (and graph (emacs-harness-table-visible-p "Links"))
-                (emacs-harness-table-update "Links"))
+              (when (and graph (harness-table-visible-p "Links"))
+                (harness-table-update "Links"))
               (unless harness-wiki--query
                 (setq harness-wiki--status why)
                 (harness-wiki--render))))
@@ -593,7 +597,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (unless (or (file-regular-p file) (find-buffer-visiting file)) (user-error "Missing page: %s" id))
     (xref-push-marker-stack)
     (when (window-parameter (selected-window) 'window-side)
-      (select-window (emacs-harness-ui-main-window)))
+      (select-window (harness-ui-main-window)))
     (find-file file)
     (setq-local harness-wiki-root root)
     (harness-wiki-page-mode 1)
@@ -727,9 +731,9 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
   (interactive)
   (unless (harness-wiki-defer #'harness-wiki-links)
     (let* ((id (harness-wiki-id)) (view (harness-wiki--view-buffer (harness-wiki-root))))
-      (select-window (emacs-harness-ui-main-window))
+      (select-window (harness-ui-main-window))
       (with-current-buffer view
-        (emacs-harness-graph-open
+        (harness-graph-open
          "Links" id
          (lambda (key) (let ((title (harness-wiki--title key)))
                          (if (equal key title) key (concat title " · " key))))
@@ -747,7 +751,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (let* ((id (harness-wiki-id)) (view (harness-wiki--view-buffer (harness-wiki-root))))
       (if (eq view (current-buffer)) (harness-wiki--route (list 'related id))
         (with-current-buffer view (harness-wiki--route (list 'related id)))
-        (select-window (or (emacs-harness-ui-display view) (user-error "No room for links")))))))
+        (select-window (or (harness-ui-display view) (user-error "No room for links")))))))
 
 (defun harness-wiki--resume-command (doc win root intent prefix why)
   "Resume INTENT in DOC and WIN under ROOT with PREFIX unless WHY or stale."
@@ -815,7 +819,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
 (defun harness-wiki-cancel ()
   "Cancel the active search."
   (interactive)
-  (emacs-harness-ui-cancel-read)
+  (harness-ui-cancel-read)
   (setq harness-wiki--query nil harness-wiki--status nil)
   (force-mode-line-update))
 
@@ -828,7 +832,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (unless (or (harness-wiki-current t) (gethash root harness-wiki--requests))
       (harness-wiki-index root))
     (setq harness-wiki--query terms harness-wiki--status "Searching…")
-    (emacs-harness-ui-read-latest
+    (harness-ui-read-latest
      (lambda (done)
        (harness-wiki--job (list 'search root terms nil (harness-wiki--snapshots root)) done))
      (lambda (hits why)
@@ -880,27 +884,27 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
 
 (defun harness-wiki--preview-at (root id line)
   "Preview ID from ROOT near LINE if the selected entry has not changed."
-  (let* ((target (funcall emacs-harness-ui-target)) (start (max 1 (- line 4)))
+  (let* ((target (funcall harness-ui-target)) (start (max 1 (- line 4)))
          (window (selected-window)) (view (current-buffer))
          (buf (find-buffer-visiting (harness-wiki-index-safe root id))))
     (if buf
-        (emacs-harness-ui-preview
+        (harness-ui-preview
          id (with-current-buffer buf
               (save-restriction
                 (widen)
                 (save-excursion
                   (goto-char (point-min)) (forward-line (1- start))
                   (buffer-substring-no-properties (point) (min (+ (point) 12000) (point-max)))))))
-      (emacs-harness-ui-read-latest
+      (harness-ui-read-latest
        (lambda (done)
          (harness-wiki--job
           (list 'read root (list id start) nil) done))
        (lambda (body why)
          (when (and (eq (selected-window) window) (eq (window-buffer) view)
-                    (not (active-minibuffer-window)) (equal target (funcall emacs-harness-ui-target)))
-           (if why (message "%s" why) (emacs-harness-ui-preview id body))))))))
+                    (not (active-minibuffer-window)) (equal target (funcall harness-ui-target)))
+           (if why (message "%s" why) (harness-ui-preview id body))))))))
 
-(declare-function coauthor-local-note "coauthor" ())
+(declare-function harness-coauthor-local-note "harness-coauthor" ())
 
 (defun harness-wiki-annotate ()
   "Start a local Coauthor note on the selected Wiki passage."
@@ -911,8 +915,8 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (when (bound-and-true-p harness-wiki-reader-mode) (harness-wiki-reader-mode -1))
     (unless (and (bound-and-true-p harness-wiki-page-mode) (not buffer-read-only))
       (user-error "Visit an editable page"))
-    (emacs-harness-use 'coauthor)
-    (coauthor-local-note)))
+    (harness-use 'coauthor)
+    (harness-coauthor-local-note)))
 
 (defun harness-wiki-sync ()
   "Invoke the configured external synchronization command."
@@ -937,7 +941,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
             (append '(("Capture evidence" . harness-wiki-capture))
                     (when (eq (car-safe (harness-wiki--target)) 'page)
                       '(("Move article" . harness-wiki-move)))))
-          (when (and emacs-harness-task-create-function (eq (car-safe (harness-wiki--target)) 'page))
+          (when (and harness-task-create-function (eq (car-safe (harness-wiki--target)) 'page))
             '(("Create local task" . harness-wiki-task)))
           (when (eq (car-safe (harness-wiki--target)) 'page)
             '(("Preview" . harness-wiki-preview) ("Local note" . harness-wiki-annotate)
@@ -971,27 +975,27 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
 (define-key harness-wiki-mode-map "G" #'harness-wiki-links)
 (define-key harness-wiki-mode-map "J" #'harness-wiki-task)
 (define-key harness-wiki-mode-map "s" #'harness-wiki-search)
-(emacs-harness-ui-list-keys harness-wiki-mode-map #'harness-wiki-next #'harness-wiki-previous)
+(harness-ui-list-keys harness-wiki-mode-map #'harness-wiki-next #'harness-wiki-previous)
 
 (define-derived-mode harness-wiki-mode special-mode "Wiki"
   "Browse local wiki views with the keyboard.
 \\{harness-wiki-mode-map}"
   (setq-local revert-buffer-function #'harness-wiki-refresh
-              emacs-harness-ui-sections
+              harness-ui-sections
               '(("Navigate" harness-wiki-visit harness-wiki-back harness-wiki-forward harness-wiki
                  harness-wiki-jump harness-wiki-search harness-wiki-related harness-wiki-tag)
                 ("Create" harness-wiki-capture harness-wiki-article harness-wiki-chat harness-wiki-discuss)
                 ("Review" harness-wiki-agenda harness-wiki-health harness-wiki-changes harness-wiki-diff
                  harness-wiki-history))
-              emacs-harness-ui-actions #'harness-wiki--actions
-              emacs-harness-ui-target #'harness-wiki--target
+              harness-ui-actions #'harness-wiki--actions
+              harness-ui-target #'harness-wiki--target
               truncate-lines nil
               word-wrap t
               line-prefix nil
               wrap-prefix "    "
               display-line-numbers nil
               header-line-format
-              '(:eval (emacs-harness-ui-trail
+              '(:eval (harness-ui-trail
                        "Wiki" (and harness-wiki-root (cadr (harness-wiki-index-profile harness-wiki-root)))
                        (capitalize (symbol-name (car harness-wiki--view)))
                        (pcase harness-wiki--view
@@ -1000,8 +1004,8 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
                          (_ (and (stringp (cadr harness-wiki--view)) (cadr harness-wiki--view))))
                        harness-wiki--status))
               mode-line-format
-              (emacs-harness-ui-bar
-               '(("?" "actions" emacs-harness-ui-choose)
+              (harness-ui-bar
+               '(("?" "actions" harness-ui-choose)
                  ("RET" "open" harness-wiki-visit) ("TAB" "fold" harness-wiki-toggle)
                  ("l" "back" harness-wiki-back) ("/" "search" harness-wiki-search)
                  ("o" "open folder" harness-wiki-start) ("m" "tools" harness-wiki-tools) ("k" "chat" harness-wiki-chat) ("q" "quit" quit-window))))
@@ -1022,7 +1026,7 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
 (define-key harness-wiki-map "C" #'harness-wiki-annotate)
 (define-key harness-wiki-map "G" #'harness-wiki-links)
 (define-key harness-wiki-map "J" #'harness-wiki-task)
-(emacs-harness-ui-prefix
+(harness-ui-prefix
  harness-wiki-map "Wiki"
  '((harness-wiki-query . "Filter pages") (harness-wiki-annotate . "Local note")
    (harness-wiki-start . "Open or create Wiki")
@@ -1046,8 +1050,8 @@ SINGLE is a saved page ID.  Overlapping refreshes converge on a full scan."
     (clrhash harness-wiki--requests)
     (dolist (ticket requests)
       (when-let* ((cancel (harness-wiki-request-cancel ticket))) (funcall cancel))))
-  (when (eq (alist-get 'wiki emacs-harness-task-sources) #'harness-wiki-task-visit)
-    (setf (alist-get 'wiki emacs-harness-task-sources nil t) nil))
+  (when (eq (alist-get 'wiki harness-task-sources) #'harness-wiki-task-visit)
+    (setf (alist-get 'wiki harness-task-sources nil t) nil))
   (when (bound-and-true-p harness-wiki-global-mode) (harness-wiki-global-mode -1))
   (dolist (buf (buffer-list))
     (with-current-buffer buf

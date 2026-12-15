@@ -1,0 +1,76 @@
+# Changelog
+
+## Unreleased
+
+### Every package
+
+- Packages are renamed so that each name is its own prefix: the core is
+  `harness`, the applications are `harness-workbench`, `harness-coauthor`,
+  `harness-ade` and `harness-wiki`. Every command, option and face follows:
+  `emacs-harness-*` is `harness-*`, `workbench-*` is `harness-workbench-*`,
+  `coauthor-*` is `harness-coauthor-*`, `emacs-ade-*` is `harness-ade-*`.
+  Module keys for `harness-use` stay `workbench`, `coauthor`, `ade` and
+  `wiki`. Saved data keeps its place on disk.
+- The core lives in `lisp/`. Put that directory on `load-path`.
+- Everything uses the MIT license. Workbench and Coauthor used Apache-2.0.
+- In a chat, context is inspected with `C-c C-i` and the view is hidden
+  with `C-c C-q`. `C-c i` and `C-c q` belong to the user by convention.
+  Coauthor inspects with `C-c C-i` too.
+- `make lint` runs package-lint over all five packages.
+- The file that migrated chats from before the first release is gone.
+
+### Wiki
+
+- The chat can write: `wiki_write` creates or rewrites a page, which opens
+  unsaved for you to review and save.
+
+### Workbench
+
+- The agent can call a `check` tool during a request. It runs the check
+  that decides whether the change is accepted and answers with the verdict,
+  so the agent no longer builds a check of its own.
+- `harness-workbench-after` takes a library name bare or quoted. Waiting for a
+  library that is not installed is reported instead of passing silently.
+- A name passed without its quote to `harness-workbench-hook`, `harness-workbench-set`,
+  `harness-workbench-add`, `harness-workbench-advice` or a mode switch is reported as that,
+  with an example of the right form.
+- A failed extension is reported with its file and the next step for a
+  missing library, function or variable. Every failed extension is listed,
+  not only the first.
+- The panel shows more than the configuration. Decisions waiting in other
+  Harness views are one key away. A folded section lists the global modes,
+  per-key functions, timers and packages in effect, each with its origin.
+  Another keeps how the earlier requests of the session ended.
+- Use is counted for every command an extension's file defines, however it
+  is run, and not only for the keys it binds.
+- A request the agent could not finish is reported as failed. It used to
+  read as an answer that changed no files.
+- Line numbers switched on everywhere stay out of the panel.
+- Review can try a change: `t` switches pending extensions on in the
+  running session before anything is committed. Rejecting takes them back.
+- Undo keeps published history. A commit the upstream branch already has
+  is undone by a new commit. Local commits are still removed.
+- The dashboard lists the unmanaged files the configuration loads and can
+  ask the agent to adopt one as reversible extensions.
+- Diagnostics report on the editor: startup time, work on every key,
+  failed and overlapping extensions and recent warnings.
+- The manual is generated from the effects enabled extensions recorded.
+- Progress is published as Harness activity. The private mode line
+  indicator and its timer are gone; enable `harness-activity-mode`.
+- The dashboard is a panel of cards beside your work. A request is one
+  card with a fact to check at each stage, and it follows the agent
+  without taking focus. Extension cards show their keys and use. The
+  bottom line lists the keys for the card under the cursor, and sections
+  fold with `TAB`.
+- `harness-workbench-keep-command` asks for the latest quick command as a
+  persistent extension.
+- A local ledger counts work done with and without a model. `harness-workbench-usage`
+  reports it per week and per extension.
+- Every Harness agent is offered what extensions add as the `capabilities`
+  tool. Diagnostics list loaded modules, agent tools and pending reviews.
+- Split the request pipeline into state, review, undo and charter files.
+- Remove runtime mode, command registers, saved session commands, activity
+  suggestions, the tab bar trail, the bootstrap script and the
+  compatibility layer for the previous module name.
+
+Earlier history is in the Git log.

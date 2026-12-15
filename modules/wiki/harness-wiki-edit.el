@@ -1,13 +1,17 @@
 ;;; harness-wiki-edit.el --- Wiki editing and capture -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Sergei Belousov
+
 ;; SPDX-License-Identifier: MIT
 
 ;;; Commentary:
+
 ;; Keep the document's major mode and normal save and undo commands.
 ;;; Code:
 
 (require 'harness-wiki)
 (require 'map)
-(defvar coauthor-agent-allow-materials)
+(defvar harness-coauthor-agent-allow-materials)
 
 (defun harness-wiki-visit-link (link)
   "Follow LINK, disambiguating any conflicting page names."
@@ -17,7 +21,7 @@
                    ((cdr ids) (completing-read "Which page? " ids nil t))
                    (t (car ids)))))
     (if (or (bound-and-true-p harness-wiki-reader-mode)
-            (derived-mode-p 'emacs-harness-chat-mode))
+            (derived-mode-p 'harness-chat-mode))
         (harness-wiki-read id)
       (harness-wiki-goto id))
     (when (cadr parts)
@@ -36,7 +40,7 @@
 (defun harness-wiki--attachment (name)
   "Locate an embedded attachment NAME and reveal it in Dired."
   (let ((root (harness-wiki-root)) (window (selected-window)) (pos (point)))
-    (emacs-harness-ui-read-latest
+    (harness-ui-read-latest
      (lambda (done) (harness-wiki--job (list 'attachment root name nil) done))
      (lambda (paths why)
        (when (and (eq (selected-window) window) (eq (window-buffer window) (current-buffer))
@@ -200,7 +204,7 @@
             ("Search" . harness-wiki-search) ("Home" . harness-wiki)
             ("Discuss" . harness-wiki-discuss) ("Chat" . harness-wiki-chat)
             ("History" . harness-wiki-history) ("Diff" . harness-wiki-diff))
-          (when emacs-harness-task-create-function '(("Create local task" . harness-wiki-task)))
+          (when harness-task-create-function '(("Create local task" . harness-wiki-task)))
           (unless (or buffer-read-only (string-prefix-p "raw/" (harness-wiki-id)))
             '(("Move section up" . harness-wiki-section-up) ("Move section down" . harness-wiki-section-down)
               ("Insert link" . harness-wiki-insert-link) ("Toggle task" . harness-wiki-toggle-task)
@@ -209,7 +213,7 @@
 (define-key harness-wiki-page-mode-map (kbd "C-c <up>") #'harness-wiki-section-up)
 (define-key harness-wiki-page-mode-map (kbd "C-c <down>") #'harness-wiki-section-down)
 (define-key harness-wiki-page-mode-map (kbd "C-c C-r") #'harness-wiki-reader-mode)
-(define-key harness-wiki-page-mode-map (kbd "C-c ?") #'emacs-harness-ui-choose)
+(define-key harness-wiki-page-mode-map (kbd "C-c ?") #'harness-ui-choose)
 
 (defvar-local harness-wiki--prior-access nil "Saved material lookup policy.")
 
@@ -220,11 +224,11 @@
       (progn
         (unless (local-variable-p 'harness-wiki--prior-access)
           (setq-local harness-wiki--prior-access
-                      (cons (local-variable-p 'coauthor-agent-allow-materials)
-                            (bound-and-true-p coauthor-agent-allow-materials))))
-        (setq-local coauthor-agent-allow-materials nil)
+                      (cons (local-variable-p 'harness-coauthor-agent-allow-materials)
+                            (bound-and-true-p harness-coauthor-agent-allow-materials))))
+        (setq-local harness-coauthor-agent-allow-materials nil)
         (when (string-prefix-p "raw/" (harness-wiki-id)) (read-only-mode 1))
-        (add-hook 'emacs-harness-ui-action-functions #'harness-wiki-page-actions nil t)
+        (add-hook 'harness-ui-action-functions #'harness-wiki-page-actions nil t)
         (add-hook 'completion-at-point-functions #'harness-wiki-complete nil t)
         (add-hook 'after-save-hook #'harness-wiki--saved nil t)
         (add-hook 'before-save-hook #'harness-wiki--date nil t)
@@ -234,10 +238,10 @@
     (when (bound-and-true-p harness-wiki-reader-mode) (harness-wiki-reader-mode -1))
     (when harness-wiki--prior-access
       (if (car harness-wiki--prior-access)
-          (setq-local coauthor-agent-allow-materials (cdr harness-wiki--prior-access))
-        (kill-local-variable 'coauthor-agent-allow-materials))
+          (setq-local harness-coauthor-agent-allow-materials (cdr harness-wiki--prior-access))
+        (kill-local-variable 'harness-coauthor-agent-allow-materials))
       (kill-local-variable 'harness-wiki--prior-access))
-    (remove-hook 'emacs-harness-ui-action-functions #'harness-wiki-page-actions t)
+    (remove-hook 'harness-ui-action-functions #'harness-wiki-page-actions t)
     (remove-hook 'completion-at-point-functions #'harness-wiki-complete t)
     (remove-hook 'after-save-hook #'harness-wiki--saved t)
     (remove-hook 'before-save-hook #'harness-wiki--date t)))
@@ -255,6 +259,7 @@
     (setq-local harness-wiki-root (harness-wiki-root))
     (harness-wiki-page-mode 1)))
 
+;;;###autoload
 (define-minor-mode harness-wiki-global-mode
   "Enable navigation when opening files under the configured root."
   :global t :group 'harness-wiki
@@ -290,7 +295,7 @@
          (today (format-time-string "%F")))
     (when (string-empty-p slug) (user-error "Choose a nonempty page name"))
     (harness-wiki--new-page (concat project "/" category "/" slug))
-    (insert "---\ntitle: " (emacs-harness-acp-text (json-serialize title)) "\ndescription: \ncategory: " category
+    (insert "---\ntitle: " (harness-acp-text (json-serialize title)) "\ndescription: \ncategory: " category
             "\ntags: []\nsources: []\ncreated: " today "\nupdated: " today "\n---\n\n# " title "\n\n")
     (when body (insert body "\n\n"))
     (when (equal category "notes")
@@ -342,7 +347,7 @@
 (defun harness-wiki--git (action args)
   "Display asynchronous Git ACTION with ARGS for this page."
   (let ((id (harness-wiki-id)))
-    (emacs-harness-ui-process-view
+    (harness-ui-process-view
      (format "*Wiki %s · %s · %s*" action (harness-wiki--name (harness-wiki-root)) id)
      (harness-wiki-root)
      (append '("git" "--no-pager" "--literal-pathspecs") args (list "--" (concat id ".md")))

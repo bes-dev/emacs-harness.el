@@ -1,7 +1,7 @@
 # Emacs ADE
 
 A keyboard workspace for live agent conversations. This is a standalone
-application on top of Emacs Harness 0.2.0. Harness, Workbench and Coauthor
+application on top of Emacs Harness 0.3.0. Harness, Workbench and Coauthor
 can all run without it. Loading ADE attaches an activity observer.
 It does not start agents until you open a chat or request a restore.
 
@@ -10,14 +10,14 @@ It does not start agents until you open a chat or request a restore.
 Install [Emacs Harness](../../README.md#install), then evaluate
 
 ```elisp
-(require 'emacs-harness)
-(emacs-harness-use 'ade)
-(emacs-ade-navigation-mode 1)    ; optional C-c h prefix
-(emacs-ade)
+(require 'harness)
+(harness-use 'ade)
+(harness-ade-navigation-mode 1)    ; optional C-c h prefix
+(harness-ade)
 ```
 
-The prefix is optional. For a different key, bind `emacs-ade-map` yourself.
-Use `M-x emacs-ade` for the sidebar. `C-c C-l` opens it in Harness chat
+The prefix is optional. For a different key, bind `harness-ade-map` yourself.
+Use `M-x harness-ade` for the sidebar. `C-c C-l` opens it in Harness chat
 and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 
 | Key after C-c h | Action |
@@ -84,7 +84,7 @@ sidebar opens on the left and the file inspector on the right, with focus
 in the main window. On narrower frames ADE prioritizes the current buffer.
 The sidebar moves below when a side column would crowd the document.
 Press the same sequence again to hide the side windows. The layout follows
-Emacs display rules. Set `emacs-ade-keep-sidebar` to nil to leave the sidebar
+Emacs display rules. Set `harness-ade-keep-sidebar` to nil to leave the sidebar
 when visiting a conversation even in a wide frame.
 
 | In the sidebar | Action |
@@ -201,7 +201,7 @@ layout code subscribe to workspace events. Existing v1 files need no
 conversion.
 
 Metadata lives in `user-emacs-directory/emacs-ade/workspace.eld` by
-default. Set `emacs-ade-state-file` to nil before loading ADE for an
+default. Set `harness-ade-state-file` to nil before loading ADE for an
 ephemeral workspace. The file is local plain data with private permissions.
 Only use a trusted workspace file. It records project paths, stable chat
 IDs, session IDs, groups, managed worktree paths and the last open chats.
@@ -213,10 +213,10 @@ and asks for session replay. It never resubmits old prompts. You can opt
 into this explicitly in your configuration:
 
 ```elisp
-(add-hook 'emacs-startup-hook #'emacs-ade-restore-workspace)
+(add-hook 'emacs-startup-hook #'harness-ade-restore-workspace)
 ```
 
-Normal exit saves the open set. `M-x emacs-ade-save-workspace` checkpoints
+Normal exit saves the open set. `M-x harness-ade-save-workspace` checkpoints
 it on demand. Restore can reopen the sidebar, marks, room, focused chat,
 and a project panel when space allows. Older layouts open with the same
 inline input as new ones. If you switch windows during restore, ADE
@@ -229,8 +229,8 @@ Press `C-c h P` to customize ADE. Both text options default to nil.
 To retain managed drafts and future messages in named groups, use
 
 ```elisp
-(setq emacs-ade-save-drafts t
-      emacs-ade-save-history 'groups)
+(setq harness-ade-save-drafts t
+      harness-ade-save-history 'groups)
 ```
 
 Draft edits schedule a checkpoint after one second. A crash can lose

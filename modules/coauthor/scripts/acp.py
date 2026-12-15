@@ -31,7 +31,7 @@ class Provider(BaseHTTPRequestHandler):
         message = {"role": "assistant", "content": "OK"}
         expected = {"mcp__coauthor__" + name for name in
                     ("read_draft", "note", "suggest", "materials")}
-        if set(names) == {"mcp__emacs__wiki_search", "mcp__emacs__wiki_read"}:
+        if set(names) == {"mcp__emacs__wiki_search", "mcp__emacs__wiki_read", "mcp__emacs__wiki_write"}:
             if messages[-1]["role"] == "tool" and "\u041f\u0440\u0438\u0432\u0435\u0442 \U0001f30d" not in str(messages[-1]):
                 message["content"] = "Missing Unicode in Wiki tool result"
             elif "Synthetic evidence" in str(messages[-1]) and "projects/demo/item" not in str(messages[-1]):
@@ -90,7 +90,7 @@ if __name__ == "__main__":
             if "--with-workbench" in sys.argv:
                 env["WORKBENCH_PATH"] = str(Path(os.environ.get("WORKBENCH_PATH", "../workbench")).resolve())
             subprocess.run(["emacs", "-Q", "--batch", "-L", os.getcwd(),
-                            "-L", Path(os.environ.get("HARNESS_DIR", "../..")).resolve(),
+                            "-L", Path(os.environ.get("HARNESS_DIR", "../..")).resolve() / "lisp",
                             "-l", Path(__file__).resolve().with_suffix(".el")],
                            cwd=home, env=env, timeout=15, check=True)
         server.shutdown()

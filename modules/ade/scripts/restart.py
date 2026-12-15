@@ -40,7 +40,7 @@ class Provider(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
-    harness = Path(os.environ.get("HARNESS_DIR", root.parent.parent)).resolve()
+    harness = Path(os.environ.get("HARNESS_DIR", root.parent.parent)).resolve() / "lisp"
     with tempfile.TemporaryDirectory() as home, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         for phase in ("write", "interrupt", "restore"):
@@ -61,7 +61,7 @@ if __name__ == "__main__":
                             editor.kill()
             else:
                 subprocess.run(command, cwd=home, env=env, timeout=25, check=True)
-            for path in (Path(home) / ".emacs.d/emacs-ade").rglob("*.eld"):
+            for path in (Path(home) / ".emacs.d/harness-ade").rglob("*.eld"):
                 assert not path.stat().st_mode & 0o077
                 assert "NO-ATTACHMENT" not in path.read_text()
             if phase == "restore":

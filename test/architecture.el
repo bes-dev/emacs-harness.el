@@ -7,24 +7,24 @@
   (dolist (feature forbidden)
     (when (featurep feature) (error "%s loaded %s" library feature))))
 
-(let ((apps '(emacs-ade workbench workbench-pipeline coauthor harness-wiki))
+(let ((apps '(harness-ade harness-workbench harness-workbench-pipeline harness-coauthor harness-wiki))
       (modules (split-string (getenv "HARNESS_MODULES"))))
   (when (member "workbench" modules)
     (add-to-list 'load-path (expand-file-name "modules/workbench"))
-    (harness-test-layer 'workbench-git (cons 'emacs-harness apps)))
+    (harness-test-layer 'harness-workbench-git (cons 'harness apps)))
   (when (member "wiki" modules)
     (add-to-list 'load-path (expand-file-name "modules/wiki"))
-    (harness-test-layer 'harness-wiki-graph (cons 'emacs-harness apps)))
-  (harness-test-layer 'emacs-harness-chat-state
-                      (append '(emacs-harness-chat-session emacs-harness-transcript
-                                emacs-harness-ui emacs-harness-chat) apps))
-  (harness-test-layer 'emacs-harness-transcript
-                      (append '(emacs-harness-chat-session emacs-harness-chat) apps))
-  (harness-test-layer 'emacs-harness-chat-session (cons 'emacs-harness-chat apps))
-  (harness-test-layer 'emacs-harness-chat apps)
+    (harness-test-layer 'harness-wiki-graph (cons 'harness apps)))
+  (harness-test-layer 'harness-chat-state
+                      (append '(harness-chat-session harness-transcript
+                                harness-ui harness-chat) apps))
+  (harness-test-layer 'harness-transcript
+                      (append '(harness-chat-session harness-chat) apps))
+  (harness-test-layer 'harness-chat-session (cons 'harness-chat apps))
+  (harness-test-layer 'harness-chat apps)
   (when (member "ade" modules)
     (add-to-list 'load-path (expand-file-name "modules/ade"))
-    (harness-test-layer 'emacs-ade-state
-                        (append '(emacs-ade-room emacs-ade-checkpoint emacs-ade-outbox) apps))
-    (harness-test-layer 'emacs-ade-outbox (cons 'emacs-ade-checkpoint apps))))
+    (harness-test-layer 'harness-ade-state
+                        (append '(harness-ade-room harness-ade-checkpoint harness-ade-outbox) apps))
+    (harness-test-layer 'harness-ade-outbox (cons 'harness-ade-checkpoint apps))))
 (princ "Dependency boundaries passed\n")

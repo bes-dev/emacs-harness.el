@@ -15,15 +15,15 @@ For Herdr, Orca and load tests with real PTY input see the [multi-agent workshop
 From the checkout root launch a separate Emacs.
 
 ```sh
-emacs -Q -L . -l emacs-harness -f emacs-harness-ui-demo
+emacs -Q -L lisp -l harness -f harness-ui-demo
 ```
 
 1. Press `n` and `RET` to expand a section without losing its neighbors. `i` visits the corresponding GNU manual node. Leave Info with `q`.
 2. Press `g` and move between sections. Watch the counter change while your reading position stays put. Stop the simulated stream with `x`. Press `g` again and wait for Done.
 3. Press `q`. Resize and reopen the lab. Compare right and bottom placement. Resizing an open lab preserves its side.
-4. Run `M-x emacs-harness-ui-inspect` in your document. Compare with `emacs -Q -nw -L . -l emacs-harness -f emacs-harness-ui-inspect`. Copy the meter into a plain buffer without properties. Its label and scale remain readable.
+4. Run `M-x harness-ui-inspect` in your document. Compare with `emacs -Q -nw -L lisp -l harness -f harness-ui-inspect`. Copy the meter into a plain buffer without properties. Its label and scale remain readable.
 
-These offline commands leave elmee, project files and document text alone. Adapt the [lab](../examples/emacs-harness-ui-demo.el) and its [tests](../test/emacs-harness-ui-tests.el). Recipes assume `lexical-binding: t`. To visit an Info node such as `(elisp) Window Point` use `C-h i g`, the node name and `RET`. The linked manual sources work without local Info.
+These offline commands leave elmee, project files and document text alone. Adapt the [lab](../examples/harness-ui-demo.el) and its [tests](../test/harness-ui-tests.el). Recipes assume `lexical-binding: t`. To visit an Info node such as `(elisp) Window Point` use `C-h i g`, the node name and `RET`. The linked manual sources work without local Info.
 
 <a id="choose"></a>
 ## 1. Choosing a view
@@ -86,8 +86,8 @@ Start IDE panels with Lisp for text, trees, actions and asynchronous status. Off
 ### 2.1. Inspect the target window
 
 ```elisp
-(require 'emacs-harness-ui)
-(let ((caps (emacs-harness-ui-capabilities (selected-window))))
+(require 'harness-ui)
+(let ((caps (harness-ui-capabilities (selected-window))))
   (cond ((plist-get caps :svg) 'diagram-and-list)
         ((plist-get caps :images) 'thumbnail-and-list)
         (t 'text-list)))
@@ -106,7 +106,7 @@ For 28–30 keep a path based on buffers and windows. Probe extensions with `fbo
 (let ((panel (get-buffer-create "*Review*")))
   (with-current-buffer panel
     (unless (derived-mode-p 'special-mode) (special-mode)))
-  (emacs-harness-ui-display panel :width 44 :height 11 :reserve 72))
+  (harness-ui-display panel :width 44 :height 11 :reserve 72))
 ```
 
 The helper sends preferences to `display-buffer`. Call `select-window` on explicit entry. A background result updates data first. Leave a closed panel closed and show the latest state on reopening.
@@ -193,7 +193,7 @@ Try `RET` on a title, `C-h k RET`, a click and `q`. On replacement find the row 
 | Nested steps, files and hunks | Magit Section or `outline-minor-mode` | Preserve parent path and expansion |
 | Tens of thousands of events | Separate log, visible tail and filters or pages | Batch insertions and avoid building invisible cards |
 
-Study [Magit section movement](https://docs.magit.vc/devel/magit/Section-Movement.html) and the [Harness session table](../emacs-harness-sessions.el).
+Study [Magit section movement](https://docs.magit.vc/devel/magit/Section-Movement.html) and the [Harness session table](../lisp/harness-sessions.el).
 
 ### 4.2. Move through results from the document
 
@@ -235,17 +235,17 @@ Give each task one named entry command. Keep `n/p`, `RET`, `g`, `q` and `?` in r
 <a id="keyboard-api"></a>
 ### 4.5. Add keyboard support to a module
 
-Require `emacs-harness-ui` only in the interactive layer. Keep the module's
+Require `harness-ui` only in the interactive layer. Keep the module's
 commands and target identity in that layer. The framework supplies the
 picker, labels, list bindings and window policy. This example runs without
 an agent.
 
 ```elisp
-(require 'emacs-harness-ui)
+(require 'harness-ui)
 
 (defvar review-inbox-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map emacs-harness-ui-rows-mode-map)
+    (set-keymap-parent map harness-ui-rows-mode-map)
     (define-key map (kbd "RET") #'review-inbox-open)
     map))
 
@@ -253,71 +253,71 @@ an agent.
   (interactive)
   (message "Selected %s" (or (tabulated-list-get-id) (user-error "Select a row"))))
 
-(define-derived-mode review-inbox-mode emacs-harness-ui-rows-mode "Review"
+(define-derived-mode review-inbox-mode harness-ui-rows-mode "Review"
   (setq tabulated-list-format [("Item" 28 t)]
         tabulated-list-entries '(("first" ["Check references"]) ("next" ["Read conclusion"])))
-  (setq-local emacs-harness-ui-actions
+  (setq-local harness-ui-actions
               (lambda ()
                 (append (when (tabulated-list-get-id)
                           '(("Open" . review-inbox-open)))
                         '(("Close" . quit-window))))
               mode-line-format
-              (emacs-harness-ui-bar
-               '(("?" "actions" emacs-harness-ui-choose)
+              (harness-ui-bar
+               '(("?" "actions" harness-ui-choose)
                  ("RET" "open" review-inbox-open) ("q" "back" quit-window))))
   (tabulated-list-init-header)
-  (emacs-harness-ui-print-rows))
+  (harness-ui-print-rows))
 
 (pop-to-buffer "*Review inbox*")
 (review-inbox-mode)
 ```
 
-- Use `emacs-harness-ui-rows-mode` and `emacs-harness-ui-print-rows`
+- Use `harness-ui-rows-mode` and `harness-ui-print-rows`
   for native tables with stable row identities. Use
-  `emacs-harness-ui-refresh-view` for background refreshes that should
+  `harness-ui-refresh-view` for background refreshes that should
   wait for selection, search and minibuffer interaction to end.
-- Install `emacs-harness-ui-list-keys` only on a read-only map. It binds
+- Install `harness-ui-list-keys` only on a read-only map. It binds
   movement, `?` and `C-c ?`. In editors bind only `C-c ?` to
-  `emacs-harness-ui-choose`. Use a buffer-local
-  `emacs-harness-ui-action-functions` hook for additional providers.
+  `harness-ui-choose`. Use a buffer-local
+  `harness-ui-action-functions` hook for additional providers.
   Return fresh action pairs without side effects. Harness rechecks the
   selected identity and action before dispatch. The command still owns
   validation and confirmation.
-- Call `(emacs-harness-ui-prefix map "Review" '((review-inbox-open . "Open")))`
+- Call `(harness-ui-prefix map "Review" '((review-inbox-open . "Open")))`
   on a module prefix map. It adds native named bindings and a searchable
   `?` menu. Users choose their global prefix and can remap individual
   commands. Which-key can display the names. The compact bar omits
   shadowed bindings and counts the hints that do not fit. Set the local
-  `emacs-harness-ui-sections` to a list such as
+  `harness-ui-sections` to a list such as
   `'(("Inspect" review-inbox-open) ("Window" quit-window))` to organize
   the nonblocking panel. The optional fourth argument to
-  `emacs-harness-ui-prefix` takes the same groups. Unassigned commands
+  `harness-ui-prefix` takes the same groups. Unassigned commands
   remain discoverable under More. Use `/` in the panel for completion.
-  Set `emacs-harness-ui-show-actions` to nil to defer
+  Set `harness-ui-show-actions` to nil to defer
   standard candidate display until completion is requested.
-- `emacs-harness-ui-display` accepts `:side 'left` or `:side 'right`.
-  Use `emacs-harness-ui-main-window` for an explicit visit from a side panel.
+- `harness-ui-display` accepts `:side 'left` or `:side 'right`.
+  Use `harness-ui-main-window` for an explicit visit from a side panel.
   Avoid changing focus from a callback.
-- `emacs-harness-ui-read-latest` accepts a starter taking a callback and
+- `harness-ui-read-latest` accepts a starter taking a callback and
   returning a cancellation function or nil. Its second argument receives
   results in the owning buffer. Starting another read, changing mode or
   killing the buffer revokes the first callback. Use one read per view.
   Keep mutations and queued conversations on their own lifecycle.
-  `emacs-harness-ui-process-view` is a convenience for trusted read-only
+  `harness-ui-process-view` is a convenience for trusted read-only
   commands with bounded text output. See ADE project files, Wiki search
   and the shared session browser for working examples.
 
 ### 4.6. Share a table between consumers
 
-In a source buffer call `emacs-harness-table-open` with a name, column
+In a source buffer call `harness-table-open` with a name, column
 definitions, a local row provider and a list of actions. The provider
 returns entries of the form `(ID VECTOR)`. Use a stable ID that contains
 no private text. Row actions run in the source buffer after another identity
-check. Use `emacs-harness-table-update` from that buffer on data changes.
+check. Use `harness-table-update` from that buffer on data changes.
 
 ```elisp
-(require 'emacs-harness-table)
-(emacs-harness-table-open
+(require 'harness-table)
+(harness-table-open
  "Checklist" [("Item" 28 nil) ("State" 12 nil)]
  (lambda () '(("intro" ["Opening paragraph" "Ready"])
               ("ending" ["Conclusion" "Review"])))
@@ -326,24 +326,24 @@ check. Use `emacs-harness-table-update` from that buffer on data changes.
 
 See the attachment inspector and ADE delivery status for live examples.
 For a command initiating a turn, retain the receipt returned by
-`emacs-harness-chat-submit`. Subscribe with `emacs-harness-delivery-watch`.
+`harness-chat-submit`. Subscribe with `harness-delivery-watch`.
 Registration after settlement still invokes the callback. Distinguish an
 interrupted transport from a definite refusal. For programmatic operations
-use `emacs-harness-chat-submit-isolated` with an explicit attachment list.
+use `harness-chat-submit-isolated` with an explicit attachment list.
 
 ### 4.7. Compose, inspect and review
 
 - Keep one draft in the owning buffer. Write output above its marker
-  through `emacs-harness-ui-output`. Scope transcript searches to
-  `emacs-harness-chat-transcript-end`. For explicit expansion use
-  `emacs-harness-ui-expand-draft`, which checks the original on return.
-- Add a local provider to `emacs-harness-inspect-functions`. Return
-  `emacs-harness-context-item` records with stable opaque IDs, scope, label
+  through `harness-ui-output`. Scope transcript searches to
+  `harness-chat-transcript-end`. For explicit expansion use
+  `harness-ui-expand-draft`, which checks the original on return.
+- Add a local provider to `harness-inspect-functions`. Return
+  `harness-context-item` records with stable opaque IDs, scope, label
   and a lazy preview. Supply a removal function only for entries the
   user can detach. Keep file reads and network access out of the provider.
-- Use `emacs-harness-review-register` for decision providers. Each
-  `emacs-harness-review-item` has an ID, kind, title, optional detail and
-  a visit function. Call `emacs-harness-review-changed` after state changes.
+- Use `harness-review-register` for decision providers. Each
+  `harness-review-item` has an ID, kind, title, optional detail and
+  a visit function. Call `harness-review-changed` after state changes.
   The consumer revalidates the object when visiting. Avoid any action
   that accepts an edit merely because a row was opened.
 - Table actions can specify a fourth element `always` for commands such
@@ -371,7 +371,7 @@ Give the main object, current state and next actions distinct roles. Use semanti
 (defface review-current
   '((t (:inherit highlight :extend t)))
   "Active review object."
-  :group 'emacs-harness)
+  :group 'harness)
 
 (defun review-style-prose ()
   (setq-local line-spacing 0.14)
@@ -438,11 +438,11 @@ During work, the user should see **how to stop and what is happening**, even wit
 Wide window   … · RET steers · Check source · Draft · model
 ```
 
-In [the transcript renderer](../emacs-harness-transcript.el), `emacs-harness-chat--header` passes fields to `emacs-harness-ui-line` in priority order. Fit the primary field first and omit lower-priority fields that would break the line.
+In [the transcript renderer](../lisp/harness-transcript.el), `harness-chat--header` passes fields to `harness-ui-line` in priority order. Fit the primary field first and omit lower-priority fields that would break the line.
 
 ```elisp
-(emacs-harness-ui-format
- (emacs-harness-ui-line 44 "x stop   reading 8s" "2 queued" "Long project title" "75%"))
+(harness-ui-format
+ (harness-ui-line 44 "x stop   reading 8s" "2 queued" "Long project title" "75%"))
 ```
 
 Escape percent signs in mode line format strings derived from projects, replies or filenames. Strip foreign text properties and control characters from arbitrary data. Keep redisplay expressions cheap and side-effect free.
@@ -452,10 +452,10 @@ Use `header-line-format` for the current subject and status, your own `mode-line
 ### 5.5. Vector graphics with a text equivalent
 
 ```elisp
-(insert (emacs-harness-ui-meter 3 5))
+(insert (harness-ui-meter 3 5))
 ```
 
-The [implementation](../emacs-harness-ui.el) builds `[####----] 3/5`. An SVG-capable window can display the first ten characters as an image. The numeric value survives copying and terminal display.
+The [implementation](../lisp/harness-ui.el) builds `[####----] 3/5`. An SVG-capable window can display the first ten characters as an image. The numeric value survives copying and terminal display.
 
 For a task graph store ID, label, status and dependencies per node. Implement `n/p`, visiting and search in a text tree. On wide displays offer a diagram whose hit regions resolve to the same IDs. Cache layout by data, scale and dimensions. Regenerate on relevant changes.
 
@@ -499,7 +499,7 @@ Track simultaneous calls inside Working by toolCallId. Finishing one tool leaves
 | Disconnect | Close pending operations and retain local input | Show cause and retry. Make session replacement explicit |
 | Success | Validate format and freshness, commit once | Distinguish zero matches, failed checks and changed text |
 
-This is a design model. See [ACP](../emacs-harness-acp.el) and the [Harness queue](../emacs-harness.el) for actual handlers. Treat activity notifications separately from final completion.
+This is a design model. See [ACP](../lisp/harness-acp.el) and the [Harness queue](../lisp/harness.el) for actual handlers. Treat activity notifications separately from final completion.
 
 ### 6.2. Combine refreshes while preserving events
 
@@ -513,10 +513,10 @@ This is a design model. See [ACP](../emacs-harness-acp.el) and the [Harness queu
 
 (defun review-event ()
   (cl-incf review-count)
-  (emacs-harness-ui-request-refresh #'review-present 0.08))
+  (harness-ui-request-refresh #'review-present 0.08))
 
 (defun review-end ()
-  (emacs-harness-ui-cancel-refresh)
+  (harness-ui-cancel-refresh)
   (review-present))
 ```
 
@@ -533,19 +533,19 @@ A timer runs at the next opportunity. Idle timers may starve under continuous ty
 ❯ <input>    keep typing here
 ```
 
-In [the transcript renderer](../emacs-harness-transcript.el) study `--insert`, `--dress` and `--clear`. Separate markers track the stream tail and input start. Choose insertion behavior at each boundary. Keep history read-only and prevent its properties from sticking to new input. Format completed lines incrementally.
+In [the transcript renderer](../lisp/harness-transcript.el) study `--insert`, `--dress` and `--clear`. Separate markers track the stream tail and input start. Choose insertion behavior at each boundary. Keep history read-only and prevent its properties from sticking to new input. Format completed lines incrementally.
 
 **Undo.** Inserting 500 history characters before input can leave numeric undo positions pointing into history. Suppressing undo recording for output alone does not move earlier entries. Test typing on both sides of an asynchronous event, then undo and redo.
 
 **Following.** Determine whether the reader was following the tail before inserting. If they are searching older text, increment a new-event count and leave their viewport alone. Check each window independently.
 
-For a writable suffix, insert `emacs-harness-ui-prompt` with read-only
-properties and a nonsticky rear edge. Call `emacs-harness-ui-input` with
-the start marker. Use `emacs-harness-ui-home` for line movement and
-`emacs-harness-ui-expand-draft` for a separate, conflict-checked editor.
-Use `emacs-harness-ui-compose-window` for an independent draft below a
+For a writable suffix, insert `harness-ui-prompt` with read-only
+properties and a nonsticky rear edge. Call `harness-ui-input` with
+the start marker. Use `harness-ui-home` for line movement and
+`harness-ui-expand-draft` for a separate, conflict-checked editor.
+Use `harness-ui-compose-window` for an independent draft below a
 read-only view. For live search, pass buffer ranges to
-`emacs-harness-ui-scan` via `emacs-harness-ui-read-latest`. Stop ranges
+`harness-ui-scan` via `harness-ui-read-latest`. Stop ranges
 at the history marker to exclude unsent text.
 
 ### 6.4. Check the basis of an edit
@@ -580,21 +580,21 @@ Validate all edits in a batch first. Reject ambiguity and overlap, then work bac
 | User option | Preserve old value and locality. Restore if still owned |
 | Hidden panel, live task | Decide whether work continues. Give hiding and cancellation distinct commands |
 
-**Test trap.** In the local Emacs 30.1 build `with-temp-buffer` expanded to a buffer with hooks inhibited. A cleanup test using it misrepresented visible mode behavior. Use `generate-new-buffer`, `unwind-protect` and explicit `kill-buffer` for lifecycle tests. See `emacs-harness-ui-cleanup`.
+**Test trap.** In the local Emacs 30.1 build `with-temp-buffer` expanded to a buffer with hooks inhibited. A cleanup test using it misrepresented visible mode behavior. Use `generate-new-buffer`, `unwind-protect` and explicit `kill-buffer` for lifecycle tests. See `harness-ui-cleanup`.
 
 ### 6.6. When the draft matters more than density
 
-In Harness 0.1.0 on Emacs 30.1 an artificial sequence with explicit boundaries first undid B, then Reply, leaving A behind. This describes one ordering. Today `emacs-harness-ui-output` excludes prefix updates from undo and shifts ordinary undo records for the editable suffix. Two undos now leave Reply with empty input. Tests also cover redo. The technique assumes a single editable suffix and standard Emacs undo records. Try this in a disposable buffer.
+In Harness 0.1.0 on Emacs 30.1 an artificial sequence with explicit boundaries first undid B, then Reply, leaving A behind. This describes one ordering. Today `harness-ui-output` excludes prefix updates from undo and shifts ordinary undo records for the editable suffix. Two undos now leave Reply with empty input. Tests also cover redo. The technique assumes a single editable suffix and standard Emacs undo records. Try this in a disposable buffer.
 
 ```elisp
-(require 'emacs-harness-chat)
+(require 'harness-chat)
 (with-temp-buffer
-  (emacs-harness-chat-mode)
-  (emacs-harness-chat--clear)
+  (harness-chat-mode)
+  (harness-chat--clear)
   (buffer-enable-undo)
   (setq buffer-undo-list nil)
   (insert "A") (undo-boundary)
-  (emacs-harness-chat--insert "Reply\n")
+  (harness-chat--insert "Reply\n")
   (undo-boundary) (insert "B") (undo-boundary)
   (undo-only 1)
   (undo-more 1)
@@ -642,27 +642,27 @@ Type, hide and evaluate again. The draft survives in memory. Recovery after rest
 <a id="applications"></a>
 ### Preview and focus
 
-For short local content call `emacs-harness-ui-preview` with a title and
-plain text. Use `emacs-harness-ui-trail` for header breadcrumbs. It drops
-ancestors first on narrow screens. Use `emacs-harness-ui-heading` for
+For short local content call `harness-ui-preview` with a title and
+plain text. Use `harness-ui-trail` for header breadcrumbs. It drops
+ancestors first on narrow screens. Use `harness-ui-heading` for
 command groups. The action panel supports direct keys, `M-n/M-p`
 between groups, arrow navigation and completion with `/`.
 
-`emacs-harness-ui-panel-plan` chooses a side with sufficient remaining
+`harness-ui-panel-plan` chooses a side with sufficient remaining
 width, a bottom panel with enough source rows, or nil for normal display
-rules. Use `emacs-harness-ui-display` to apply the policy. Before displaying
+rules. Use `harness-ui-display` to apply the policy. Before displaying
 asynchronous content verify the source window, buffer, selection, and
 minibuffer. Loading a preview must never move a reader who has left.
 
-`emacs-harness-ui-page` clamps a page number after deletion. Owned tables
+`harness-ui-page` clamps a page number after deletion. Owned tables
 render 250 entries at once. Actions still resolve IDs from the complete
-source. Use `emacs-harness-table-locate` for a deep link. Sorting applies
+source. Use `harness-table-locate` for a deep link. Sorting applies
 within the rendered page. For large data sets, use a worker cursor like
 the history archive to avoid building the entire source on every action.
 
 ### Directed graphs
 
-Call `emacs-harness-graph-open` from a stable owner buffer. Supply a
+Call `harness-graph-open` from a stable owner buffer. Supply a
 table name, root ID, label function, adjacency function, two direction
 labels, a visitor and a completion provider. The optional final function
 visits an edge in source-to-destination order even on a backlink row.
@@ -671,7 +671,7 @@ and stable IDs. Build expensive indexes outside the drawing callback.
 
 The view starts at two levels and supports one to six. Each direction
 has a 100-row budget. Focus a branch with TAB or jump directly with
-`j` to explore a large graph. Call `emacs-harness-table-update` from the
+`j` to explore a large graph. Call `harness-table-update` from the
 owner when new data arrives. Verify cyclic links, shared descendants,
 removed targets and a high fan-out node. Run `scripts/task-flow.el`
 through `make integration` to exercise both consumers.
@@ -682,22 +682,22 @@ Use separate lifetimes for editable input, published messages and work
 that needs a decision. A restored buffer must never trigger a model call
 on its own.
 
-1. Listen on `emacs-harness-chat-draft-change-hook` in the owner. Schedule
-   one timer per workspace. Read `emacs-harness-chat-input-text` on that
-   timer and write plain values with `emacs-harness-store-write`. Bind
+1. Listen on `harness-chat-draft-change-hook` in the owner. Schedule
+   one timer per workspace. Read `harness-chat-input-text` on that
+   timer and write plain values with `harness-store-write`. Bind
    recipients to durable chat and session IDs. Reopen uncertain work as
    copyable text without destinations.
-2. After explicit opt-in, call `emacs-harness-archive-record` with a
+2. After explicit opt-in, call `harness-archive-record` with a
    directory and an immutable plist containing `:source` and `:text`.
    Exclude replay and progress. Pass the cancel function returned by
-   `emacs-harness-archive-page` through `emacs-harness-ui-read-latest`.
+   `harness-archive-page` through `harness-ui-read-latest`.
    Keep the returned cursor with the query and reset both on filter changes.
-3. For optional task capture require `emacs-harness-task`. Check
-   `emacs-harness-task-create-function` and call it with a title and a
+3. For optional task capture require `harness-task`. Check
+   `harness-task-create-function` and call it with a title and a
    plain descriptor such as `(wiki ROOT ID LINE EXCERPT)`. Register the
-   local visitor in `emacs-harness-task-sources`. Revalidate paths on use.
-   Keep the descriptor out of prompts. Use `emacs-harness-task-depends`
-   and `emacs-harness-task-transition` to enforce prerequisites.
+   local visitor in `harness-task-sources`. Revalidate paths on use.
+   Keep the descriptor out of prompts. Use `harness-task-depends`
+   and `harness-task-transition` to enforce prerequisites.
 4. Test with two chats, an untouched personal draft and a hidden broadcast.
    Interrupt the editor after a checkpoint. Count provider requests before
    and after recovery. Then send one explicit task and verify that the
@@ -724,7 +724,7 @@ keep the latest exchange visible and let `h` expand earlier messages. Put
 tool activity in a separate read-only buffer on `L`. Check that a late reply
 does not steal focus or overwrite an unsent local edit.
 
-`coauthor-margin-refresh` updates a service prefix above the draft. List navigation changes two cards and one highlight. `b` returns to a hidden draft, `o` visits a quote and `q` from the list returns to the interrupted location.
+`harness-coauthor-margin-refresh` updates a service prefix above the draft. List navigation changes two cards and one highlight. `b` returns to a hidden draft, `o` visits a quote and `q` from the list returns to the interrupted location.
 
 ```text
 Draft                         Review
@@ -750,7 +750,7 @@ Review      1 warning · RET diff
 Applied     1 extension · u undo
 ```
 
-The dashboard panel shows these stages inside one request card above the extension cards and fits its key hints to the card at point with `emacs-harness-ui-hints`. It opens beside the work area through `emacs-harness-ui-display`, redraws through `emacs-harness-ui-refresh-view` and sends sources, diffs and requests to `emacs-harness-ui-main-window`. On failure report the last successful stage, what remains on disk and how to see validator output.
+The dashboard panel shows these stages inside one request card above the extension cards and fits its key hints to the card at point with `harness-ui-hints`. It opens beside the work area through `harness-ui-display`, redraws through `harness-ui-refresh-view` and sends sources, diffs and requests to `harness-ui-main-window`. On failure report the last successful stage, what remains on disk and how to see validator output.
 
 ### A next module for task dependencies
 
@@ -794,7 +794,7 @@ From the repository root launch a separate process. This creates a temporary pat
 
 ```sh
 out=$(mktemp -d)
-HARNESS_PROBE="$out/result" emacs -Q -nw -L . -l scripts/ui-probe.el \
+HARNESS_PROBE="$out/result" emacs -Q -nw -L lisp -l scripts/ui-probe.el \
   --eval '(run-at-time 0.4 nil (lambda ()
              (harness-probe-start (getenv "HARNESS_PROBE")
                                   (function kill-emacs))))'
@@ -860,4 +860,4 @@ Show the working window for five seconds, hide it and ask which object was selec
 2. [button.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/button.el), [tabulated-list.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/emacs-lisp/tabulated-list.el) and [vtable.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/emacs-lisp/vtable.el) for actions and tabular data.
 3. [compile.el](https://github.com/emacs-mirror/emacs/blob/emacs-30.1/lisp/progmodes/compile.el) and [Flymake](https://www.gnu.org/software/emacs/manual/html_mono/flymake.html) for navigation between results and source.
 4. [gptel rewrite](https://github.com/karthink/gptel/blob/master/gptel-rewrite.el) and [agent-shell](https://github.com/xenodium/agent-shell) for interactive editing and conversations.
-5. The [lab](../examples/emacs-harness-ui-demo.el), [chat](../emacs-harness-chat.el), [edit display](../emacs-harness-follow.el) and [live actions](../emacs-harness-live.el) for local implementations.
+5. The [lab](../examples/harness-ui-demo.el), [chat](../lisp/harness-chat.el), [edit display](../lisp/harness-follow.el) and [live actions](../lisp/harness-live.el) for local implementations.

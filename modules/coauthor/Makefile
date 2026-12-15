@@ -1,7 +1,7 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
-FILES  = coauthor-notes.el coauthor-text.el coauthor-agent.el \
-         coauthor-margin.el coauthor.el
+FILES  = harness-coauthor-notes.el harness-coauthor-text.el harness-coauthor-agent.el \
+         harness-coauthor-margin.el harness-coauthor.el
 STRAIGHT_BUILD ?= $(HOME)/.emacs.d/straight/build
 LOAD_PATH_EVAL = (when (file-directory-p "$(STRAIGHT_BUILD)") \
   (dolist (d (directory-files "$(STRAIGHT_BUILD)" t "^[^.]")) \
@@ -12,7 +12,7 @@ LOAD_PATH_EVAL = (when (file-directory-p "$(STRAIGHT_BUILD)") \
 all: compile checkdoc test
 
 compile: clean
-	$(EMACS) -Q --batch -L "$(HARNESS_DIR)" -L . \
+	$(EMACS) -Q --batch -L "$(HARNESS_DIR)/lisp" -L . \
 	  --eval '$(LOAD_PATH_EVAL)' \
 	  --eval '(setq byte-compile-error-on-warn t)' \
 	  -f batch-byte-compile $(FILES)
@@ -34,9 +34,9 @@ checkdoc:
 	  $(FILES)
 
 test:
-	$(EMACS) -Q --batch -L "$(HARNESS_DIR)" -L . \
+	$(EMACS) -Q --batch -L "$(HARNESS_DIR)/lisp" -L . \
 	  --eval '$(LOAD_PATH_EVAL)' \
-	  -l test/coauthor-tests.el \
+	  -l test/harness-coauthor-tests.el \
 	  -f ert-run-tests-batch-and-exit
 
 clean:
