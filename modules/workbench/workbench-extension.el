@@ -148,6 +148,9 @@ once unless it is listed as kept off."
   (declare (indent 1) (doc-string 2))
   `(workbench-extension--define ',name ,doc (lambda () ,@body)))
 
+(defvar workbench-extension--owners (make-hash-table :test #'eq)
+  "Commands run so far, each with the extension whose file defines it or `none'.")
+
 (defun workbench-extension--define (name doc body)
   "Record the extension NAME with DOC and BODY, replacing an earlier definition."
   (let ((old (cdr (assq name workbench-extension--all)))
@@ -155,6 +158,8 @@ once unless it is listed as kept off."
               :name name :doc doc :body body
               :file (when-let* ((file (or load-file-name buffer-file-name)))
                       (file-truename file)))))
+    ;; A file loaded again may define its commands anew.
+    (clrhash workbench-extension--owners)
     (workbench-extension--without
      old
      (lambda ()
@@ -202,6 +207,23 @@ was really there.  EXTENSION may be nil, when there is nothing to take back."
     (funcall function)
     (mapc #'workbench-extension--switch-on entangled)))
 
+(defun workbench-extension--next-step (err)
+  "Return what to do about ERR, a signal from an extension, or an empty string."
+  (pcase err
+    (`(file-missing "Cannot open load file" . ,_)
+     ".  No library of that name is installed: describe the function or \
+variable you need to see which file defines it, and drop the `require' if \
+that file is part of Emacs")
+    (`(void-function ,name)
+     (format ".  `%s' is not defined when the extension is switched on: \
+`require' its library at the top of the file, or put this part in \
+`workbench-after'" name))
+    (`(void-variable ,name)
+     (format ".  `%s' was read as a variable.  If you meant the name itself — \
+a function, hook, mode or option — put a quote before it: '%s.  If it is a \
+variable of yours, define it above the extension" name name))
+    (_ "")))
+
 (defun workbench-extension--run (extension body)
   "Run BODY as part of EXTENSION.
 Return non-nil unless it signals, which leaves EXTENSION off and marked
@@ -214,9 +236,13 @@ broken."
        (setf (workbench-extension--record-state extension) 'broken
              (workbench-extension--record-error extension) (error-message-string err))
        (display-warning
-        'workbench (format "The extension `%s' was switched off: %s"
+        'workbench (format "The extension `%s'%s was switched off: %s%s"
                        (workbench-extension--record-name extension)
-                       (error-message-string err)))
+                       (if-let* ((file (workbench-extension--record-file extension)))
+                           (format " in %s" (file-name-nondirectory file))
+                         "")
+                       (error-message-string err)
+                       (workbench-extension--next-step err)))
        nil))))
 
 (defun workbench-extension--switch-on (extension)
@@ -309,12 +335,21 @@ It can only be called while an extension is being switched on."
   "Give the option SYMBOL the VALUE, the way Customize would."
   (funcall (or (get symbol 'custom-set) #'set-default) symbol value))
 
+(defun workbench-extension--named (value function example)
+  "Signal unless VALUE, the first argument of FUNCTION, is a name like EXAMPLE.
+A name written without its quote arrives as what it stands for."
+  (unless (and value (symbolp value))
+    (error "`%s' takes a quoted name such as %s, and got a value instead: %s.  \
+Put the quote before the name" function example
+           (truncate-string-to-width (format "%S" value) 60 nil nil t))))
+
 (defun workbench-set (symbol value)
   "Set the option or variable SYMBOL to VALUE.
 Taken back, it has the value it had.  One that had none yet gets its
 standard value if it is an option.  A plain variable a library has
 defined in the meantime keeps VALUE, since what the library would have
 given it is not known; one nothing defined is unbound again."
+  (workbench-extension--named symbol 'workbench-set "'fill-column")
   (let ((old (and (default-boundp symbol) (list (default-value symbol)))))
     (workbench-effect
      (format "set %s to %S" symbol value)
@@ -328,18 +363,39 @@ given it is not known; one nothing defined is unbound again."
      (list 'variable symbol))))
 
 (defvar workbench-extension-used-function #'ignore
-  "Called with an extension's name when a key it bound runs its command.")
+  "Called with an extension's name each time something it provides is used.
+That is a key it bound, or a command its file defines, however it is run.")
 
 (defvar workbench-extension--bound (make-hash-table :test #'eq)
   "Commands that extensions put on keys, each with its (KEYMAP . NAME) pairs.")
 
+(defun workbench-extension--owner (command)
+  "Return the name of the enabled extension COMMAND comes from, or nil.
+The file is looked up once for each command."
+  (let ((name (or (gethash command workbench-extension--owners)
+                  (puthash command
+                           (or (when-let* ((file (symbol-file command 'defun))
+                                           (source (file-truename
+                                                    (concat (file-name-sans-extension file) ".el"))))
+                                 (car (cl-find source workbench-extension--all :test #'equal
+                                               :key (lambda (cell)
+                                                      (workbench-extension--record-file (cdr cell))))))
+                               'none)
+                           workbench-extension--owners))))
+    (and (not (eq name 'none))
+         (eq 'on (workbench-extension--record-state (cdr (assq name workbench-extension--all))))
+         name)))
+
 (defun workbench-extension--note-use ()
-  "Report the extension whose key ran the current command.
-For every other command this is one hash lookup."
-  (when-let* ((pairs (gethash this-command workbench-extension--bound))
-              (keys (this-single-command-keys)))
-    (pcase-dolist (`(,keymap . ,name) pairs)
-      (when (eq (lookup-key keymap keys) this-command)
+  "Report the extensions whose key or command is being run.
+For a command seen before this is two hash lookups."
+  (when (and this-command (symbolp this-command))
+    (let ((names (when-let* ((pairs (gethash this-command workbench-extension--bound))
+                             (keys (this-single-command-keys)))
+                   (cl-loop for (keymap . name) in pairs
+                            when (eq (lookup-key keymap keys) this-command) collect name)))
+          (owner (workbench-extension--owner this-command)))
+      (dolist (name (delete-dups (if owner (cons owner names) names)))
         (funcall workbench-extension-used-function name)))))
 
 (defun workbench-key (keymap key command)
@@ -355,16 +411,12 @@ binding stands, its use is reported to `workbench-extension-used-function'."
      (format "key %s runs %s" key (if (symbolp command) command "a command"))
      (lambda ()
        (define-key keymap keys command)
-       (when pair
-         (push pair (gethash command workbench-extension--bound))
-         (add-hook 'pre-command-hook #'workbench-extension--note-use)))
+       (when pair (push pair (gethash command workbench-extension--bound))))
      (lambda ()
        (when pair
          (unless (puthash command (delq pair (gethash command workbench-extension--bound))
                           workbench-extension--bound)
-           (remhash command workbench-extension--bound))
-         (when (zerop (hash-table-count workbench-extension--bound))
-           (remove-hook 'pre-command-hook #'workbench-extension--note-use)))
+           (remhash command workbench-extension--bound)))
        (define-key keymap keys (and (not (numberp old)) old)))
      (list 'key keymap keys))))
 
@@ -391,6 +443,7 @@ function is removed unless it was there before, and where it is a
 minor mode it is switched off again in exactly the buffers this extension
 switched it on in — those open then and those opened since, but not
 one where it was on already, or where you switched it on yourself."
+  (workbench-extension--named hook 'workbench-hook "'text-mode-hook")
   (let* ((was (and (default-boundp hook) (memq function (default-value hook))))
          (depth (pcase depth ('nil 0) ('t 90) (_ depth)))
          (on-p (lambda () (and (symbolp function) (boundp function)
@@ -426,6 +479,11 @@ one where it was on already, or where you switched it on yourself."
 (defun workbench-advice (symbol how function)
   "Advise SYMBOL with FUNCTION, HOW as for `advice-add'.
 Taken back, the advice is removed, unless it was there before."
+  (workbench-extension--named symbol 'workbench-advice "'find-file")
+  (unless (keywordp how)
+    (error "`workbench-advice' takes the place as a keyword: (workbench-advice \
+'%s :around #'my-function), with :around, :before, :after, :override or \
+:filter-return; it got %S" symbol how))
   (let ((was (advice-member-p function symbol)))
     (workbench-effect
      (format "%s advised %s by %s" symbol how function)
@@ -435,6 +493,8 @@ Taken back, the advice is removed, unless it was there before."
 
 (defun workbench-extension--switch (mode on)
   "Switch the minor mode MODE on when ON is non-nil, off otherwise."
+  (workbench-extension--named mode (if on 'workbench-enable 'workbench-disable)
+                             "'global-auto-revert-mode")
   ;; Said in full: whoever wrote the extension reads this to put it right.
   (unless (fboundp mode)
     (error "No mode is called `%s'%s" mode
@@ -459,6 +519,7 @@ Taken back, the advice is removed, unless it was there before."
 (defun workbench-add (list-variable element &optional append)
   "Add ELEMENT to the list in LIST-VARIABLE, at the end when APPEND.
 Taken back, it is removed, unless it was there before."
+  (workbench-extension--named list-variable 'workbench-add "'auto-mode-alist")
   (let ((was (and (boundp list-variable)
                   (member element (symbol-value list-variable)))))
     (workbench-effect
@@ -479,15 +540,28 @@ Taken back, the timer is cancelled."
   "Run BODY, more of the extension being switched on, once FEATURE is loaded.
 For effects on what a library defines — its keymaps, its options'
 setters — that must wait for it.  BODY is skipped if the extension has been
-switched off by then."
+switched off by then.  FEATURE is a library's name, quoted or bare."
   (declare (indent 1))
-  `(workbench-extension--after ,feature (lambda () ,@body)))
+  `(workbench-extension--after
+    ;; A bare name is what `use-package' taught everyone to write.
+    ,(if (and feature (symbolp feature))
+         `(condition-case nil ,feature (void-variable ',feature))
+       feature)
+    (lambda () ,@body)))
 
 (defun workbench-extension--after (feature body)
   "Run BODY as part of the extension being switched on once FEATURE is loaded."
   (let* ((extension (or workbench-extension--current
                    (error "`workbench-after' belongs in a `workbench-extension'")))
          (generation (workbench-extension--record-generation extension)))
+    ;; Waiting for a library that does not exist looks like success.
+    (unless (or (featurep feature) (locate-library (symbol-name feature)))
+      (display-warning
+       'workbench
+       (format "The extension `%s' waits with `workbench-after' for the library \
+`%s', and none of that name is installed, so that part never runs.  If what it \
+uses is defined already (describe it to see where), write it without \
+`workbench-after'" (workbench-extension--record-name extension) feature)))
     (with-eval-after-load feature
       (cond
        ;; Loaded already: this is simply the next part of the body.

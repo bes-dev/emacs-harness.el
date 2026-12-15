@@ -425,7 +425,7 @@ to the submitted turn, even if the user later opens another chat.
 
 ## Access to the editor
 
-Full project chat offers all nine built-ins to the connected agent.
+Full project chat offers all ten built-ins to the connected agent.
 Pass `:tools nil` for no editor access. Queued and one-shot requests
 have no editor tools by default. The agent's **native** tools are a
 separate setting. The module example restricts both layers.
@@ -438,6 +438,7 @@ separate setting. The module example restricts both layers.
 | look / messages | Visible windows, minibuffer, echo area, recent messages and warnings |
 | replace_selection | Exact original required, change grouped and journaled for undo |
 | eval | Live editor Lisp, or pure computation in a separate Emacs with the optional isolated flag |
+| ask_user | A question with options, answered in the minibuffer. You can type an answer of your own. |
 
 Use the full chat only with an agent you trust. Window text, variable
 values and messages can contain sensitive data. Lisp evaluation can

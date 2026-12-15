@@ -101,8 +101,11 @@
   (workbench--abandon))
 
 (add-hook 'workbench-changed-hook #'workbench-dashboard-refresh)
+(add-hook 'emacs-harness-activity-hook #'workbench-dashboard--activity)
 (setq workbench-extension-used-function
       (lambda (name) (workbench-ledger-record 'used (symbol-name name))))
+(add-hook 'pre-command-hook #'workbench-extension--note-use)
+(add-hook 'emacs-harness-review-change-hook #'workbench-dashboard-refresh)
 (add-hook 'kill-emacs-hook #'workbench--cleanup)
 
 (defun workbench--capabilities (&rest _)
@@ -130,9 +133,11 @@ for something the editor may already do, and run an existing command with eval."
 (defun workbench-unload-function ()
   "Detach Workbench without deleting chat drafts or reverting pending work."
   (remove-hook 'workbench-changed-hook #'workbench-dashboard-refresh)
+  (remove-hook 'emacs-harness-activity-hook #'workbench-dashboard--activity)
   (setq emacs-harness-tools (delq workbench--capabilities-tool emacs-harness-tools))
   (setq workbench-extension-used-function #'ignore)
   (remove-hook 'pre-command-hook #'workbench-extension--note-use)
+  (remove-hook 'emacs-harness-review-change-hook #'workbench-dashboard-refresh)
   (workbench-ledger-flush)
   (remove-hook 'kill-emacs-hook #'workbench--cleanup)
   (remove-hook 'kill-emacs-query-functions #'workbench--history-ready-to-exit)

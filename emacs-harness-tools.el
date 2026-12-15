@@ -398,8 +398,48 @@ unfinished asynchronous work, or nil."
                (insert replacement)))))
         (format "Replaced %d characters in %s" (- end beg) (buffer-name))))))
 
+(defun emacs-harness-tools--ask (args)
+  "Put the questions in ARGS to the person and return what they chose.
+Each question has `:question' and `:options', each option a `:label' and
+a `:description'.  Anything may be typed instead of an option."
+  (let ((questions (plist-get args :questions)))
+    ;; Models send the list either as it is or as JSON text of it.
+    (when (stringp questions)
+      (setq questions (json-parse-string questions :object-type 'plist)))
+    (if noninteractive
+        "Nobody is here to answer.  Make the reasonable choice and say which you made."
+      (mapconcat
+       (lambda (question)
+         (let* ((options (mapcar (lambda (option)
+                                   (cons (plist-get option :label)
+                                         (plist-get option :description)))
+                                 (plist-get question :options)))
+                (completion-extra-properties
+                 (list :annotation-function
+                       (lambda (label)
+                         (when-let* ((about (cdr (assoc label options))))
+                           (concat "  " about)))))
+                (asked (plist-get question :question)))
+           (format "%s\n=> %s" asked
+                   (completing-read (concat asked " ") options))))
+       questions "\n\n"))))
+
 (defconst emacs-harness-tools
   (list
+   (emacs-harness-tool
+    "ask_user"
+    "Ask the person when the request leaves a choice that is theirs: a key \
+that is already taken, two readings of what they want. Give each question two \
+to four options. Find out with the other tools what they can tell you first."
+    '(:questions
+      (:type "array"
+       :items (:type "object"
+               :properties (:question (:type "string")
+                            :options (:type "array"
+                                      :items (:type "object"
+                                              :properties (:label (:type "string")
+                                                           :description (:type "string"))))))))
+    '("questions") #'emacs-harness-tools--ask :acting t)
    (emacs-harness-tool
     "context" "Read the originating selection or line, mode and cursor position."
     nil nil #'emacs-harness-tools--context)

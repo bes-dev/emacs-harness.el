@@ -93,9 +93,16 @@ a parallel one; delete what your change makes obsolete.
 - What the configuration already has outside `%s' stays where it is; edit \
 it in place when an extension is about it. `init.el' stays a thin bootstrap.
 - Every definition gets a docstring whose first line is a full sentence.
-- Check before you write, not after: is the key free, does the option \
-exist, what is its value now. An extension file goes live only once your turn has \
-ended, so the tools cannot show you its effect.
+- Check before you write: is the key free, does the option exist, what is \
+its value now. An extension file goes live only once your turn has ended, so \
+`eval' cannot show you its effect, and defining an extension through `eval' \
+changes the user's running Emacs: never do that.
+- After writing, call the `check' tool. It runs the check that decides \
+whether your change is accepted and says what to fix. Do not start Emacs \
+yourself to test.
+- Extension files are loaded one by one in name order and cannot `require' \
+each other. Definitions that several extensions share go in one file, with \
+those extensions.
 - Finish with a short report in the user's language: what changed, the \
 exact keys and commands, and what you considered and rejected.
 

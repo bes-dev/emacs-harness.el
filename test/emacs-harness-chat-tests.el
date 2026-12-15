@@ -465,5 +465,27 @@ docs at https://example.com/docs." file))
     (should-not (member emacs-harness-busy--indicator global-mode-string))
     (should-not emacs-harness-activity-hook)))
 
+(ert-deftest emacs-harness-tools-ask-puts-a-choice-to-the-person ()
+  "The question tool takes the list as data or as JSON text, and says when nobody is there."
+  (let ((questions [(:question "Which key?"
+                     :options [(:label "Replace" :description "Take C-c w.")
+                               (:label "Another" :description "Keep it.")])])
+        asked)
+    (should (string-search "Nobody is here"
+                           (emacs-harness-tools--ask (list :questions questions))))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (prompt collection &rest _)
+                 (setq asked (list prompt (mapcar #'car collection)))
+                 "Replace")))
+      (let ((noninteractive nil))
+        (should (equal (emacs-harness-tools--ask (list :questions questions))
+                       "Which key?\n=> Replace"))
+        (should (equal asked '("Which key? " ("Replace" "Another"))))
+        (should (equal (emacs-harness-tools--ask
+                        (list :questions (json-serialize questions)))
+                       "Which key?\n=> Replace"))))
+    (should (assoc "ask_user" (mapcar (lambda (tool) (list (plist-get tool :name)))
+                                      emacs-harness-tools)))))
+
 (provide 'emacs-harness-chat-tests)
 ;;; emacs-harness-chat-tests.el ends here

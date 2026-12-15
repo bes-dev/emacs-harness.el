@@ -296,14 +296,14 @@ That is what could not be taken back, and what would never take effect."
 
 (defun workbench-validate-scan (request)
   "Read changed Lisp files from REQUEST, deferring live names to the editor."
-  (pcase-let ((`(,files ,extensions ,parens) request)
+  (pcase-let ((`(,files ,extensions ,parens ,weighed) request)
               (definitions nil))
     (let ((workbench-validate--check-name
            (lambda (name file)
              (when (symbolp name) (push (cons name file) definitions))
              nil)))
       (list (mapcan #'workbench-validate-reversible extensions)
-            definitions (workbench-validate-heavy files)
+            definitions (workbench-validate-heavy weighed)
             (when parens (workbench-validate--parens files))))))
 
 (defun workbench-validate--like-here ()
@@ -333,7 +333,9 @@ the other, and what it calls is only missing if it is missing then."
   (let (features)
     (cl-labels ((walk (form)
                   (pcase form
-                    (`(,(or 'require 'workbench-after) (quote ,feature) . ,rest)
+                    ;; `workbench-after' also takes the name bare.
+                    ((or `(,(or 'require 'workbench-after) (quote ,feature) . ,rest)
+                         `(workbench-after ,(and (pred symbolp) (pred identity) feature) . ,rest))
                      (cl-pushnew feature features)
                      (mapc #'walk rest))
                     ((pred consp)
@@ -369,9 +371,11 @@ is none of them."
   (let (said (start 0))
     ;; `use-package' turns a failed install into a warning and carries on,
     ;; so the start looks clean and the extension does nothing.
-    (when (string-match "^\\(?:Warning (workbench)\\|Error (use-package)\\): \\(.*\\)"
-                        output)
-      (push (match-string 1 output) said))
+    (while (string-match "^\\(?:Warning (workbench)\\|Error (use-package)\\): \\(.*\\)"
+                         output start)
+      (setq start (match-end 0))
+      (cl-pushnew (match-string 1 output) said :test #'equal))
+    (setq start 0)
     (while (string-match "^workbench-undefined: \\(.*\\)" output start)
       (setq start (match-end 0))
       (cl-pushnew (match-string 1 output) said :test #'equal))

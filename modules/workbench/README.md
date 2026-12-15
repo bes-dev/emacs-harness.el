@@ -80,15 +80,77 @@ requests only.
 
 ## Dashboard
 
-Use `n/p` or arrows to move, `g` to refresh and `q` to return. The
-dashboard reads local state. Git history opens on demand in a separate
-read-only buffer.
+`C-c g l` opens the dashboard as a panel beside your work: on the right
+when the frame is wide enough, otherwise below. Press it again or `q` to
+leave. The panel follows a request without taking focus or moving your
+cursor. A closed panel stays closed and shows the current state when you
+reopen it.
 
-| Row | Keys |
+```text
+ Workbench · Needs you
+
+ Needs you
+   wrap prose softly and bind it
+     ✓ Drafted   2 files · soft-wrap.el, init.el
+     ✓ Checked   A clean Emacs starts with it
+     ● Review    Waiting for your decision
+
+ Quick command
+   workbench-cmd/upcase-title
+     Ready to run again in your buffer
+
+ ▾ Extensions · 1 of 2 on
+   ● soft-wrap · C-c w · used 6×
+     Wrap prose softly in text modes.
+   ○ dark · off
+     Use a dark theme after sunset.
+
+ ▾ Files · 1 not reversible yet
+   init.el
+     Entry point
+
+ ▸ Emacs now · 11 modes · 2 on every key
+
+ ▸ Earlier · 3 in this session
+
+ Without a model
+   [######--] 9/11 actions
+
+ ? more · d diff · a apply · r reject · t try
+```
+
+The request is one card: what you asked, then a fact you can check for
+each stage. While the agent works the card shows what it reports. After
+the request ends the card says how: applied, rejected, failed, answered
+or undone. An extension card shows its state, the keys it binds and how
+often it was used. The last card shows how much of the recorded work
+needed no model.
+
+Three more sections appear when they have something to say. **Also
+waiting** lists decisions that wait in other Harness views, such as a
+proposed edit in Coauthor. **Emacs now** lists what is in effect in the
+running editor, whoever switched it on: global modes, functions run on
+every key, timers and loaded packages. **Earlier** lists how the previous
+requests of this session ended. The last two start folded.
+
+The line at the bottom lists the keys for the card under the cursor.
+While a change waits for you, the decision keys come first wherever the
+cursor is. Use `n/p` or arrows to move between cards, `TAB` to fold a
+section, `/` to search the panel and `g` to reload. Long text wraps under its card. Sources, diffs
+and the chat open in the work area, and requests sent from the panel act
+on the buffer there.
+
+| Card | Keys |
 |---|---|
+| Request | `RET` opens the review, or the chat while the agent works. `SPC` shows the request, files and validation in full. During review `t` tries the change, `a` applies it and `r` rejects it. |
+| Quick command | `RET` runs it again in your buffer. `SPC` shows its code. `p` keeps it as an extension. |
 | Extension | `RET` opens source. `SPC` previews effects, errors and overlapping extensions. `t` toggles. `l` shows file history. `D` asks before deleting the managed file. |
 | File | A Lisp file the session loaded from the configuration root outside the managed directory. `RET` opens it. `l` shows its history. `A` asks the agent to rewrite it as reversible extensions, through the usual review. |
-| Any | `N` starts a request. `c` opens chat. `d` reviews changes. `v` shows diagnostics. `m` shows the manual. `j` shows the journal. `h` shows configuration history. `u` undoes. |
+| Also waiting | `RET` goes to the decision in its own view. |
+| Emacs now | `RET` lists every entry with where it is defined: a configuration file, a package or Emacs. |
+| Earlier | `SPC` shows the request and how it ended. |
+| Without a model | `RET` opens the usage report. |
+| Any | `N` starts a request. `!` generates a quick command. `c` opens chat. `k` stops. `d` reviews changes. `u` undoes. `v` shows diagnostics, `m` the manual, `s` usage, `j` the journal and `h` configuration history. |
 
 Diagnostics report startup time, the number of functions run on every key,
 the Harness modules loaded, the tools agents are offered, reviews pending
@@ -99,6 +161,12 @@ the effects it recorded.
 Every Harness agent is offered the manual as the `capabilities` tool, so
 a project chat can use a command you already have instead of writing it
 again.
+
+The configuration's own agent also has a `check` tool. It runs the check
+that decides whether a change is accepted and answers with the verdict
+before the agent hands the change over. A failed extension is reported
+with its file and the next step. When a request collides with what is
+there, such as a key that is taken, the agent can ask you with `ask_user`.
 
 ## Quick commands
 
@@ -115,16 +183,17 @@ as a persistent extension, through the usual validation and review.
 `C-c g r` reads the local ledger and shows, in total and per week, how
 many actions called a model and how many ran code that already existed.
 Requests, repairs and generated commands count as model work. Reruns of a
-quick command and presses of a key bound with `workbench-key` count as
-local work. The report also ranks extensions by use of their keys and
-lists enabled extensions with no recorded use, which are candidates for
-removal.
+quick command and uses of an extension count as local work. An extension
+is used when a key it bound with `workbench-key` is pressed or a command
+its file defines is run, by key or by `M-x`. The report also ranks
+extensions by use and lists the ones that bind keys nobody pressed, which
+are candidates for removal.
 
 The ledger stores counts, extension names and generated command names in
 `workbench-ledger/` under your Emacs directory. It stores no request text
 and never leaves your machine. Set `workbench-ledger-directory` to `nil`
-to record nothing. An extension that sets options or hooks without
-binding a key has no measurable use and always appears as unused.
+to record nothing. An extension that only sets options or hooks has no
+use to count. It is never listed as unused.
 
 ## Write an extension
 
@@ -185,6 +254,12 @@ extensions for the current session. It cannot reverse arbitrary Lisp,
 effects already executed by hooks, installed packages or external
 processes. Workbench only attributes selected new files to the current
 request.
+
+Validation shows that Emacs starts with the change. It does not show that
+the change does what you asked: read the diff. Lisp the agent adds to
+files outside the extension directory is not compiled for missing
+functions. While it works, the agent can evaluate Lisp in your running
+session to look things up.
 
 Validation and risky-function screening are best-effort checks. Evaluating
 generated Lisp and running an agent can affect your editor and filesystem.

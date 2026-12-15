@@ -115,6 +115,16 @@ Return plain text.  Use `emacs-harness-ui-format' in a mode line."
 (defface emacs-harness-ui-heading '((t :inherit font-lock-keyword-face :weight bold))
   "Section headings for action panels and previews." :group 'emacs)
 
+(defun emacs-harness-ui--hide-line-numbers ()
+  "Switch line numbers off again in a view that is not a file."
+  (when (bound-and-true-p display-line-numbers-mode)
+    (display-line-numbers-mode -1)))
+
+(defun emacs-harness-ui-no-line-numbers ()
+  "Keep line numbers out of the current view, also when they are on globally.
+Call it from the body of the view's major mode."
+  (add-hook 'display-line-numbers-mode-hook #'emacs-harness-ui--hide-line-numbers nil t))
+
 (defun emacs-harness-ui-trail (&rest items)
   "Fit the most specific end of ITEMS into the current window."
   (let* ((width (max 1 (- (window-body-width) 3)))

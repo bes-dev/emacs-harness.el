@@ -45,7 +45,8 @@
           (warning-suppress-log-types '((workbench)))
           (workbench--changed nil) (workbench--created nil) (workbench--verdict nil)
           (workbench--pre nil) (workbench--pre-untracked nil) (workbench--repairs 0) (workbench--tried nil)
-          (workbench--request nil) (emacs-harness-journal nil) (workbench--state 'idle))
+          (workbench--request nil) (emacs-harness-journal nil) (workbench--state 'idle)
+          (workbench--outcome nil) (workbench--current-command nil) (workbench--recent nil))
      (unwind-protect
          (progn
            (workbench--git "init" "-q")
@@ -876,11 +877,12 @@ The effect is gone with the revert; undo must not error or strand it."
     (save-window-excursion
       (workbench-dashboard)
       (set-buffer "*Workbench*")
-      (goto-char (point-min))
-      (should (string-match-p "Enabled +five +Five\\." (buffer-string)))
+      (workbench-tests--card 'five)
+      (should (string-search "● five\n     Five." (buffer-string)))
       (workbench-dashboard-toggle)
       (should (= workbench-tests--option 1))
-      (should (string-match-p "Disabled +five" (buffer-string)))
+      (should (equal (workbench-dashboard--id) 'five))
+      (should (string-search "○ five · off" (buffer-string)))
       (kill-buffer))
     (should (equal (workbench--git "log" "-1" "--format=%s") "workbench: switch five off"))
     (should (equal (workbench-extension-disabled) '(five)))
@@ -1298,10 +1300,12 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
       (setq workbench--state 'validating)
       (cl-letf (((symbol-function 'workbench--judged) (lambda (_) (setq judged t))))
         (workbench--validate)
-        (let ((process workbench--validation))
-          (should (process-live-p process))
+        (let ((child (lambda () (cl-find "workbench-validate" (process-list)
+                                         :key #'process-name :test #'string-prefix-p))))
+          (should (functionp workbench--validation))
+          (should (funcall child))
           (workbench--abandon)
-          (should-not (process-live-p process))
+          (should-not (funcall child))
           (accept-process-output nil 0.2)))
       (should-not judged)
       (should-not workbench--changed)
@@ -1458,7 +1462,8 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
     (save-window-excursion
       (workbench-dashboard)
       (set-buffer "*Workbench*")
-      (goto-char (point-min))
+      (workbench-tests--card 'bad)
+      (should (string-search "✗ bad · failed\n     No" (buffer-string)))
       (let (said)
         (cl-letf (((symbol-function 'message)
                    (lambda (format &rest args) (setq said (apply #'format format args)))))
@@ -1575,17 +1580,25 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 (ert-deftest workbench-keyboard-review-and-empty-dashboard ()
   (with-temp-buffer
     (workbench-dashboard-mode)
-    (should (eq (key-binding "N") #'workbench))
+    (should (eq (key-binding "N") #'workbench-dashboard-request))
+    (should (eq (key-binding "a") #'workbench-apply))
     (should (eq (key-binding "?") #'emacs-harness-ui-choose))
     (should-not (assoc "Forget" (emacs-harness-ui-available)))
-    (setq tabulated-list-entries '((first ["" "Test" "An extension"])
-                                   ("init.el" ["" "init.el" "A file"])))
-    (tabulated-list-print)
-    (goto-char (point-min))
+    (should (eq (key-binding "n") #'workbench-dashboard-next))
+    (should (eq (key-binding (kbd "TAB")) #'workbench-dashboard-fold))
+    (let ((inhibit-read-only t))
+      (workbench-dashboard--card 'first "first")
+      (workbench-dashboard--card "init.el" "init.el")
+      (setq workbench-dashboard--rows (nreverse workbench-dashboard--rows)))
+    (workbench-tests--card 'first)
     (should (assoc "Toggle" (emacs-harness-ui-available)))
-    (forward-line 1)
+    (workbench-dashboard-next)
     (should-not (assoc "Toggle" (emacs-harness-ui-available)))
-    (should (assoc "Adopt as extensions" (emacs-harness-ui-available))))
+    (should (assoc "Adopt as extensions" (emacs-harness-ui-available)))
+    (workbench-dashboard-next)
+    (should (equal (workbench-dashboard--id) "init.el"))
+    (workbench-dashboard-previous)
+    (should (equal (workbench-dashboard--id) 'first)))
   (with-temp-buffer
     (workbench-diff-mode)
     (let ((workbench--state 'idle))
@@ -1601,9 +1614,8 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
     (workbench--refresh '("workbench.d/five.el"))
     (with-temp-buffer
       (workbench-dashboard-mode)
-      (workbench-dashboard--fill)
-      (tabulated-list-print)
-      (goto-char (point-min))
+      (workbench-dashboard--draw)
+      (workbench-tests--card 'five)
       (cl-letf (((symbol-function 'yes-or-no-p)
                  (lambda (_) (workbench-tests--write "workbench.d/five.el" ";; changed\n") t)))
         (should-error (workbench-dashboard-forget) :type 'user-error))
@@ -1861,7 +1873,7 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
     (should (string-search "75% of this work needed no model." report))
     (should (string-search "2026-W51        3      9" report))
     (should (string-search "      5  wrap" report))
-    (should (string-search "Enabled, no recorded use\n  dark" report))
+    (should (string-search "Keys bound, never used\n  dark" report))
     (should (equal (workbench-ledger--report nil nil) "Nothing recorded yet.\n"))))
 
 (ert-deftest workbench-extension-key-use-is-reported-while-the-binding-stands ()
@@ -1882,8 +1894,28 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
       (workbench-extension-off 'keyed)
       (funcall press keys 'forward-char)
       (should (equal used '(keyed)))
-      (should-not (memq #'workbench-extension--note-use (default-value 'pre-command-hook)))
       (should (zerop (hash-table-count workbench-extension--bound))))))
+
+(ert-deftest workbench-extension-command-use-is-reported-however-it-is-run ()
+  "A command an extension's file defines counts by M-x too, while it is on."
+  (workbench-tests--with-repo
+    (workbench-tests--write
+     "workbench.d/owned.el"
+     "(defun workbench-tests-owned () (interactive))
+(workbench-extension owned \"Own a command.\" (ignore))\n")
+    (workbench--refresh '("workbench.d/owned.el"))
+    (let* (used
+           (workbench-extension-used-function (lambda (name) (push name used)))
+           (run (lambda (command)
+                  (let ((this-command command)) (workbench-extension--note-use)))))
+      (funcall run 'workbench-tests-owned)
+      (funcall run 'forward-char)
+      (funcall run 'workbench-tests-owned)
+      (should (equal used '(owned owned)))
+      (should (eq 'none (gethash 'forward-char workbench-extension--owners)))
+      (workbench-extension-off 'owned)
+      (funcall run 'workbench-tests-owned)
+      (should (equal used '(owned owned))))))
 
 (ert-deftest workbench-keep-command-asks-for-the-latest-one-as-an-extension ()
   "The command a model wrote once goes through the usual request and review."
@@ -1895,6 +1927,310 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
       (workbench-keep-command)
       (should (string-search "persistent extension" asked))
       (should (string-search "(defun workbench-cmd/up () (interactive))" asked)))))
+
+;;;; The panel: cards that follow a request
+
+(defun workbench-tests--card (id)
+  "Move to the card ID of the panel in the current buffer."
+  (goto-char (or (car (rassoc id workbench-dashboard--rows)) (error "No card %S" id))))
+
+(defun workbench-tests--panel ()
+  "Return the text of a freshly drawn panel, without faces."
+  (with-temp-buffer
+    (workbench-dashboard-mode)
+    (workbench-dashboard--draw)
+    (buffer-substring-no-properties (point-min) (point-max))))
+
+(ert-deftest workbench-panel-names-each-stage-with-a-fact ()
+  "A request is one card: what was asked, then a fact to check for each stage."
+  (workbench-tests--with-repo
+    (let ((workbench--request "wrap prose") (workbench--changed '("workbench.d/wrap.el" "init.el"))
+          (workbench--command-session nil) (workbench--state 'thinking))
+      (should (string-prefix-p "\n In progress\n   wrap prose\n     ● Working   The agent is drafting\n\n ▾ Extensions · none yet\n   Press N and say what Emacs should do.\n"
+                               (workbench-tests--panel)))
+      (setq workbench--state 'validating)
+      (should (string-search "   wrap prose\n     ✓ Drafted   2 files · wrap.el, init.el\n     ● Checking  Starting a clean Emacs…\n"
+                             (workbench-tests--panel)))
+      (setq workbench--state 'reviewing workbench--verdict '(t . "starts\nclean")
+            workbench--cautions '(post-command-hook))
+      (should (string-search "\n Needs you\n   wrap prose\n     ✓ Drafted   2 files · wrap.el, init.el\n     ✓ Checked   starts clean\n     ! Caution   post-command-hook can slow every key\n     ● Review    Waiting for your decision\n"
+                             (workbench-tests--panel)))
+      (setq workbench--tried '("workbench.d/wrap.el") workbench--verdict '(nil . "void-function x")
+            workbench--cautions nil)
+      (should (string-search "     ✗ Failed    void-function x\n     ● Live      On in this session, not committed\n"
+                             (workbench-tests--panel)))
+      (setq workbench--state 'idle workbench--outcome '("Applied" . "workbench.d/wrap.el"))
+      (should (string-search "\n Last request\n   wrap prose\n     ✓ Applied   workbench.d/wrap.el\n"
+                             (workbench-tests--panel)))
+      (setq workbench--outcome nil
+            workbench--current-command (list 'workbench-cmd/up #'ignore "(defun workbench-cmd/up ())"))
+      (should (string-prefix-p "\n Quick command\n   workbench-cmd/up\n     Ready to run again in your buffer\n\n ▾ Extensions"
+                               (workbench-tests--panel))))))
+
+(ert-deftest workbench-panel-shows-keys-use-and-what-needs-no-model ()
+  "An extension says which keys it gives and how often they were used."
+  (workbench-tests--with-repo
+    (workbench-extension keyed "Wrap prose softly."
+      (workbench-key workbench-tests--map "C-c d" #'forward-char))
+    (workbench-extension quiet "Second." (workbench-set 'workbench-tests--option 5))
+    (workbench-extension-off 'quiet)
+    (with-temp-buffer
+      (workbench-dashboard-mode)
+      (setq workbench-dashboard--usage '(2 6 ("keyed" . 6)))
+      (workbench-dashboard--draw)
+      (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+        (should (string-search " ▾ Extensions · 1 of 2 on\n" text))
+        (should (string-search "   ● keyed · C-c d · used 6×\n     Wrap prose softly.\n" text))
+        (should (string-search "   ○ quiet · off\n     Second.\n" text))
+        (should (string-search "\n Without a model\n   [######--] 6/8 actions\n" text)))
+      (workbench-tests--card 'keyed)
+      (should (string-search "t off" (workbench-dashboard--keys)))
+      (workbench-tests--card 'quiet)
+      (should (string-search "t on" (workbench-dashboard--keys)))
+      (workbench-tests--card '(usage))
+      (cl-letf (((symbol-function 'workbench-usage) (lambda () (interactive) 'report)))
+        (should (eq (workbench-dashboard-visit) 'report))))))
+
+(ert-deftest workbench-panel-cards-predict-the-verb ()
+  "RET, SPC and t act on the card at point, and the hints lead with the decision."
+  (workbench-tests--with-repo
+    (let ((workbench--request "wrap prose") (workbench--changed '("workbench.d/wrap.el"))
+          (workbench--verdict '(t . "starts clean")) (workbench--state 'reviewing)
+          (workbench--current-command (list 'workbench-cmd/up #'ignore "(defun workbench-cmd/up ())"))
+          (workbench--command-session nil)
+          calls)
+      (with-temp-buffer
+        (workbench-dashboard-mode)
+        (workbench-dashboard--draw)
+        (should (equal (workbench-dashboard--id) '(change)))
+        (should (assoc "Apply change" (emacs-harness-ui-available)))
+        (should (string-search "d diff · a apply · r reject · t try" (workbench-dashboard--keys)))
+        (cl-letf (((symbol-function 'workbench-diff) (lambda () (push 'diff calls)))
+                  ((symbol-function 'workbench-try) (lambda () (push 'try calls)))
+                  ((symbol-function 'workbench-run-command)
+                   (lambda () (interactive) (push 'run calls)))
+                  ((symbol-function 'emacs-harness-ui-preview)
+                   (lambda (title body) (push (list title body) calls))))
+          (workbench-dashboard-visit)
+          (workbench-dashboard-toggle)
+          (workbench-dashboard-effects)
+          (should (equal (caar calls) "Change"))
+          (should (string-search "Validation passed\n  starts clean" (cadar calls)))
+          (workbench-dashboard-next)
+          (should (equal (workbench-dashboard--id) '(command)))
+          (should (assoc "Keep as extension" (emacs-harness-ui-available)))
+          ;; The decision stays in the hints wherever the cursor is.
+          (should (string-search "d diff · a apply · r reject · RET run · p keep"
+                                 (workbench-dashboard--keys)))
+          (workbench-dashboard-visit)
+          (workbench-dashboard-effects)
+          (should (equal (car calls) '("Quick command" "(defun workbench-cmd/up ())")))
+          (should (equal (seq-filter #'symbolp calls) '(run try diff))))
+        (let ((workbench--state 'thinking))
+          (should (string-search "k stop · c chat" (workbench-dashboard--keys))))))))
+
+(ert-deftest workbench-panel-follows-the-request-without-taking-focus ()
+  "A state change redraws a visible panel in place; a hidden one is left alone."
+  (workbench-tests--with-repo
+    (workbench-extension keyed "Wrap prose softly." (workbench-set 'workbench-tests--option 5))
+    (let ((workbench--request "wrap prose") (workbench--command-session nil)
+          (wconfig (current-window-configuration)))
+      (unwind-protect
+          (cl-letf (((symbol-function 'run-at-time)
+                     (lambda (_time _repeat function &rest args) (apply function args) nil)))
+            (workbench-dashboard)
+            (let ((panel (get-buffer "*Workbench*")) (window (selected-window)))
+              (should (eq (window-buffer window) panel))
+              (should (window-parameter window 'window-side))
+              (workbench-tests--card 'keyed)
+              (set-window-point window (point))
+              (select-window (emacs-harness-ui-main-window))
+              (workbench--set-state 'thinking)
+              (should-not (eq (selected-window) window))
+              (with-current-buffer panel
+                (should (string-search "The agent is drafting" (buffer-string)))
+                ;; The cursor is still on the card it was on, three lines lower.
+                (should (equal (get-text-property (window-point window) 'workbench-row) 'keyed)))
+              ;; What the chat reports while it works is shown as it comes.
+              (with-current-buffer (get-buffer-create workbench-buffer)
+                (emacs-harness-publish 'working "Reading init.el"))
+              (should (string-search "● Working   Reading init.el"
+                                     (with-current-buffer panel (buffer-string))))
+              (delete-window window)
+              (workbench--set-state 'idle)
+              (should (string-search "Reading init.el"
+                                     (with-current-buffer panel (buffer-string))))
+              ;; Opening it again shows where things are now; once more leaves.
+              (workbench-dashboard)
+              (should-not (string-search "Reading init.el" (buffer-string)))
+              (workbench-dashboard)
+              (should-not (get-buffer-window panel))))
+        (set-window-configuration wconfig)
+        (dolist (name (list "*Workbench*" workbench-buffer))
+          (when (get-buffer name) (kill-buffer name)))))))
+
+(ert-deftest workbench-panel-is-not-a-file ()
+  "Line numbers switched on everywhere stay out, and a stale panel starts afresh."
+  (workbench-tests--with-repo
+    (let ((wconfig (current-window-configuration)))
+      (unwind-protect
+          (progn
+            (global-display-line-numbers-mode 1)
+            ;; What an older version of the panel left behind.
+            (with-current-buffer (get-buffer-create "*Workbench*")
+              (special-mode)
+              (setq-local mode-line-format "old"))
+            (workbench-dashboard)
+            (should (eq major-mode 'workbench-dashboard-mode))
+            (should-not display-line-numbers)
+            (should (equal mode-line-format '(:eval (workbench-dashboard--keys)))))
+        (global-display-line-numbers-mode -1)
+        (set-window-configuration wconfig)
+        (when (get-buffer "*Workbench*") (kill-buffer "*Workbench*"))))))
+
+(ert-deftest workbench-panel-shows-the-rest-of-the-editor-folded ()
+  "Emacs itself, earlier requests and decisions elsewhere each have a place."
+  (workbench-tests--with-repo
+    (let ((workbench--request "second") (workbench--outcome '("Rejected" . "Configuration restored"))
+          (workbench--recent '(("second" "Rejected" . "Configuration restored")
+                               ("first" "Applied" . "workbench.d/a.el")))
+          (global-minor-modes '(workbench-tests-mode))
+          (pre-command-hook nil) (post-command-hook '(ignore))
+          (timer-list nil) (timer-idle-list nil) shown)
+      (with-temp-buffer
+        (rename-buffer "*Essay*" t)
+        (emacs-harness-review-register
+         (lambda () (list (emacs-harness-review-item :id 7 :kind 'note :title "Accept the edit"
+                                                     :visit (lambda () (setq shown 'visited))))))
+        (let ((essay (current-buffer)))
+          (with-temp-buffer
+            (workbench-dashboard-mode)
+            (workbench-dashboard--draw)
+            (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-search (format "\n Also waiting\n   Accept the edit\n     %s · note\n"
+                                             (buffer-name essay))
+                                     text))
+              (should (string-search "\n ▸ Emacs now · 1 mode · 1 on every key\n" text))
+              (should (string-search "\n ▸ Earlier · 1 in this session\n" text))
+              (should-not (string-search "Global modes" text)))
+            ;; A decision elsewhere is one key away.
+            (workbench-tests--card (list 'review essay 7))
+            (should (string-search "RET go to it" (workbench-dashboard--keys)))
+            (save-window-excursion (workbench-dashboard-visit))
+            (should (eq shown 'visited))))
+        (with-temp-buffer
+          (workbench-dashboard-mode)
+          (workbench-dashboard--draw)
+          (workbench-tests--card '(section . editor))
+          (workbench-dashboard-visit)
+          (should (string-search "   Global modes · 1\n     workbench-tests-mode\n"
+                                 (buffer-substring-no-properties (point-min) (point-max))))
+          (workbench-tests--card '(editor . keys))
+          (cl-letf (((symbol-function 'emacs-harness-ui-preview)
+                     (lambda (title body) (setq shown (list title body)))))
+            (workbench-dashboard-visit)
+            (should (equal (car shown) "On every key"))
+            (should (string-match-p "^ignore +Emacs$" (cadr shown)))
+            (workbench-tests--card '(section . earlier))
+            (workbench-dashboard-fold)
+            (should (string-search "   first\n     ✓ Applied   workbench.d/a.el\n"
+                                   (buffer-substring-no-properties (point-min) (point-max))))
+            (workbench-tests--card '(earlier . 0))
+            (workbench-dashboard-effects)
+            (should (equal shown '("Earlier request"
+                                   "Request\n  first\n\nApplied\n  workbench.d/a.el\n")))))))))
+
+(ert-deftest workbench-an-agent-that-failed-has-not-answered ()
+  "A turn the agent could not finish is a failure, also when no file changed."
+  (workbench-tests--with-repo
+    (workbench-tests--write "a.el" "(setq a 1)\n")
+    (workbench--git "add" "-A")
+    (workbench--git "commit" "-qm" "base")
+    (let ((workbench-async-history nil))
+      (dolist (case '(("end_turn" . "Answered") (failed . "Failed")))
+        (setq workbench--request "say hello")
+        (workbench--snapshot)
+        (workbench--set-state 'thinking)
+        (workbench--finish-turn (car case))
+        (should (eq workbench--state 'idle))
+        (should (equal (car workbench--outcome) (cdr case))))
+      (should (string-search "stopped (failed)" (cdr workbench--outcome))))))
+
+(ert-deftest workbench-requests-are-remembered-as-they-end ()
+  "Each ending is the outcome of the first card and one more line of history."
+  (let ((workbench--request "one") (workbench--outcome nil) (workbench--recent nil))
+    (workbench--conclude "Applied" "a.el")
+    (setq workbench--request "two")
+    (workbench--conclude "Rejected" "Configuration restored")
+    (should (equal workbench--outcome '("Rejected" . "Configuration restored")))
+    (should (equal workbench--recent '(("two" "Rejected" . "Configuration restored")
+                                       ("one" "Applied" . "a.el"))))
+    (dotimes (_ 20) (workbench--conclude "Answered" "No files changed"))
+    (should (= 9 (length workbench--recent)))))
+
+(ert-deftest workbench-what-an-agent-writes-by-habit-works ()
+  "A bare library name defers like a quoted one, and a missing library is said."
+  (let ((workbench-extension--all nil) (workbench-extension--on nil)
+        (workbench-tests--list nil) warned)
+    (cl-letf (((symbol-function 'display-warning)
+               (lambda (_type message &rest _) (push message warned))))
+      (workbench-extension bare "Defer with a bare name."
+        (workbench-after cl-lib (workbench-add 'workbench-tests--list 'bare))
+        (workbench-after 'cl-lib (workbench-add 'workbench-tests--list 'quoted)))
+      (should (equal workbench-tests--list '(quoted bare)))
+      (should-not warned)
+      (workbench-extension nowhere "Wait for what never comes."
+        (workbench-after workbench-tests-no-such-library (ignore)))
+      (should (string-match-p "`nowhere' waits .* `workbench-tests-no-such-library'.*never runs"
+                              (car warned)))
+      (setq warned nil)
+      ;; a name without its quote is told apart from a wrong value
+      (workbench-extension bare-hook "Forget a quote."
+        (workbench-hook text-mode-hook #'ignore))
+      (should (string-match-p "workbench-hook. takes a quoted name such as 'text-mode-hook"
+                              (car warned)))
+      (setq warned nil)
+      (workbench-extension bare-advice "Forget a quote in an argument."
+        (workbench-advice workbench-tests--no-such-variable :around #'ignore))
+      (should (string-match-p "put a quote before it: 'workbench-tests--no-such-variable"
+                              (car warned)))
+      (setq warned nil)
+      (workbench-extension wrong-place "Say the place in words."
+        (workbench-advice 'workbench-tests--advised "around" #'ignore))
+      (should (string-match-p "takes the place as a keyword.*:around" (car warned)))
+      (setq warned nil)
+      (workbench-extension lost "Require what is not there."
+        (require 'workbench-tests-no-such-library))
+      (should (string-match-p "`lost' was switched off: Cannot open load file.*No library of that name"
+                              (car warned))))))
+
+(ert-deftest workbench-the-agent-can-ask-for-the-verdict-before-it-finishes ()
+  "The check tool answers with the verdict a finished turn would get."
+  (workbench-tests--with-repo
+    (workbench-tests--write "init.el" ";; base\n")
+    (workbench--git "add" "-A")
+    (workbench--git "commit" "-qm" "base")
+    (let ((workbench-async-history nil) (workbench-validate 'parens) said)
+      (workbench--check-now nil (lambda (text) (setq said text)))
+      (should (string-search "No request is in progress" said))
+      (workbench--snapshot)
+      (workbench--set-state 'thinking)
+      (workbench--check-now nil (lambda (text) (setq said text)))
+      (should (string-search "No file of the configuration has changed" said))
+      (workbench-tests--agent-writes "workbench.d/a.el" "(workbench-extension a \"A.\" (ignore))\n")
+      (workbench--check-now nil (lambda (text) (setq said text)))
+      (should (string-prefix-p "Passed" said))
+      (should (string-search "Checked: workbench.d/a.el" said))
+      ;; a caution is named, not a crash
+      (cl-letf (((symbol-function 'workbench--check)
+                 (lambda (_changed done &rest _) (funcall done '(t . "fine") '(sleep-for)) #'ignore)))
+        (workbench--check-now nil (lambda (text) (setq said text))))
+      (should (string-search "Caution: sleep-for can make Emacs wait" said))
+      (workbench-tests--agent-writes "workbench.d/a.el" "(workbench-extension a \"A.\" (ignore)\n")
+      (workbench--check-now nil (lambda (text) (setq said text)))
+      (should (string-prefix-p "Failed, and nothing is applied" said))
+      ;; asking changes nothing about the request
+      (should (eq workbench--state 'thinking)))))
 
 ;;;; Trying a change, published history, the rest of the configuration
 
@@ -1989,15 +2325,19 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
                                (list "/elsewhere/other.el")))
            asked)
       (should (equal (workbench-dashboard--files) '("extensions/keys.el")))
-      (should (equal (aref (cadr (workbench-dashboard--file-row "extensions/keys.el")) 2)
-                     "Global keys"))
       (with-temp-buffer
         (workbench-dashboard-mode)
-        (workbench-dashboard--fill)
-        (tabulated-list-print)
-        (goto-char (point-min))
-        (should (equal (tabulated-list-get-id) "extensions/keys.el"))
+        (workbench-dashboard--draw)
+        (should (string-search "▾ Files · 1 not reversible yet\n   extensions/keys.el\n     Global keys"
+                               (buffer-string)))
+        (workbench-tests--card "extensions/keys.el")
         (should-error (workbench-dashboard-toggle) :type 'user-error)
+        ;; TAB from a card folds its section and lands on the heading.
+        (workbench-dashboard-fold)
+        (should (equal (workbench-dashboard--id) '(section . files)))
+        (should-not (string-search "Global keys" (buffer-string)))
+        (workbench-dashboard-visit)
+        (workbench-tests--card "extensions/keys.el")
         (cl-letf (((symbol-function 'workbench) (lambda (request) (setq asked request))))
           (workbench-dashboard-adopt))
         (should (string-match-p "extensions/keys.el" asked))))))

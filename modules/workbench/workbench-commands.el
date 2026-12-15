@@ -121,7 +121,8 @@ conversation of its own, closed when it answers."
   (let (cancel owner)
     (cl-labels ((finish ()
                   (setq workbench--command-session nil workbench--quick-target nil)
-                  (emacs-harness-busy 'workbench-command nil)))
+                  (emacs-harness-busy 'workbench-command nil)
+                  (run-hooks 'workbench-changed-hook)))
       (setq owner (lambda ()
                     (when (eq owner workbench--command-session)
                       (finish)
@@ -141,7 +142,8 @@ conversation of its own, closed when it answers."
                           (when (get-buffer workbench-buffer)
                             (workbench--emit (format "%s\n%s\n" label (string-trim answer))))
                           (workbench--store-command answer))
-                      (when (eq owner workbench--command-session) (finish))))))))))))
+                      (when (eq owner workbench--command-session) (finish)))))))))
+      (run-hooks 'workbench-changed-hook))))
 
 (defun workbench--run-at-target (entry)
   "Run quick command ENTRY in the buffer (and on the region) it was asked from."

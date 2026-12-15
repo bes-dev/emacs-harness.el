@@ -790,6 +790,7 @@ also request it unless this view is already being read."
                  ("G" "group" emacs-ade-group) ("a" "waiting" emacs-ade-next-attention)
                  ("N" "new" emacs-ade-new) ("s" "find" emacs-ade-find)
                  ("q" "back" quit-window))))
+  (emacs-harness-ui-no-line-numbers)
   (hl-line-mode 1))
 
 ;;;###autoload

@@ -113,6 +113,38 @@ shares untouched page values with its predecessor. Explicit refresh still
 walks the vault in a worker. Publishing the snapshot copies hash tables
 and updates sorted views in Emacs.
 
+## What an agent sees
+
+Tool names, their arguments and descriptions, the text a tool returns,
+error messages and module instructions are an interface too. Its user is
+a model. These rules come from reading agent traces, here and in
+[browser-cmd](https://bes-dev.com/posts/where-desire-paths-lead/).
+
+- **Accept what the model already writes.** When agents keep writing a
+  call one way, make that way work. A line of instructions about the
+  correct form is a fence across a path people walk anyway. Workbench
+  takes `(workbench-after org ...)` with or without the quote for this
+  reason.
+- **An action returns the state it produced.** A tool that changes
+  something reports the result, so the agent does not spend a turn
+  looking. The Workbench `check` tool answers with the verdict and the
+  files it covered.
+- **An error is a place to continue from.** Say what failed, where, and
+  the next step. A missing library is reported with the advice to
+  describe the function and see which file defines it.
+- **Hide repeated work inside one tool.** Whatever agents assemble by
+  hand in every task belongs in a tool. Agents built their own batch
+  checks until `check` ran the real one.
+- **Facts go in tool output, where the decision is made.** Add a line to
+  the instructions only after a trace shows the model lacked that fact
+  when it decided.
+- **Change this interface from traces, and compare runs.** Run the same
+  tasks before and after, read both traces and do not rely on the result
+  alone. Use tasks the change was not tuned on.
+
+These rules cover the agent's side only. Panels, keys and review follow
+the [UI cookbook](ui-cookbook.md).
+
 ## Trust and responsiveness
 
 Full chat tools can evaluate Lisp and observe editor state. Confirmation

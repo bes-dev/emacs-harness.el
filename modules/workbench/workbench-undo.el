@@ -62,6 +62,7 @@ that is only here is deleted."
         'undo (list plan)
         (lambda (files)
           (workbench-ledger-record 'undone)
+          (workbench--conclude "Undone" head)
           (when entry (setq emacs-harness-journal (delq entry emacs-harness-journal)))
           (message "Workbench · %s: %s" (if published "reverted" "dropped") head)
           (workbench--refresh files)))))))

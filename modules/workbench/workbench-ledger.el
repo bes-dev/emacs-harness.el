@@ -26,7 +26,9 @@
 ;; ledger is how that is measured: each request to a model, each command
 ;; run again without one, each use of what an extension put on a key and
 ;; each change kept or taken back is counted here, in the Harness archive.
-;; `workbench-usage' reads it back per week and per extension.
+;; `workbench-usage' reads it back per week and per extension.  Use is a
+;; key an extension bound or a command its file defines; an extension that
+;; only sets options has no use to count and is never called unused.
 
 ;;; Code:
 
@@ -86,7 +88,9 @@ KEY takes a row.  Grouped, the answer is an alist of (GROUP . COUNT)."
     (if key groups total)))
 
 (defun workbench-ledger--report (rows extensions)
-  "Describe ledger ROWS for a person; EXTENSIONS are the enabled names."
+  "Describe ledger ROWS for a person.
+EXTENSIONS are the names of the enabled extensions that bind a key, the
+ones whose use can be told from their absence."
   (if (null rows)
       "Nothing recorded yet.\n"
     (let* ((count (lambda (kind) (workbench-ledger--sum rows (list kind))))
@@ -121,27 +125,36 @@ KEY takes a row.  Grouped, the answer is an alist of (GROUP . COUNT)."
                  (mapconcat (lambda (cell) (format "  %5d  %s\n" (cdr cell) (car cell)))
                             (sort used (lambda (a b) (> (cdr a) (cdr b)))) "")))
        (when idle
-         (concat "\nEnabled, no recorded use\n  " (string-join idle "\n  ") "\n"))))))
+         (concat "\nKeys bound, never used\n  " (string-join idle "\n  ") "\n"))))))
+
+;;;###autoload
+(defun workbench-ledger-read (deliver)
+  "Read the ledger for the view in the current buffer, then call DELIVER.
+DELIVER takes the rows and a failure string.  A newer read from the same
+view, or closing it, cancels this one."
+  (workbench-ledger-flush)
+  (let ((directory (expand-file-name workbench-ledger-directory)))
+    (emacs-harness-ui-read-latest
+     (lambda (done) (emacs-harness-archive-page directory '("workbench") "" nil done 20000))
+     (lambda (page why) (funcall deliver (car page) why)))))
 
 ;;;###autoload
 (defun workbench-usage ()
   "Show how much work needed a model and which extensions are used."
   (interactive)
   (unless workbench-ledger-directory (user-error "Workbench: the ledger is switched off"))
-  (workbench-ledger-flush)
-  (let ((directory (expand-file-name workbench-ledger-directory))
-        (extensions (cl-loop for extension in (workbench-extension-list)
-                             when (eq (plist-get extension :state) 'on)
+  (let ((extensions (cl-loop for extension in (workbench-extension-list)
+                             when (and (eq (plist-get extension :state) 'on)
+                                       (cl-some (lambda (effect) (string-prefix-p "key " effect))
+                                                (plist-get extension :effects)))
                              collect (plist-get extension :name))))
     (emacs-harness-ui-preview "Workbench · Usage" "Reading the ledger…\n")
     (with-current-buffer (window-buffer)
-      (emacs-harness-ui-read-latest
-       (lambda (done)
-         (emacs-harness-archive-page directory '("workbench") "" nil done 20000))
-       (lambda (page why)
+      (workbench-ledger-read
+       (lambda (rows why)
          (let ((inhibit-read-only t))
            (erase-buffer)
-           (insert (or why (workbench-ledger--report (car page) extensions)))
+           (insert (or why (workbench-ledger--report rows extensions)))
            (goto-char (point-min))))))))
 
 (add-hook 'kill-emacs-hook #'workbench-ledger-flush)

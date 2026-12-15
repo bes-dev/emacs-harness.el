@@ -279,11 +279,6 @@
 (define-key emacs-harness-chat-mode-map (kbd "C-a") #'emacs-harness-ui-home)
 (define-key emacs-harness-chat-mode-map (kbd "C-c C-e") #'emacs-harness-ui-expand-draft)
 
-(defun emacs-harness-chat--no-line-numbers ()
-  "Switch line numbers off again in this chat."
-  (when (bound-and-true-p display-line-numbers-mode)
-    (display-line-numbers-mode -1)))
-
 (define-derived-mode emacs-harness-chat-mode fundamental-mode "Harness"
   "A conversation with the elmee agent.
 \\<emacs-harness-chat-mode-map>\\[emacs-harness-chat-send] sends what is typed after the \
@@ -318,7 +313,7 @@ conversation elmee keeps, and `emacs-harness-sessions' returns to it."
   (add-hook 'post-command-hook #'emacs-harness-chat--ack nil t)
   ;; A conversation is not a file: a request for line numbers everywhere is
   ;; the first one most people make, and it numbered what the agent said.
-  (add-hook 'display-line-numbers-mode-hook #'emacs-harness-chat--no-line-numbers nil t)
+  (emacs-harness-ui-no-line-numbers)
   (add-hook 'completion-at-point-functions #'emacs-harness-chat--complete-skill nil t)
   (add-hook 'change-major-mode-hook #'emacs-harness-chat--shutdown nil t)
   (add-hook 'kill-buffer-hook #'emacs-harness-chat--shutdown nil t))

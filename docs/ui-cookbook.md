@@ -750,7 +750,7 @@ Review      1 warning · RET diff
 Applied     1 extension · u undo
 ```
 
-These are proposed labels. On failure report the last successful stage, what remains on disk and how to see validator output.
+The dashboard panel shows these stages inside one request card above the extension cards and fits its key hints to the card at point with `emacs-harness-ui-hints`. It opens beside the work area through `emacs-harness-ui-display`, redraws through `emacs-harness-ui-refresh-view` and sends sources, diffs and requests to `emacs-harness-ui-main-window`. On failure report the last successful stage, what remains on disk and how to see validator output.
 
 ### A next module for task dependencies
 

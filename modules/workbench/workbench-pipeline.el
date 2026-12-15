@@ -65,6 +65,8 @@ reported in plain words.  Zero disables repair."
   (append (emacs-harness-chat-command)
           (list "--append-system-prompt" (workbench--context-prompt))))
 
+(defvar workbench--check-tool)
+
 (defun workbench--buffer ()
   "Return the chat about this configuration, creating it when needed.
 It is an ordinary `workbench-chat' whose turns are bracketed by the
@@ -72,6 +74,8 @@ pipeline: a snapshot before, change detection and validation after."
   (let ((chat (workbench-chat-open (workbench--root) :name workbench-buffer
                                        :group "Workbench" :label "Configuration"
                                        :command (workbench--agent-command)
+                                       :tools (append emacs-harness-tools
+                                                      (list workbench--check-tool))
                                        :start #'workbench--turn-starting
                                        :finish #'workbench--turn-ended)))
     ;; An extension is judged by what Emacs becomes, not by reading its Lisp:
@@ -86,8 +90,7 @@ pipeline: a snapshot before, change detection and validation after."
   ;; verdict must find nobody waiting.
   (let ((checking workbench--validation))
     (setq workbench--validation nil)
-    (cond ((functionp checking) (funcall checking))
-          ((and (processp checking) (process-live-p checking)) (delete-process checking))))
+    (when checking (funcall checking)))
   (when workbench--changed
     (message "Workbench · the pending change is left in the files: git shows it"))
   (workbench--reset)
@@ -133,6 +136,7 @@ nowhere to keep extensions yet"))
 (defun workbench--begin-turn (label refine)
   "Begin the approved turn with LABEL, preserving the baseline for REFINE."
   (unless refine (setq workbench--request nil workbench--repairs 0))
+  (setq workbench--outcome nil)
   (workbench-ledger-record (if (eq label 'note) 'repaired 'request))
   (unless (eq label 'note)
     (setq workbench--request (if workbench--request (concat workbench--request "; " label) label)))
@@ -178,6 +182,12 @@ in flight, so late or duplicate agent events cannot re-run the pipeline."
           (cond
            ((null workbench--changed)
             (setq workbench--verdict nil workbench--repairs 0)
+            ;; An agent that could not answer has not answered.
+            (if (member stop '(nil "end_turn"))
+                (workbench--conclude "Answered" "No files changed")
+              (workbench--conclude
+               "Failed" (format "The agent stopped (%s) and changed nothing; the chat says why"
+                                stop)))
             (workbench--set-state 'idle)
             (emacs-harness-chat-say (workbench--buffer)))
            ((not (member stop '(nil "end_turn")))
@@ -201,47 +211,105 @@ half-changed: M-x workbench-diff shows them, M-x workbench-reject restores them"
        (message "Workbench · the request ended, but its changes could not be read (%s) — M-x workbench-diff tries again"
                 (error-message-string err))))))
 
-(defun workbench--validate ()
-  "Inspect files outside the event loop, then check live names and startup."
+(defun workbench--check (changed done &optional own)
+  "Check the files CHANGED, relative to the root, the way a change is judged.
+DONE gets the verdict, (OK . DETAIL), and the cautions.  With OWN, cautions
+are about extension files only: what stood elsewhere before is not news to
+whoever is writing.  Return a function that stops the checking."
   (let* ((root (workbench--root))
-         (files (mapcar (lambda (file) (expand-file-name file root)) workbench--changed))
-         (extensions (cl-loop for file in workbench--changed
+         (files (mapcar (lambda (file) (expand-file-name file root)) changed))
+         (extensions (cl-loop for file in changed
                           for path = (expand-file-name file root)
                           when (and (workbench--extension-file-p file) (file-exists-p path)) collect path))
-         (request (list files extensions (eq workbench-validate 'parens)))
-         (token (list 'scan)))
-    (setq workbench--validation token)
+         (request (list files extensions (eq workbench-validate 'parens)
+                        (if own extensions files)))
+         stopped cancel)
     (cl-labels
-        ((finish (verdict)
-           (emacs-harness-live-when-free
-            (lambda ()
-              (when (eq token workbench--validation)
-                (if (equal root (workbench--root)) (workbench--judged verdict)
-                  (setq workbench--validation nil)
-                  (workbench--set-state 'reviewing)
-                  (message "Workbench · configuration changed · review %s" root))))))
-         (scanned (result why)
-           (when (eq token workbench--validation)
+        ((scanned (result why)
+           (unless stopped
              (pcase-let* ((`(,problems ,names ,cautions ,parens) result)
                           (conflicts (cl-loop for (name . file) in names
                                               append (workbench-validate-name name file)))
-                          (errors (append problems conflicts)))
-               (setq workbench--cautions cautions)
+                          (errors (append problems conflicts))
+                          (finish (lambda (verdict) (unless stopped (funcall done verdict cautions)))))
                (cond
-                (why (finish (cons nil why)))
-                ((not (equal root (workbench--root))) (finish '(nil . "Configuration changed")))
-                (errors (finish (cons nil (string-join errors "\n  "))))
-                (parens (finish parens))
+                (why (funcall finish (cons nil why)))
+                ((not (equal root (workbench--root))) (funcall finish '(nil . "Configuration changed")))
+                (errors (funcall finish (cons nil (string-join errors "\n  "))))
+                (parens (funcall finish parens))
                 (t
                  (let ((process (workbench-validate-starts
                                  (or (workbench--init-file) (expand-file-name "init.el" root))
-                                 files #'finish extensions)))
-                   (when (processp process) (setq token process workbench--validation process)))))))))
+                                 files finish extensions)))
+                   (setq cancel (and (processp process)
+                                     (lambda () (when (process-live-p process)
+                                                  (delete-process process))))))))))))
       (if (not workbench-async-history)
           (scanned (workbench-validate-scan request) nil)
-        (let ((cancel (emacs-harness-job "workbench-validate" 'workbench-validate-scan request #'scanned)))
-          (when (and (consp token) (eq token workbench--validation))
-            (setq token cancel workbench--validation cancel)))))))
+        (setq cancel (emacs-harness-job "workbench-validate" 'workbench-validate-scan
+                                        request #'scanned)))
+      (lambda () (setq stopped t) (when cancel (funcall cancel))))))
+
+(defun workbench--validate ()
+  "Check the pending change outside the event loop, then judge it."
+  (let* ((root (workbench--root))
+         (stop (list nil))
+         (mine (lambda () (when (car stop) (funcall (car stop))))))
+    (setq workbench--validation mine)
+    (setcar stop
+            (workbench--check
+             workbench--changed
+             (lambda (verdict cautions)
+               (emacs-harness-live-when-free
+                (lambda ()
+                  (when (eq mine workbench--validation)
+                    (setq workbench--cautions cautions)
+                    (if (equal root (workbench--root)) (workbench--judged verdict)
+                      (setq workbench--validation nil)
+                      (workbench--set-state 'reviewing)
+                      (message "Workbench · configuration changed · review %s" root))))))))))
+
+(defun workbench--check-now (_args reply)
+  "Answer the agent's `check' through REPLY: the verdict on what it wrote so far."
+  (if (not (eq workbench--state 'thinking))
+      (progn (funcall reply "No request is in progress, so there is nothing to check.") nil)
+    (let ((stop (list nil)))
+      (cl-flet ((check ()
+                  (if (null workbench--changed)
+                      (funcall reply "No file of the configuration has changed yet.")
+                    (let ((changed workbench--changed))
+                      (setcar stop
+                              (workbench--check
+                               changed
+                               (lambda (verdict cautions)
+                                 (funcall
+                                  reply
+                                  (concat
+                                   (if (car verdict)
+                                       "Passed: a clean Emacs starts with these files.  \
+If the request is met, finish."
+                                     (format "Failed, and nothing is applied:\n  %s\n\
+Fix that in the files and call check again." (cdr verdict)))
+                                   (format "\nChecked: %s" (string-join changed ", "))
+                                   (when cautions
+                                     (format "\nCaution: %s can make Emacs wait on every key; \
+use an asynchronous call instead"
+                                             (mapconcat #'symbol-name cautions ", "))))))
+                               t))))))
+        (if workbench-async-history (workbench--detect-changes #'check)
+          (workbench--detect-changes)
+          (check)))
+      (lambda () (when (car stop) (funcall (car stop)))))))
+
+(defconst workbench--check-tool
+  (emacs-harness-tool
+   "check"
+   "Check the configuration files you changed in this request, exactly as they \
+will be checked when you finish: they are compiled and a clean Emacs is started \
+with them. Call it after writing and before your final report, instead of \
+running Emacs yourself; it answers Passed, or Failed with what to fix."
+   nil nil #'workbench--check-now :async t)
+  "Lets the configuration's agent see the verdict before it hands the change over.")
 
 (defun workbench--judged (verdict)
   "Act on VERDICT, (OK . DETAIL), for the change that was being checked."
@@ -291,6 +359,7 @@ change.  Reply with a one-line note of what was wrong." (cdr verdict))
      'restore nil
      (lambda (_)
        (workbench--reset)
+       (workbench--conclude "Failed" (concat "Nothing was changed: " (cdr verdict)))
        (workbench--set-state 'idle)
        ;; As when an extension is applied: someone who asked for no review is
        ;; looking at the editor, and one line there says what happened.

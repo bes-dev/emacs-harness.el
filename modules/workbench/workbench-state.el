@@ -61,14 +61,28 @@ covers an agent turn in flight; `validating' the async batch check.")
 (defvar workbench--repairs 0 "Repair turns spent on the change under validation.")
 
 (defvar workbench--validation nil
-  "The current validation process, cancel closure, token or nil.
+  "The function that stops the validation under way, or nil.
 A verdict from any other is for a change that is no longer pending.")
 
 (defvar workbench--tried nil
   "Files of the pending change that are live in this session, uncommitted.")
 
+(defvar workbench--outcome nil
+  "How the last request ended, as (LABEL . FACT), or nil.
+LABEL is Applied, Rejected, Failed, Answered or Undone.")
+
+(defvar workbench--recent nil
+  "Requests that ended in this session, newest first, as (REQUEST LABEL . FACT).")
+
+(defun workbench--conclude (label fact)
+  "Record that the request ended as LABEL with FACT to check."
+  (setq workbench--outcome (cons label fact)
+        workbench--recent (seq-take (cons (cl-list* (or workbench--request "") label fact)
+                                          workbench--recent)
+                                    9)))
+
 (defvar workbench-changed-hook nil
-  "Run after configuration or session command changes.")
+  "Run after the request, the configuration or a session command changes.")
 
 (defun workbench--set-state (state)
   "Move the turn machine to STATE.
@@ -82,7 +96,8 @@ the turn itself already reports, so every Harness view shows them."
               ((eq state 'writing) (emacs-harness-publish 'working "Updating Git"))
               ((memq was '(validating writing))
                (emacs-harness-publish 'ready (if (eq state 'reviewing) "Review pending"
-                                               "Ready"))))))))
+                                               "Ready"))))))
+    (run-hooks 'workbench-changed-hook)))
 
 (defun workbench--require-ready ()
   "Signal a friendly error unless a new turn may start now."
