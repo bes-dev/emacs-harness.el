@@ -30,6 +30,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'workbench-state)
+(require 'workbench-ledger)
 (require 'emacs-harness-ui)
 
 (defun workbench--undo-extension (subject &optional entry)
@@ -60,6 +61,7 @@ that is only here is deleted."
        (workbench--history
         'undo (list plan)
         (lambda (files)
+          (workbench-ledger-record 'undone)
           (when entry (setq emacs-harness-journal (delq entry emacs-harness-journal)))
           (message "Workbench · %s: %s" (if published "reverted" "dropped") head)
           (workbench--refresh files)))))))

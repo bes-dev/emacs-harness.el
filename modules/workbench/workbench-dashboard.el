@@ -29,7 +29,10 @@
 (require 'workbench-pipeline)
 (require 'workbench-undo)
 (require 'workbench-commands)
+(require 'emacs-harness)
 (require 'emacs-harness-ui)
+(require 'emacs-harness-review)
+(require 'emacs-harness-tools)
 
 (declare-function workbench "workbench" (request))
 (declare-function workbench-chat "workbench" ())
@@ -49,12 +52,14 @@
 
 (defun workbench-status ()
   "Inspect the editor and the configuration without an agent.
-Startup time, work done on every key, failed or overlapping extensions,
+Startup time, work done on every key, loaded modules, what agents may
+use, reviews pending in any module, failed or overlapping extensions,
 recent warnings and the state of the pending change."
   (interactive)
   (let* ((extensions (workbench-extension-list))
          (failed (seq-filter (lambda (item) (eq (plist-get item :state) 'broken)) extensions))
          (overlaps (workbench-dashboard--overlaps))
+         (reviews (emacs-harness-review-list))
          (warnings (when-let* ((buffer (get-buffer "*Warnings*")))
                      (with-current-buffer buffer
                        (seq-take (nreverse (split-string (buffer-string) "\n" t)) 5)))))
@@ -65,6 +70,19 @@ recent warnings and the state of the pending change."
               (emacs-init-time)
               (length (remq t (default-value 'post-command-hook)))
               (length (remq t (default-value 'pre-command-hook))))
+      (format "\nModules         %s\nAgent tools     %s\n"
+              (mapconcat #'symbol-name
+                         (cl-loop for (name . feature) in emacs-harness-modules
+                                  when (featurep feature) collect name)
+                         ", ")
+              (mapconcat (lambda (tool) (plist-get tool :name)) emacs-harness-tools ", "))
+      (when reviews
+        (concat "Pending review  "
+                (mapconcat (lambda (entry)
+                             (format "%s · %s" (buffer-name (caar entry))
+                                     (emacs-harness-review-item-title (cdr entry))))
+                           reviews "\n                ")
+                "\n"))
       (format "\nConfiguration   %s\nExtensions      %s\nValidation      %s\nConfirm         %s\n"
               (abbreviate-file-name (workbench--root))
               (abbreviate-file-name workbench-extension-directory)

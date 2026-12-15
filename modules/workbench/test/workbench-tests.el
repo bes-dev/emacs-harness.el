@@ -18,6 +18,9 @@
 (require 'warnings)
 (require 'workbench)
 
+;; The suite counts nothing in the real ledger.
+(setq workbench-ledger-directory nil)
+
 ;; Whatever must not run in a process filter is put off to the event loop
 ;; by `emacs-harness-live-when-free'.  A test has no event loop running, so here it
 ;; happens at once — except where the putting off is what is being tested.
@@ -524,7 +527,15 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
     (cl-letf (((symbol-function 'emacs-harness-ui-preview)
                (lambda (_title body)
                  (should (string-match-p "manual-probe\nKeep context around point.\n  set scroll-margin to 3" body)))))
-      (workbench-manual))))
+      (workbench-manual))
+    ;; Every Harness agent is offered the same text as a tool.
+    (let ((tool (cl-find "capabilities" emacs-harness-tools :test #'equal
+                         :key (lambda (tool) (plist-get tool :name))))
+          said)
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (_time _repeat function &rest args) (apply function args))))
+        (funcall (plist-get tool :call) nil (lambda (text &optional _failed) (setq said text))))
+      (should (string-search "set scroll-margin to 3" said)))))
 
 ;;;; workbench: commands
 
@@ -1806,6 +1817,85 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
        (should workbench--command-session)
        (workbench-abort)))))
 
+;;;; The ledger: what needed a model and what no longer does
+
+(ert-deftest workbench-ledger-counts-in-memory-and-writes-when-idle ()
+  "Events of one kind about one thing are one archive row with a count."
+  (let ((workbench-ledger-directory (make-temp-file "workbench-tests-ledger" t))
+        (workbench-ledger--pending nil) (workbench-ledger--timer nil) rows)
+    (unwind-protect
+        (cl-letf (((symbol-function 'emacs-harness-archive-record)
+                   (lambda (_directory event) (push event rows))))
+          (workbench-ledger-record 'used "wrap")
+          (workbench-ledger-record 'used "wrap")
+          (workbench-ledger-record 'request)
+          (should (timerp workbench-ledger--timer))
+          (should-not rows)
+          (workbench-ledger-flush)
+          (should-not workbench-ledger--timer)
+          (should-not workbench-ledger--pending)
+          (should (equal (sort (mapcar (lambda (row)
+                                         (list (plist-get row :kind) (plist-get row :text)
+                                               (plist-get row :count)))
+                                       rows)
+                               (lambda (a b) (string< (car a) (car b))))
+                         '((request "" 1) (used "wrap" 2))))
+          (let ((workbench-ledger-directory nil))
+            (workbench-ledger-record 'used "wrap")
+            (should-not workbench-ledger--pending)))
+      (delete-directory workbench-ledger-directory t))))
+
+(ert-deftest workbench-ledger-report-says-what-needed-no-model ()
+  "The report weighs model calls against local runs and names what lies idle."
+  (let* ((time (float-time (encode-time '(0 0 12 14 12 2026 nil nil t))))
+         (row (lambda (kind count &optional text)
+                (list :kind kind :count count :text (or text "") :time time)))
+         (report (workbench-ledger--report
+                  (list (funcall row 'request 2) (funcall row 'generated 1 "workbench-cmd/a")
+                        (funcall row 'rerun 4 "workbench-cmd/a") (funcall row 'used 5 "wrap")
+                        (funcall row 'kept 1) (funcall row 'applied 2) (funcall row 'undone 1))
+                  '(wrap dark))))
+    (should (string-search "With a model     3 · requests 2, generated commands 1, repairs 0" report))
+    (should (string-search "Without a model  9 · command reruns 4, extension keys 5" report))
+    (should (string-search "asked to keep 1, applied 2, rejected 0, undone 1" report))
+    (should (string-search "75% of this work needed no model." report))
+    (should (string-search "2026-W51        3      9" report))
+    (should (string-search "      5  wrap" report))
+    (should (string-search "Enabled, no recorded use\n  dark" report))
+    (should (equal (workbench-ledger--report nil nil) "Nothing recorded yet.\n"))))
+
+(ert-deftest workbench-extension-key-use-is-reported-while-the-binding-stands ()
+  "Only the extension's own key counts, and nothing listens once it is off."
+  (workbench-tests--with-extensions
+    (let* (used (keys (kbd "C-c d"))
+           (workbench-extension-used-function (lambda (name) (push name used)))
+           (press (lambda (typed command)
+                    (cl-letf (((symbol-function 'this-single-command-keys) (lambda () typed)))
+                      (let ((this-command command)) (run-hooks 'pre-command-hook))))))
+      (workbench-extension keyed
+        "Put a command on a key."
+        (workbench-key workbench-tests--map "C-c d" #'forward-char))
+      (funcall press keys 'forward-char)
+      (funcall press (kbd "C-f") 'forward-char)
+      (funcall press keys 'backward-char)
+      (should (equal used '(keyed)))
+      (workbench-extension-off 'keyed)
+      (funcall press keys 'forward-char)
+      (should (equal used '(keyed)))
+      (should-not (memq #'workbench-extension--note-use (default-value 'pre-command-hook)))
+      (should (zerop (hash-table-count workbench-extension--bound))))))
+
+(ert-deftest workbench-keep-command-asks-for-the-latest-one-as-an-extension ()
+  "The command a model wrote once goes through the usual request and review."
+  (let ((workbench--current-command nil) asked)
+    (cl-letf (((symbol-function 'workbench) (lambda (request) (setq asked request))))
+      (should-error (workbench-keep-command) :type 'user-error)
+      (setq workbench--current-command
+            (list 'workbench-cmd/up #'ignore "(defun workbench-cmd/up () (interactive))"))
+      (workbench-keep-command)
+      (should (string-search "persistent extension" asked))
+      (should (string-search "(defun workbench-cmd/up () (interactive))" asked)))))
+
 ;;;; Trying a change, published history, the rest of the configuration
 
 (ert-deftest workbench-stages-are-published-from-the-configuration-chat ()
@@ -1922,8 +2012,14 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
                (lambda (_title body)
                  (should (string-match-p "^Startup" body))
                  (should (string-match-p "post-command-hook" body))
+                 (should (string-match-p "^Modules +workbench$" body))
+                 (should (string-match-p "^Agent tools .*eval.*capabilities" body))
+                 (should (string-match-p "^Pending review  .* · Probe change$" body))
                  (should (string-match-p "first ↔ second" body)))))
-      (workbench-status))))
+      (with-temp-buffer
+        (emacs-harness-review-register
+         (lambda () (list (emacs-harness-review-item :id 1 :kind 'change :title "Probe change"))))
+        (workbench-status)))))
 
 (provide 'workbench-tests)
 ;;; workbench-tests.el ends here

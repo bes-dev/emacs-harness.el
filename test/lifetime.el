@@ -11,7 +11,12 @@
       (emacs-harness-use 'workbench)
       (cl-assert (eq policy emacs-harness-confirm-risky-function))
       (emacs-harness-busy 'workbench-command "checking")
+      (cl-assert (memq workbench--capabilities-tool emacs-harness-tools))
       (unload-feature 'workbench)
+      (cl-assert (not (cl-find "capabilities" emacs-harness-tools :test #'equal
+                               :key (lambda (tool) (plist-get tool :name)))))
+      (cl-assert (not (memq 'workbench-extension--note-use
+                            (default-value 'pre-command-hook))))
       (cl-assert (eq observer emacs-harness-chat-activity-function))
       (cl-assert (not (assq 'workbench-command emacs-harness-busy--work))))))
 (when (member "coauthor" harness-test-apps)

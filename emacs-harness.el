@@ -31,25 +31,21 @@
   (file-name-directory (or load-file-name (locate-library "emacs-harness")))
   "Location of this installation, including the optional modules directory.")
 
+(defconst emacs-harness-modules
+  '((ade . emacs-ade) (coauthor . coauthor) (wiki . harness-wiki) (workbench . workbench))
+  "Bundled modules and the feature each one provides.")
+
 ;;;###autoload
 (defun emacs-harness-use (module)
   "Load one bundled MODULE on demand without enabling its global modes.
 Choose workbench, coauthor, wiki or ade.  Third-party packages can
 require the core directly."
   (interactive
-   (list (intern (completing-read "Module: " '("ade" "coauthor" "workbench" "wiki") nil t))))
-  (let* ((feature (pcase module
-                    ('ade 'emacs-ade)
-                    ('coauthor
-                     (when (version< emacs-version "30.1")
-                       (user-error "Coauthor needs Emacs 30.1 or later"))
-                     'coauthor)
-                    ('wiki
-                     (when (version< emacs-version "30.1")
-                       (user-error "Wiki needs Emacs 30.1 or later"))
-                     'harness-wiki)
-                    ('workbench 'workbench)
-                    (_ (user-error "Unknown module: %s" module))))
+   (list (intern (completing-read "Module: " emacs-harness-modules nil t))))
+  (when (and (memq module '(coauthor wiki)) (version< emacs-version "30.1"))
+    (user-error "%s needs Emacs 30.1 or later" (capitalize (symbol-name module))))
+  (let* ((feature (or (alist-get module emacs-harness-modules)
+                      (user-error "Unknown module: %s" module)))
          (dir (expand-file-name (concat "modules/" (symbol-name module))
                                 emacs-harness-directory))
          (source (expand-file-name (concat (symbol-name feature) ".el") dir)))

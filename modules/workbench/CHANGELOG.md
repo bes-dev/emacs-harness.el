@@ -13,6 +13,12 @@
 - The manual is generated from the effects enabled extensions recorded.
 - Progress is published as Harness activity. The private mode line
   indicator and its timer are gone; enable `emacs-harness-activity-mode`.
+- `workbench-keep-command` asks for the latest quick command as a
+  persistent extension.
+- A local ledger counts work done with and without a model. `workbench-usage`
+  reports it per week and per extension.
+- Every Harness agent is offered what extensions add as the `capabilities`
+  tool. Diagnostics list loaded modules, agent tools and pending reviews.
 - Split the request pipeline into state, review, undo and charter files.
 - Remove runtime mode, command registers, saved session commands, activity
   suggestions, the tab bar trail, the bootstrap script and the

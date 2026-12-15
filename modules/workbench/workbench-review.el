@@ -31,6 +31,7 @@
 (require 'subr-x)
 (require 'diff-mode)
 (require 'workbench-state)
+(require 'workbench-ledger)
 (require 'emacs-harness-ui)
 
 (defvar workbench-diff--override-map
@@ -223,6 +224,7 @@ A change is judged by what Emacs becomes.  \\`a' then keeps it and
 
 (defun workbench--applied ()
   "Refresh the live configuration after Git succeeds."
+  (workbench-ledger-record 'applied)
   (let ((files workbench--changed)
         (extension workbench--request)
         (caution (if workbench--cautions
@@ -254,6 +256,7 @@ What `workbench-try' switched on is switched off again."
    (lambda (_)
      (let ((tried (and workbench--tried
                        (cl-union workbench--tried workbench--changed :test #'equal))))
+       (workbench-ledger-record 'rejected)
        (workbench--reset)
        (workbench--quit-diff)
        (workbench--set-state 'idle)

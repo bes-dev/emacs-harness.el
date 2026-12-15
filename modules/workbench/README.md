@@ -1,9 +1,13 @@
 # Workbench
 
-Inspect the running editor, automate a buffer edit or change how Emacs
-starts. Workbench keeps persistent changes as reversible extensions in
-ordinary Lisp files and records them in Git. Its dashboard and diagnostics
-work without an agent. Requests use [Emacs Harness](../../README.md).
+Turn what you keep asking for into code the editor runs without a model.
+Ask once and a command is generated. Run it again with a key. Keep it and
+it becomes a reversible extension in an ordinary Lisp file, validated,
+reviewed and recorded in Git. A local ledger shows how much of your work
+still needs a model.
+
+The dashboard, diagnostics, manual and usage report work without an agent.
+Requests use [Emacs Harness](../../README.md).
 
 ## Install
 
@@ -65,7 +69,8 @@ These bindings follow `C-c g`. Choose another prefix in your init if needed.
 | `l` / `v` / `m` | Open the dashboard, inspect diagnostics or list what extensions add |
 | `K` / `i` | Describe a key or a symbol using Emacs |
 | `d` / `h` / `j` / `u` | Review a pending diff, browse Git history, see the session journal or undo |
-| `!` / `x` | Generate a command and run it here, or run the latest one again |
+| `!` / `x` / `p` | Generate a command and run it here, run the latest one again or keep it as an extension |
+| `r` | Show usage: work with and without a model, and which extensions are used |
 | `a` / `t` | Open the shared project chat or submit a background project task |
 
 Project tasks use `emacs-harness-project-task`, also available in ADE.
@@ -86,9 +91,14 @@ read-only buffer.
 | Any | `N` starts a request. `c` opens chat. `d` reviews changes. `v` shows diagnostics. `m` shows the manual. `j` shows the journal. `h` shows configuration history. `u` undoes. |
 
 Diagnostics report startup time, the number of functions run on every key,
-failed and overlapping extensions, recent warnings and the state of the
-pending change. The manual lists each enabled extension with the effects
-it recorded.
+the Harness modules loaded, the tools agents are offered, reviews pending
+in any module, failed and overlapping extensions, recent warnings and the
+state of the pending change. The manual lists each enabled extension with
+the effects it recorded.
+
+Every Harness agent is offered the manual as the `capabilities` tool, so
+a project chat can use a command you already have instead of writing it
+again.
 
 ## Quick commands
 
@@ -97,7 +107,24 @@ in the buffer you asked from, on the region captured at that moment. It
 uses a fresh session without editor tools. The response must contain one
 `workbench-cmd/` definition. Risky calls ask for approval first.
 `C-c g x` runs the latest command again and `C-c g u` undoes its edits.
-A quick command lasts for the session. Ask with `C-c g g` to keep one.
+A quick command lasts for the session. `C-c g p` asks for the latest one
+as a persistent extension, through the usual validation and review.
+
+## Usage
+
+`C-c g r` reads the local ledger and shows, in total and per week, how
+many actions called a model and how many ran code that already existed.
+Requests, repairs and generated commands count as model work. Reruns of a
+quick command and presses of a key bound with `workbench-key` count as
+local work. The report also ranks extensions by use of their keys and
+lists enabled extensions with no recorded use, which are candidates for
+removal.
+
+The ledger stores counts, extension names and generated command names in
+`workbench-ledger/` under your Emacs directory. It stores no request text
+and never leaves your machine. Set `workbench-ledger-directory` to `nil`
+to record nothing. An extension that sets options or hooks without
+binding a key has no measurable use and always appears as unused.
 
 ## Write an extension
 
@@ -131,6 +158,7 @@ and calling `workbench-extension-load` works without loading the chat stack.
 | `workbench-validate` | `batch` | Check startup in a child Emacs, check only parentheses with `parens`, or disable with `nil` |
 | `workbench-validate-timeout` | `120` | Batch validation timeout in seconds |
 | `workbench-repair-attempts` | `2` | Automatic repair attempts for failed checks |
+| `workbench-ledger-directory` | `workbench-ledger/` in the Emacs directory | Local usage ledger, or `nil` to record nothing |
 | `emacs-harness-elmee-program` / `emacs-harness-elmee-args` | Harness settings | Agent program and arguments |
 
 Removing `extension` from the confirmation list allows successful changes

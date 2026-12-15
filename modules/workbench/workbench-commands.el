@@ -29,6 +29,7 @@
 ;;
 ;;   `workbench-quick-command'  generate a command and run it at once
 ;;   `workbench-run-command'    run the latest one again
+;;   `workbench-keep-command'   ask for it as a persistent extension
 ;;
 ;; What a command does to a buffer `workbench-undo' takes back, and code
 ;; that reaches outside buffers is screened first (see workbench-live).
@@ -40,6 +41,9 @@
 (require 'workbench-live)
 (require 'emacs-harness)
 (require 'workbench-pipeline)
+(require 'workbench-ledger)
+
+(declare-function workbench "workbench" (request))
 
 (defvar workbench--command-agent nil "The bare agent that generates commands, or nil.")
 (defvar workbench--command-session nil "The generation in flight, or nil.")
@@ -83,6 +87,7 @@ anything is evaluated."
           (emacs-harness-live-screen code))
         (let ((name (workbench--eval-command code)))
           (setq workbench--current-command (list name (symbol-function name) code))
+          (workbench-ledger-record 'generated (symbol-name name))
           (workbench--run-at-target workbench--current-command)))
     (error (message "Workbench · command failed: %s" (error-message-string err))))
   (setq workbench--quick-target nil))
@@ -198,7 +203,20 @@ whichever the request implies"))
   (interactive)
   (unless workbench--current-command
     (user-error "Workbench: no command yet — generate one with M-x workbench-quick-command"))
+  (workbench-ledger-record 'rerun (symbol-name (car workbench--current-command)))
   (workbench--run workbench--current-command))
+
+;;;###autoload
+(defun workbench-keep-command ()
+  "Ask for the latest quick command as a persistent extension.
+This is how something a model wrote once becomes part of the editor."
+  (interactive)
+  (unless workbench--current-command
+    (user-error "Workbench: no command yet — generate one with M-x workbench-quick-command"))
+  (workbench-ledger-record 'kept (symbol-name (car workbench--current-command)))
+  (workbench (format "Save the following command as a persistent extension under a \
+name of its own.  Check for key conflicts before binding it.\n\n```elisp\n%s\n```"
+                     (nth 2 workbench--current-command))))
 
 (provide 'workbench-commands)
 ;;; workbench-commands.el ends here

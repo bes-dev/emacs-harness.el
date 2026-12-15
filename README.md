@@ -10,6 +10,12 @@ buffers, keyboard actions, previews and background updates.
 **You decide when to ask the agent.** Loading the core starts no process.
 You can write local notes, browse a Wiki and organize tasks without a model.
 
+**The agent is a participant, not the application.** Each module is an
+Emacs tool that works on its own, and the agent joins it through the same
+buffers, commands and reviews you use. With [Workbench](modules/workbench/README.md)
+a request you repeat becomes a reviewed, reversible command in your
+configuration, so the next time needs no model.
+
 [Install](#install) · [First chat](#project-chat) · [Workbench](#configure-emacs-with-workbench) · [Wiki](#read-and-edit-a-wiki) · [Keyboard guide](#keyboard-conventions) · [Build a module](#how-to-build-a-module) · [Architecture](docs/architecture.md) · [Verification](#source-and-verification)
 
 ## One checkout, independent packages
@@ -22,7 +28,7 @@ requests here, including changes to Workbench and Coauthor.
 | Module | What you can do | First action with the example bindings | Emacs |
 |---|---|---|---|
 | [ADE](modules/ade/README.md) | Organize agent chats, compare replies, inspect worktrees and review tasks | `C-c h b` opens the sidebar | 28.1+ |
-| [Workbench](modules/workbench/README.md) | Change your configuration through Git-backed extensions, inspect effects and undo changes | `C-c g l` opens the Dashboard | 28.1+ |
+| [Workbench](modules/workbench/README.md) | Turn repeated requests into Git-backed extensions, inspect effects, undo changes and see how much work still needs a model | `C-c g l` opens the Dashboard | 28.1+ |
 | [Coauthor](modules/coauthor/README.md) | Annotate prose, discuss a passage and review suggested edits | `M-x coauthor-local-note` creates a local note | 30.1+ |
 | [Wiki](modules/wiki/README.md) | Browse Markdown folders, Obsidian vaults and repository docs, follow backlinks and edit in place | `C-c k O` opens the folder picker | 30.1+ |
 

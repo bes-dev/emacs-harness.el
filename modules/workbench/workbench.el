@@ -57,6 +57,8 @@
     (define-key map "u" #'workbench-undo)
     (define-key map "k" #'workbench-abort)
     (define-key map "x" #'workbench-run-command)
+    (define-key map "p" #'workbench-keep-command)
+    (define-key map "r" #'workbench-usage)
     (define-key map "!" #'workbench-quick-command)
     (define-key map "m" #'workbench-manual)
     (define-key map "v" #'workbench-status)
@@ -76,11 +78,12 @@
    (workbench-diff . "Review changes") (workbench-undo . "Undo last action")
    (workbench-history . "Git history") (workbench-journal . "Session journal")
    (workbench-abort . "Stop request") (workbench-quick-command . "Run once")
-   (workbench-run-command . "Run again") (workbench-manual . "What this configuration adds"))
+   (workbench-run-command . "Run again") (workbench-keep-command . "Keep as extension")
+   (workbench-usage . "Usage") (workbench-manual . "What this configuration adds"))
  '(("Configuration" workbench workbench-chat workbench-dashboard workbench-abort)
-   ("Inspect" workbench-status describe-key describe-symbol workbench-manual)
+   ("Inspect" workbench-status workbench-usage describe-key describe-symbol workbench-manual)
    ("Review" workbench-diff workbench-history workbench-journal workbench-undo)
-   ("Buffer" workbench-quick-command workbench-run-command)
+   ("Buffer" workbench-quick-command workbench-run-command workbench-keep-command)
    ("Project" emacs-harness-ask emacs-harness-project-task)))
 (fset 'workbench-command-map workbench-command-map)
 (add-hook 'kill-emacs-query-functions #'workbench--history-ready-to-exit)
@@ -98,11 +101,39 @@
   (workbench--abandon))
 
 (add-hook 'workbench-changed-hook #'workbench-dashboard-refresh)
+(setq workbench-extension-used-function
+      (lambda (name) (workbench-ledger-record 'used (symbol-name name))))
 (add-hook 'kill-emacs-hook #'workbench--cleanup)
+
+(defun workbench--capabilities (&rest _)
+  "Describe what the enabled extensions add, from what they recorded."
+  (mapconcat (lambda (extension)
+               (format "%s\n%s\n  %s\n" (plist-get extension :name)
+                       (plist-get extension :doc)
+                       (string-join (plist-get extension :effects) "\n  ")))
+             (or (cl-remove-if-not (lambda (extension) (eq (plist-get extension :state) 'on))
+                                   (workbench-extension-list))
+                 (user-error "Workbench: no enabled extensions"))
+             "\n"))
+
+(defconst workbench--capabilities-tool
+  (emacs-harness-tool
+   "capabilities"
+   "What this user's own extensions add to the editor: each enabled extension \
+with the keys, commands and settings it provides. Look here before writing code \
+for something the editor may already do, and run an existing command with eval."
+   nil nil #'workbench--capabilities)
+  "Lets every Harness agent see what the person sees in the manual.")
+
+(add-to-list 'emacs-harness-tools workbench--capabilities-tool t)
 
 (defun workbench-unload-function ()
   "Detach Workbench without deleting chat drafts or reverting pending work."
   (remove-hook 'workbench-changed-hook #'workbench-dashboard-refresh)
+  (setq emacs-harness-tools (delq workbench--capabilities-tool emacs-harness-tools))
+  (setq workbench-extension-used-function #'ignore)
+  (remove-hook 'pre-command-hook #'workbench-extension--note-use)
+  (workbench-ledger-flush)
   (remove-hook 'kill-emacs-hook #'workbench--cleanup)
   (remove-hook 'kill-emacs-query-functions #'workbench--history-ready-to-exit)
   (when workbench--command-session (funcall workbench--command-session))
@@ -130,16 +161,7 @@ extension.  Use `workbench-diff' for review and `workbench-undo' for undo."
 (defun workbench-manual ()
   "Show what the enabled extensions add, from what they recorded."
   (interactive)
-  (emacs-harness-ui-preview
-   "Workbench · Manual"
-   (mapconcat (lambda (extension)
-                (format "%s\n%s\n  %s\n" (plist-get extension :name)
-                        (plist-get extension :doc)
-                        (string-join (plist-get extension :effects) "\n  ")))
-              (or (cl-remove-if-not (lambda (extension) (eq (plist-get extension :state) 'on))
-                                    (workbench-extension-list))
-                  (user-error "Workbench: no enabled extensions"))
-              "\n")))
+  (emacs-harness-ui-preview "Workbench · Manual" (workbench--capabilities)))
 
 ;;;###autoload
 (defun workbench-chat ()
@@ -209,6 +231,7 @@ changed is put back as it was, nothing on disk is touched, and
 /bookmarks
 /projects
 /network-security.data
+/workbench-ledger/
 *.elc
 *~
 \\#*#

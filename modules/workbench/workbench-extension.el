@@ -327,15 +327,45 @@ given it is not known; one nothing defined is unbound again."
              ((not (special-variable-p symbol)) (makunbound symbol))))
      (list 'variable symbol))))
 
+(defvar workbench-extension-used-function #'ignore
+  "Called with an extension's name when a key it bound runs its command.")
+
+(defvar workbench-extension--bound (make-hash-table :test #'eq)
+  "Commands that extensions put on keys, each with its (KEYMAP . NAME) pairs.")
+
+(defun workbench-extension--note-use ()
+  "Report the extension whose key ran the current command.
+For every other command this is one hash lookup."
+  (when-let* ((pairs (gethash this-command workbench-extension--bound))
+              (keys (this-single-command-keys)))
+    (pcase-dolist (`(,keymap . ,name) pairs)
+      (when (eq (lookup-key keymap keys) this-command)
+        (funcall workbench-extension-used-function name)))))
+
 (defun workbench-key (keymap key command)
   "Bind KEY, in the syntax of `kbd', to COMMAND in KEYMAP.
-Taken back, KEY is bound to what it was bound to in KEYMAP."
+Taken back, KEY is bound to what it was bound to in KEYMAP.  While the
+binding stands, its use is reported to `workbench-extension-used-function'."
   (let* ((keys (kbd key))
-         (old (lookup-key keymap keys)))
+         (old (lookup-key keymap keys))
+         (pair (and workbench-extension--current command (symbolp command)
+                    (cons keymap (workbench-extension--record-name
+                                  workbench-extension--current)))))
     (workbench-effect
      (format "key %s runs %s" key (if (symbolp command) command "a command"))
-     (lambda () (define-key keymap keys command))
-     (lambda () (define-key keymap keys (and (not (numberp old)) old)))
+     (lambda ()
+       (define-key keymap keys command)
+       (when pair
+         (push pair (gethash command workbench-extension--bound))
+         (add-hook 'pre-command-hook #'workbench-extension--note-use)))
+     (lambda ()
+       (when pair
+         (unless (puthash command (delq pair (gethash command workbench-extension--bound))
+                          workbench-extension--bound)
+           (remhash command workbench-extension--bound))
+         (when (zerop (hash-table-count workbench-extension--bound))
+           (remove-hook 'pre-command-hook #'workbench-extension--note-use)))
+       (define-key keymap keys (and (not (numberp old)) old)))
      (list 'key keymap keys))))
 
 (defun workbench-extension--buffers-in (hook)

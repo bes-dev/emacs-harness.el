@@ -1,7 +1,7 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
 FILES  = workbench-extension.el workbench-git.el workbench-live.el workbench-chat.el workbench-validate.el workbench-packages.el \
-         workbench-state.el workbench-review.el workbench-charter.el workbench-pipeline.el workbench-undo.el \
+         workbench-ledger.el workbench-state.el workbench-review.el workbench-charter.el workbench-pipeline.el workbench-undo.el \
          workbench-commands.el workbench-dashboard.el workbench.el
 
 .PHONY: all compile checkdoc test lint clean

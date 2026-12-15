@@ -50,6 +50,7 @@
 (require 'workbench-charter)
 (require 'workbench-chat)
 (require 'workbench-review)
+(require 'workbench-ledger)
 
 (defcustom workbench-repair-attempts 2
   "How many times a change that fails validation is handed back to the agent.
@@ -132,6 +133,7 @@ nowhere to keep extensions yet"))
 (defun workbench--begin-turn (label refine)
   "Begin the approved turn with LABEL, preserving the baseline for REFINE."
   (unless refine (setq workbench--request nil workbench--repairs 0))
+  (workbench-ledger-record (if (eq label 'note) 'repaired 'request))
   (unless (eq label 'note)
     (setq workbench--request (if workbench--request (concat workbench--request "; " label) label)))
   (setq workbench--review-signature nil)
