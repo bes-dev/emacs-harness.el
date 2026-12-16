@@ -610,5 +610,16 @@ newest first, and `harness-tests--say' plays the agent's side."
       (should (string-match-p "wrong-type-argument" shown))
       (should-not (string-search secret shown)))))
 
+(ert-deftest harness-permissions-limit-one-application ()
+  "Without an entry an agent is free; an entry narrows its own application."
+  (let ((harness-permissions nil))
+    (should (equal (harness-permissions-command 'chat '("elmee" "--acp")) '("elmee" "--acp")))
+    (should-not (harness-permission 'chat :confirm)))
+  (let ((harness-permissions '((wiki :tools ("a" "b")) (t :confirm t))))
+    (should (equal (harness-permissions-command 'wiki '("elmee")) '("elmee" "--tools" "a,b")))
+    (should-not (harness-permission 'wiki :confirm))
+    (should (harness-permission 'chat :confirm))
+    (should (equal (harness-permissions-command 'chat '("elmee")) '("elmee")))))
+
 (provide 'harness-tests)
 ;;; harness-tests.el ends here

@@ -13,14 +13,15 @@
 (require 'harness-workbench-extension)
 
 (require 'harness-live)
+(require 'harness-permissions)
 
-(defcustom harness-workbench-confirm '(extension risky-code undo)
+(defcustom harness-workbench-confirm '(extension undo)
   "Actions that require approval.
-Include `extension' for diff review, `risky-code' for generated Lisp
-screening and `undo' for confirmation before removing a commit.
+Include `extension' for diff review and `undo' for confirmation before
+removing a commit.  `harness-permissions' says whether risky Lisp is asked
+about.
 Validation and stale-file checks also run when approval is disabled."
   :type '(set (const :tag "Review the diff of an extension" extension)
-              (const :tag "Approve risky generated code" risky-code)
               (const :tag "Approve dropping a commit" undo))
   :group 'harness-workbench)
 
@@ -30,7 +31,7 @@ Validation and stale-file checks also run when approval is disabled."
 
 (defun harness-workbench--confirm-code ()
   "Return the approval setting for a Workbench request."
-  (harness-workbench--confirm-p 'risky-code))
+  (harness-permission 'workbench :confirm))
 
 (provide 'harness-workbench-live)
 ;;; harness-workbench-live.el ends here

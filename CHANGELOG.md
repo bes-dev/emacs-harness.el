@@ -16,13 +16,18 @@
 - In a chat, context is inspected with `C-c C-i` and the view is hidden
   with `C-c C-q`. `C-c i` and `C-c q` belong to the user by convention.
   Coauthor inspects with `C-c C-i` too.
+- Agents are free by default, and one core option, `harness-permissions`,
+  limits them per application: `:tools` narrows the tools, `:confirm t`
+  asks before risky Lisp. Before, Coauthor allowed four tools, Wiki three,
+  and risky Lisp was always asked about. `risky-code` left
+  `harness-workbench-confirm`; `(workbench :confirm t)` replaces it.
 - `make lint` runs package-lint over all five packages.
 - The file that migrated chats from before the first release is gone.
 
 ### Wiki
 
-- The chat can write: `wiki_write` creates or rewrites a page, which opens
-  unsaved for you to review and save.
+- The chat agent works in the wiki folder with all its own tools instead of
+  three read-only ones; `wiki_write` saves a page by ID without opening it.
 
 ### Workbench
 

@@ -147,9 +147,10 @@ the [UI cookbook](ui-cookbook.md).
 
 ## Trust and responsiveness
 
-Full chat tools can evaluate Lisp and observe editor state. Confirmation
-and complete-form parsing reduce mistakes. They provide no execution
-isolation. Use the smallest applicable tool set. Treat provider sessions,
+Agents are free by default: all their tools, nothing asked. One core
+setting, `harness-permissions`, narrows the tools or asks before risky
+Lisp, per application; applications keep no permission settings of their
+own. Neither limit is execution isolation. Treat provider sessions,
 local state files and enabled configuration as trusted inputs. Wiki agent
 reads exclude unsaved overlays. Refactoring checks saved files again
 before applying a move. Multi-file rollback cannot guarantee crash safety.

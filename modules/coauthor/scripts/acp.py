@@ -31,7 +31,7 @@ class Provider(BaseHTTPRequestHandler):
         message = {"role": "assistant", "content": "OK"}
         expected = {"mcp__coauthor__" + name for name in
                     ("read_draft", "note", "suggest", "materials")}
-        if set(names) == {"mcp__emacs__wiki_search", "mcp__emacs__wiki_read", "mcp__emacs__wiki_write"}:
+        if {"mcp__emacs__wiki_search", "mcp__emacs__wiki_read", "mcp__emacs__wiki_write"} <= set(names):
             if messages[-1]["role"] == "tool" and "\u041f\u0440\u0438\u0432\u0435\u0442 \U0001f30d" not in str(messages[-1]):
                 message["content"] = "Missing Unicode in Wiki tool result"
             elif "Synthetic evidence" in str(messages[-1]) and "projects/demo/item" not in str(messages[-1]):
@@ -56,7 +56,7 @@ class Provider(BaseHTTPRequestHandler):
                 message["content"] = "Editor context received"
             else:
                 message["content"] = "Missing editor context"
-        elif set(names) != expected:
+        elif not expected <= set(names):
             message["content"] = "Unexpected tools " + repr(names)
         elif messages[-1]["role"] == "user":
             sources = "Use only the materials tool" in str(messages[-2:])

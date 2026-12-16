@@ -99,7 +99,8 @@ The buffer is emptied; a resumed conversation is played back into it."
              :resume resume
              ;; What the agent may ask of this Emacs, and do in it.
              :tools harness-chat--tools
-             :confirm-risky harness-chat--confirm-risky
+             :confirm-risky (let ((app harness-chat--app))
+                              (lambda () (harness-permission app :confirm)))
              :on-text (in-chat #'harness-chat--on-text)
              :on-thought (in-chat #'harness-chat--on-thought)
              :on-user (in-chat #'harness-chat--on-user)

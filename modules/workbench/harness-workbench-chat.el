@@ -16,7 +16,7 @@
 
 (defun harness-workbench-chat-open (directory &rest options)
   "Open a Workbench conversation in DIRECTORY with Harness OPTIONS."
-  (let ((chat (apply #'harness-chat-open directory :confirm-risky #'harness-workbench--confirm-code options)))
+  (let ((chat (apply #'harness-chat-open directory :app 'workbench options)))
     (with-current-buffer chat (setq-local harness-chat-prefix "Workbench ·"))
     chat))
 (provide 'harness-workbench-chat)

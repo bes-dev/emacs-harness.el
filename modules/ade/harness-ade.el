@@ -635,7 +635,7 @@ also request it unless this view is already being read."
   (harness-ade--enter-main)
   (require 'harness-chat)
   (let ((buf (harness-chat-open
-              directory :name (generate-new-buffer-name (format "*ADE: %s*" name)))))
+              directory :name (generate-new-buffer-name (format "*ADE: %s*" name)) :app 'ade)))
     (harness-ade--manage buf)
     (pop-to-buffer-same-window buf)
     (harness-chat-focus)))

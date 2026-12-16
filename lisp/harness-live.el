@@ -57,7 +57,7 @@ at all.  What the list buys is that code which says what it does is
 asked about when it does something you may not have meant."
   :type '(repeat symbol) :group 'harness)
 
-(defvar harness-confirm-risky-function (lambda () t)
+(defvar harness-confirm-risky-function #'ignore
   "Function returning non-nil to confirm risky calls in live code.")
 
 ;;;; Screening and evaluating

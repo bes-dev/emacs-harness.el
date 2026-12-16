@@ -2,7 +2,7 @@
 
 Browse a local Markdown folder, an Obsidian vault, a documentation tree or
 a structured project library in Emacs 30.1+. Search, follow backlinks and
-edit offline. An optional ACP conversation can search and cite saved pages and draft new ones for you to save.
+edit offline. An optional ACP conversation can search, cite and write saved pages.
 
 ## Open a directory
 
@@ -262,14 +262,14 @@ The active profile sets the local scope. Top-level chat and archive directories,
 ## Agent access
 
 Opening a folder starts no agent. Press `k` for chat or `D` for a draft.
-The first chat for a folder and profile asks for permission to search,
-read and draft pages. Closing the chat ends that approval. To preapprove an
+The first chat for a folder and profile asks for permission to let an
+agent work there. Closing the chat ends that approval. To preapprove an
 exact folder for any selected profile, add its absolute path to
 `harness-wiki-agent-roots`. Changing profiles invalidates outstanding tool
 results and prevents the previous chat from querying the new scope.
 Previously sent messages remain part of that conversation.
 
-The default chat uses `elmee --acp` with three MCP tools served over ACP. `wiki_search` returns up to twelve complete matches within a 6,000-character JSON budget. `wiki_read` reads up to 12,000 characters from a page or source map. `wiki_write` creates or rewrites a page by ID: the text goes into the page buffer and stays unsaved, so you review it and save with `C-x C-s` or take it back with undo. It refuses raw sources, IDs outside the profile and pages that already hold unsaved changes. The chat displays the vault name and keeps its working directory separate for each root. Opening chat prepares a conversation. Sending with Return can share tool results and selected passages with the configured provider. Page discussion references saved contents. Select text explicitly to include unsaved edits. Inspect staged attachments before sending. Use `C-c C-k` to stop. Follow citations in the answer as links.
+The default chat runs `elmee --acp` in the wiki folder with all of the agent's own tools: it can read, edit, move and delete files and run commands, with your rights and without asking. Keep the folder under Git to take a change back. Three MCP tools served over ACP add what the agent lacks. `wiki_search` returns up to twelve complete matches within a 6,000-character JSON budget. `wiki_read` reads up to 12,000 characters from a page or source map. `wiki_write` creates or rewrites a page by ID and saves it at once without opening it; a buffer already visiting the page is reloaded. Follow the `[[page]]` link in the answer to read the result. It refuses raw sources, IDs outside the profile and pages that hold unsaved changes. The chat displays the vault name. The index refreshes when a turn ends. Opening chat prepares a conversation. Sending with Return can share tool results and selected passages with the configured provider. Page discussion references saved contents. Select text explicitly to include unsaved edits. Inspect staged attachments before sending. Use `C-c C-k` to stop. Follow citations in the answer as links.
 
 Review uses [Coauthor](../coauthor/README.md) separately. Its draft tool can read the current document snapshot during discussion. Wiki page mode disables Coauthor's adjacent-material lookup. Review suggested edits in the document before saving. Changing the ACP command or using another assistant changes the trust boundary.
 

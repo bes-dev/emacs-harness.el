@@ -4,8 +4,8 @@ Ask for feedback while writing an essay in Emacs. Opening a document,
 typing and saving are local. Only explicit requests start the agent.
 Requires Emacs 30.1, [Emacs Harness](../../README.md#install) 0.3.0
 for local notes. Discussions require an ACP agent supporting MCP over ACP.
-The default is elmee with an
-allowlist of four Coauthor tools. The model and effort default to the
+The default is elmee with all its tools; `harness-permissions` can
+narrow it to the four Coauthor tools. The model and effort default to the
 agent's configuration.
 
 ```text
@@ -172,8 +172,8 @@ recover from a missing session, use `M-x harness-coauthor-new-session`.
   draft itself. It reads up to 400,000 bytes per file. Discussion requests
   can also use this tool. Review the directory contents before sending.
 - Earlier turns remain in the document session. Starting a new session
-  leaves the old history on disk. A custom agent command can expose
-  additional tools.
+  leaves the old history on disk. `harness-permissions` can limit
+  the tools.
 
 The old read-along setting is ignored. There is no background reader.
 

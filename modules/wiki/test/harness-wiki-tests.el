@@ -90,16 +90,17 @@
                        '("wiki_search" "wiki_read" "wiki_write")))
         (should-not (harness-acp-session-id harness-chat--session))))))
 
-(ert-deftest wiki-write-leaves-the-page-unsaved ()
+(ert-deftest wiki-write-saves-without-showing-the-page ()
   (wiki-test
     (let ((file (expand-file-name "projects/lab/doc/fresh.md" root)))
-      (should (string-search "not saved"
-                             (harness-wiki--write root "projects/lab/doc/fresh" "# Fresh\n")))
-      (with-current-buffer (get-file-buffer file)
-        (should (equal (buffer-string) "# Fresh\n"))
-        (should (buffer-modified-p))
-        (should-not (file-exists-p file))
-        (should-error (harness-wiki--write root "projects/lab/doc/fresh" "again"))
+      (should (string-search "saved" (harness-wiki--write root "projects/lab/doc/fresh" "# Fresh\n")))
+      (should-not (get-file-buffer file))
+      (with-current-buffer (find-file-noselect file)
+        (harness-wiki--write root "projects/lab/doc/fresh" "# Again\n")
+        (should (equal (buffer-string) "# Again\n"))
+        (should-not (buffer-modified-p))
+        (insert "mine")
+        (should-error (harness-wiki--write root "projects/lab/doc/fresh" "lost"))
         (set-buffer-modified-p nil))
       (should-error (harness-wiki--write root "raw/source" "x"))
       (should-error (harness-wiki--write root "../outside" "x")))))
@@ -363,7 +364,7 @@
         (should (string-search "Wiki ·" (buffer-string)))
         (should (string-search "Wiki ·" (harness-chat--header)))
         (should-not (string-search hash (buffer-string)))
-        (should (string-search hash default-directory))))))
+        (should (equal default-directory root))))))
 
 (ert-deftest wiki-chat-reopen-retains-live-tools-and-input ()
   (wiki-test

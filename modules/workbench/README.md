@@ -223,7 +223,8 @@ and calling `harness-workbench-extension-load` works without loading the chat st
 |---|---|---|
 | `harness-workbench-config-root` | `user-emacs-directory` | Configuration repository |
 | `harness-workbench-extension-directory` | `workbench.d/` under the root | Managed files |
-| `harness-workbench-confirm` | `(extension risky-code undo)` | Diff review, risky Lisp approval and history confirmation |
+| `harness-workbench-confirm` | `(extension undo)` | Diff review and history confirmation |
+| `harness-permissions` | Harness setting | `(workbench :confirm t)` asks before risky Lisp; `:tools` limits the agent |
 | `harness-workbench-validate` | `batch` | Check startup in a child Emacs, check only parentheses with `parens`, or disable with `nil` |
 | `harness-workbench-validate-timeout` | `120` | Batch validation timeout in seconds |
 | `harness-workbench-repair-attempts` | `2` | Automatic repair attempts for failed checks |

@@ -189,7 +189,7 @@ This writes plain text.  Attachments and pending tool calls are excluded."
           (user-error "Project is unavailable: %s" dir))
         (let ((buf (harness-chat-open
                     dir :name (generate-new-buffer-name (plist-get entry :name))
-                    :resume session)))
+                    :resume session :app 'ade)))
           (harness-ade--manage buf id)
           (with-current-buffer buf
             (setq harness-ade--alias (plist-get entry :alias)

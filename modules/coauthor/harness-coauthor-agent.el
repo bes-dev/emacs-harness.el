@@ -60,8 +60,7 @@ bare number, they pick the way you gave that number."
   "Who the co-author is.")
 
 (defcustom harness-coauthor-acp-command
-  '("elmee" "--acp" "--tools"
-    "mcp__coauthor__read_draft,mcp__coauthor__note,mcp__coauthor__suggest,mcp__coauthor__materials")
+  '("elmee" "--acp")
   "Command argv list used to start the ACP agent process."
   :type '(repeat string)
   :group 'harness-coauthor)

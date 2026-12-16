@@ -25,6 +25,7 @@
 (defvar harness-journal nil)
 (require 'harness-events)
 (require 'harness-jobs)
+(require 'harness-permissions)
 (autoload 'harness-project-task "harness-chat" nil t)
 (autoload 'harness-ask "harness-chat" nil t)
 
@@ -111,7 +112,9 @@ CHANGED refreshes the module view when a request starts or ends."
       (let ((command (harness-module-command module)))
         (setf (harness-module-agent module)
               (harness-acp-agent
-               (if (functionp command) (funcall command) command))))))
+               (harness-permissions-command
+                (intern (harness-module-name module))
+                (if (functionp command) (funcall command) command)))))))
 
 (cl-defstruct (harness-turn (:constructor harness--make-turn))
   prompt done what context start place)

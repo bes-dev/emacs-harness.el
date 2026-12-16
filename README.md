@@ -397,7 +397,7 @@ Use `harness-live-when-free` before prompting or acting on an answer.
 
 Use `:name` for the buffer identity, `:label` for its readable name and
 `:group` for the displayed directory heading. Wiki uses these options to
-keep its private working directory out of the ADE sidebar. Display labels
+show its chat under one heading. Display labels
 can repeat. ADE tracks draft recipients by session.
 
 A named chat owns its own process. Supply `:command` for the agent,
@@ -444,12 +444,33 @@ separate setting. The module example restricts both layers.
 | eval | Live editor Lisp, or pure computation in a separate Emacs with the optional isolated flag |
 | ask_user | A question with options, answered in the minibuffer. You can type an answer of your own. |
 
-Use the full chat only with an agent you trust. Window text, variable
-values and messages can contain sensitive data. Lisp evaluation can
-access everything the running Emacs can access. Screening named risky
-functions is a prompt for confirmation, not a sandbox. The journal
-covers edits in the target buffer and cannot reverse arbitrary Lisp
-side effects. Prefer narrow tools when the task allows it.
+### Permissions
+
+An agent is free by default: in every application it has all its own
+tools and the editor's, and it is asked nothing. `harness-permissions`
+narrows one application or, under `t`, all the others:
+
+```elisp
+(setq harness-permissions
+      '((coauthor :tools ("mcp__coauthor__read_draft" "mcp__coauthor__note"
+                          "mcp__coauthor__suggest" "mcp__coauthor__materials"))
+        (workbench :confirm t)))
+```
+
+| Key | Effect |
+|---|---|
+| `:tools LIST` | The agent is offered only these tools. Names are what elmee's `--tools` takes; editor tools are `mcp__emacs__NAME`. |
+| `:confirm t` | Lisp from the agent that calls one of `harness-risky-functions` waits for your yes. Without it the calls are named in the echo area. |
+
+Applications are `chat`, `ade`, `workbench`, `coauthor` and `wiki`; a
+module of your own is known by its name. A change applies to agents
+started after it.
+
+Use an agent you trust. It acts with your rights: window text, variable
+values and messages can contain sensitive data, and Lisp evaluation can
+access everything the running Emacs can access. Confirmation is a
+question, not a sandbox. The journal covers edits in the target buffer
+and cannot reverse arbitrary Lisp side effects.
 
 ## Source and verification
 
@@ -474,6 +495,7 @@ The core lives in `lisp/`.
 | harness-worker.py | Optional out-of-process text batching on POSIX |
 | harness-ui.el | Display capabilities, adaptive panels, input and status |
 | harness-tools.el | Tool constructor and editor tools |
+| harness-permissions.el | What the agent of each application may do |
 | harness-live.el / harness-follow.el | Deferred actions, screening, journal and visible changes |
 | harness-chat.el / harness-sessions.el | User commands, keymaps and saved conversation selection |
 | harness-chat-session.el | Session identity, turn delivery, recovery and cancellation |

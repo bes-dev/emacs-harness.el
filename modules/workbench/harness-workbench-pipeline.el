@@ -315,7 +315,7 @@ running Emacs yourself; it answers Passed, or Failed with what to fix."
      ;; place, not mentioned after — as a diff to apply or reject, not as
      ;; a question that a key meant for a buffer could answer.
      ((or (harness-workbench--confirm-p 'extension)
-          (and harness-workbench--cautions (harness-workbench--confirm-p 'risky-code)))
+          (and harness-workbench--cautions (harness-workbench--confirm-code)))
       (setq harness-workbench--repairs 0)
       (harness-workbench--show-diff))
      (t (setq harness-workbench--repairs 0) (harness-workbench-apply)))))

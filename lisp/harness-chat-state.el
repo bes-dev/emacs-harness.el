@@ -14,6 +14,7 @@
 (require 'harness-acp)
 (require 'harness-delivery)
 (require 'harness-events)
+(require 'harness-permissions)
 
 (defcustom harness-elmee-program "elmee"
   "Path to the elmee executable."
@@ -120,7 +121,7 @@ has it — or nil when the turn is over.")
 (defvar-local harness-chat--origin nil
   "Editor location attached to the next message in this chat.")
 
-(defvar-local harness-chat--confirm-risky nil "Optional confirmation policy for this chat.")
+(defvar-local harness-chat--app nil "The application whose permissions apply to this chat.")
 (defvar-local harness-chat--tools nil
   "Tools granted to this conversation when it was created.")
 

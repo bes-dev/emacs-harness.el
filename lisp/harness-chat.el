@@ -326,8 +326,8 @@ every turn with what was asked (or the symbol `note'), free to refuse it
 by signalling, and `:finish' one called with why it stopped whenever a
 turn ends.  Pass `:tools nil' for a chat without editor tools.
 Use `:label' for the display name, `:group' for a display group,
-`:origin' for the editor location and
-`:confirm-risky' for a local confirmation policy for Lisp tools."
+`:origin' for the editor location and `:app' for the application whose
+`harness-permissions' apply (default `chat')."
   (let* ((origin (or (plist-get options :origin)
                      (unless (or (minibufferp) (derived-mode-p 'harness-chat-mode))
                        (harness-live-place))))
@@ -347,7 +347,7 @@ Use `:label' for the display name, `:group' for a display group,
         (harness-chat-mode)
         (setq harness-chat--standard
               (not (cl-some (lambda (k) (plist-member options k))
-                            '(:tools :command :start :finish :confirm-risky)))
+                            '(:tools :command :start :finish)))
               harness-chat-group (plist-get options :group)
               harness-chat--label (plist-get options :label)
               harness-chat--directory directory
@@ -355,12 +355,14 @@ Use `:label' for the display name, `:group' for a display group,
               harness-chat--tools (if (plist-member options :tools)
                                             (plist-get options :tools)
                                           harness-tools)
-              harness-chat--confirm-risky (plist-get options :confirm-risky)
+              harness-chat--app (or (plist-get options :app) 'chat)
               harness-chat--start (plist-get options :start)
               harness-chat--finish (plist-get options :finish)
               harness-chat--agent (harness-acp-agent
-                                         (or (plist-get options :command)
-                                             (harness-chat-command))))
+                                         (harness-permissions-command
+                                          harness-chat--app
+                                          (or (plist-get options :command)
+                                              (harness-chat-command)))))
         (harness-chat--converse (plist-get options :resume)))
       (when (plist-member options :group)
         (setq harness-chat-group (plist-get options :group)))

@@ -319,14 +319,14 @@ worktree, and unrelated uncommitted work survives untouched."
 
 (ert-deftest harness-workbench-confirm-dial ()
   "`harness-workbench--confirm-p' reads the dial."
-  (let ((harness-workbench-confirm '(extension risky-code undo)))
+  (let ((harness-workbench-confirm '(extension undo)))
     (should (harness-workbench--confirm-p 'extension))
     (should (harness-workbench--confirm-p 'undo)))
-  (let ((harness-workbench-confirm '(risky-code)))
-    (should-not (harness-workbench--confirm-p 'extension))
-    (should (harness-workbench--confirm-p 'risky-code)))
   (let ((harness-workbench-confirm nil))
-    (should-not (harness-workbench--confirm-p 'risky-code))))
+    (should-not (harness-workbench--confirm-p 'extension)))
+  (should-not (harness-workbench--confirm-code))
+  (let ((harness-permissions '((workbench :confirm t))))
+    (should (harness-workbench--confirm-code))))
 
 (ert-deftest harness-workbench-instant-extension-skips-the-review ()
   "Without `extension' confirmation a validated change applies straight away."
@@ -561,7 +561,8 @@ BODY sees `applied', `shown', `repaired' and `gave-up'."
                  '(shell-command)))
   (should-not (harness-live-mentions "(defun f () (interactive) (upcase 1))"
                                harness-risky-functions))
-  (let ((harness-workbench--current-command 'sentinel) )
+  (let ((harness-workbench--current-command 'sentinel)
+        (harness-permissions '((workbench :confirm t))))
     (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil))
               ((symbol-function 'display-buffer) #'ignore))
       (harness-workbench--store-command
@@ -933,7 +934,7 @@ The effect is gone with the revert; undo must not error or strand it."
 
 (ert-deftest harness-workbench-tools-eval-is-screened-and-never-runs-in-the-filter ()
   "Risky code a person declines is not run; a tool call only schedules."
-  (let ((harness-workbench-confirm '(risky-code)) (harness-live--place nil))
+  (let ((harness-confirm-risky-function (lambda () t)) (harness-live--place nil))
     (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
       (should-error (harness-tools--eval '(:code "(delete-file \"/nope\")")))))
   (let ((harness-live--place (harness-live-place))
@@ -1407,7 +1408,8 @@ doom-themes: Package ‘doom-themes’ is unavailable\n")
 
 (ert-deftest harness-workbench-what-could-slow-emacs-is-shown-before-it-is-applied ()
   "Not mentioned afterwards, and not asked in a way a stray key could answer."
-  (let ((harness-workbench-confirm '(risky-code)) (harness-workbench--state 'validating)
+  (let ((harness-workbench-confirm nil) (harness-permissions '((workbench :confirm t)))
+        (harness-workbench--state 'validating)
         (harness-workbench--cautions '(post-command-hook))
         applied shown)
     (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (error "Asked")))
