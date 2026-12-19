@@ -22,6 +22,8 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 
 | Key after C-c h | Action |
 |---|---|
+| O | Board of every agent |
+| M | Give one task to several agents |
 | o | Toggle workspace layout |
 | z | Manage named workspaces |
 | s | Save the current layout for this workspace |
@@ -47,7 +49,8 @@ and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 
 In the sidebar, `n/p` move, `RET` visits, `a` jumps to attention,
 `s` searches, `y` answers a question, `x` stops one task with confirmation,
-`?` lists actions, and `q` returns. `N` creates a chat in a directory.
+`?` lists actions, and `q` returns. `N` creates a chat in a directory,
+`O` opens the board and `M` starts attempts.
 Live documents and reviews can also appear here without granting them
 any additional tools.
 

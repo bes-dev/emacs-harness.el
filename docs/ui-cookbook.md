@@ -739,6 +739,17 @@ Draft                         Review
 - Preserve explicit invocation. A surprise suggestion changes the writing environment, attention and cost.
 - Test hard-wrapped paragraphs and long logical paragraphs under `visual-line-mode` separately. Protect document width and measure the actual panel.
 
+### Canvas and board
+
+What an agent wants to keep in view goes on its canvas through the `show`
+tool, by id, so a second call changes the same item instead of adding
+text that scrolls away. Draw items with existing primitives:
+`harness-ui-meter` for progress, the Markdown renderer for text and
+tables, diff faces for diffs. The ADE board composes the canvases of all
+agents with `harness-canvas-items` and `harness-canvas-insert`, and
+redraws through `harness-canvas-change-hook`, so a new kind of item shows
+up on both without new code.
+
 ### Workbench
 
 [Workbench](../modules/workbench/README.md) moves through request, validation, application and rollback. Model completion alone cannot establish that the configuration works. Name a verifiable fact at each stage.
