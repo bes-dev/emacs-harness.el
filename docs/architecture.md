@@ -148,9 +148,10 @@ the [UI cookbook](ui-cookbook.md).
 ## Trust and responsiveness
 
 Agents are free by default: all their tools, nothing asked. One core
-setting, `harness-permissions`, narrows the tools or asks before risky
-Lisp, per application; applications keep no permission settings of their
-own. Neither limit is execution isolation. Treat provider sessions,
+setting, `harness-permissions`, narrows the tools, refuses or asks about
+calls, and adds MCP servers, per application; applications keep no
+permission settings of their own. The agent's requests for leave are
+answered from it. Neither limit is execution isolation. Treat provider sessions,
 local state files and enabled configuration as trusted inputs. Wiki agent
 reads exclude unsaved overlays. Refactoring checks saved files again
 before applying a move. Multi-file rollback cannot guarantee crash safety.

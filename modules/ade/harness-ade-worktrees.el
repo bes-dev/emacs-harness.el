@@ -43,9 +43,14 @@
    (split-string (harness-ade-worktrees--git "worktree" "list" "--porcelain" "-z")
                  "\0\0" t)))
 
+(defcustom harness-ade-worktree-arguments nil
+  "More arguments for `git worktree add' when ADE makes a worktree.
+Such as (\"--no-checkout\") for a sparse checkout to set up after."
+  :type '(repeat string) :group 'harness-ade)
+
 (defun harness-ade-worktrees--run (job)
   "Perform a local worktree JOB in a worker and return the new listing."
-  (pcase-let* ((`(,action ,dir ,path ,branch) job)
+  (pcase-let* ((`(,action ,dir ,path ,branch ,arguments) job)
                (default-directory (file-name-as-directory dir)))
     (pcase action
       ((or 'create 'attach)
@@ -55,8 +60,10 @@
        (if (eq action 'attach)
            (progn
              (harness-ade-worktrees--git "show-ref" "--verify" (concat "refs/heads/" branch))
-             (harness-ade-worktrees--git "worktree" "add" "--" path branch))
-         (harness-ade-worktrees--git "worktree" "add" "-b" branch "--" path "HEAD")))
+             (apply #'harness-ade-worktrees--git "worktree" "add"
+                    (append arguments (list "--" path branch))))
+         (apply #'harness-ade-worktrees--git "worktree" "add"
+                (append arguments (list "-b" branch "--" path "HEAD")))))
       ('remove
        (let ((row (assoc path (cdr (harness-ade-worktrees--list)))))
          (unless (and row (equal branch (cadr row)) (not (nth 2 row)))
@@ -91,7 +98,7 @@
   (when harness-ade-worktrees--busy (user-error "A worktree change is in progress"))
   (let* ((view (current-buffer))
          (directory default-directory)
-         (job (list action directory path branch)))
+         (job (list action directory path branch harness-ade-worktree-arguments)))
     (setq harness-ade-worktrees--ticket job)
     (unless (eq action 'list) (setq harness-ade-worktrees--busy job))
     (message "Git worktree · %s…" action)

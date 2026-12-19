@@ -41,6 +41,9 @@
 ;;   :on-child-tool TITLE CALL  a tool call of such a child
 ;;   :on-ask PARAMS REPLY   the agent asks a question; call REPLY with a
 ;;                          plist of answers, or nil to decline
+;;   :permission CALL       `allow', `ask' or `deny' for a tool call the
+;;                          agent asks leave for; asking goes to :on-ask
+;;   :mcp-servers LIST      more MCP servers for the agent, as ACP has them
 ;;   :on-done STOP-REASON   the turn ended ("end_turn", "cancelled", ...)
 ;;   :on-fail MESSAGE CODE  a request was refused
 ;;   :on-exit               the agent process died
@@ -56,6 +59,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
 (require 'subr-x)
 
 (defcustom harness-acp-worker nil
@@ -301,8 +305,44 @@ second kind, and they are the ones left waiting if nobody tells them."
   "Return VALUE as editor text, decoding UTF-8 byte strings exactly once."
   (if (multibyte-string-p value) value (decode-coding-string value 'utf-8-unix)))
 
+(defvar harness-acp-incoming-functions nil
+  "Functions of an agent and a message it sent, before it is acted on.
+One that returns non-nil has dealt with the message, and nothing else
+sees it: a package can serve a method of its own this way.")
+
+(defvar harness-acp-outgoing-functions nil
+  "Functions of an agent and a message about to be sent to it.
+One may return a changed message, which is sent instead; nil keeps it.")
+
+;;;###autoload
+(define-minor-mode harness-acp-log-mode
+  "Record every message to and from agents in the buffer *Harness ACP*."
+  :global t :group 'harness
+  (dolist (hook '(harness-acp-incoming-functions harness-acp-outgoing-functions))
+    (if harness-acp-log-mode
+        (add-hook hook #'harness-acp--log)
+      (remove-hook hook #'harness-acp--log))))
+
+(defun harness-acp--log (_agent message)
+  "Append MESSAGE to the protocol log; keep it as it is."
+  (with-current-buffer (get-buffer-create "*Harness ACP*")
+    (save-excursion
+      (goto-char (point-max))
+      (insert (format-time-string "%T ")
+              (condition-case nil (json-serialize message) (error "<unencodable>"))
+              "\n")))
+  nil)
+
+(defun harness-acp-clean (text)
+  "Return TEXT without control characters other than tab and newline.
+Bidirectional overrides go too: what an agent writes cannot reorder
+what is shown."
+  (replace-regexp-in-string "[\0-\10\13-\37\177\u202a-\u202e\u2066-\u2069]" "" text t t))
+
 (defun harness-acp--send (agent message)
   "Send plist MESSAGE to AGENT as one JSON line."
+  (dolist (function harness-acp-outgoing-functions)
+    (setq message (or (funcall function agent message) message)))
   ;; A JSON type error can carry the entire payload in its error data.
   (let ((json (condition-case nil (json-serialize message)
                 (error (signal 'harness-acp-encoding-error nil)))))
@@ -379,7 +419,8 @@ second kind, and they are the ones left waiting if nobody tells them."
 (defun harness-acp--deliver (agent message)
   "Dispatch MESSAGE from AGENT without losing later lines on error."
   (condition-case err
-      (harness-acp--dispatch agent message)
+      (unless (run-hook-with-args-until-success 'harness-acp-incoming-functions agent message)
+        (harness-acp--dispatch agent message))
     (error (message "Harness: agent event failed (%s)" (car err)))))
 
 (defun harness-acp--pending-input-p (agent)
@@ -453,6 +494,8 @@ the agent asks for is declined, since nothing else was offered."
               (harness-acp--fire (car child) :on-child-tool (cdr child) update))))))
      ((and id (equal method "elicitation/create"))
       (harness-acp--ask agent id params))
+     ((and id (equal method "session/request_permission"))
+      (harness-acp--permit agent id params))
      ((and id (equal method "mcp/message"))
       (harness-acp--serve agent id params))
      (id
@@ -464,23 +507,67 @@ the agent asks for is declined, since nothing else was offered."
   "Return the session of AGENT known by ID, or nil."
   (cdr (assoc id (harness-acp-agent-sessions agent))))
 
-(defun harness-acp--ask (agent id params)
+(defun harness-acp--ask (agent id params &optional answer)
   "Put the question in PARAMS to its session; answer request ID of AGENT.
 A session with nobody to ask, or one that declines, cancels it — which
-the agent takes as \"decide for yourself\", not as a failure."
+the agent takes as \"decide for yourself\", not as a failure.  ANSWER,
+when given, gets the answers (or nil) instead of the agent."
   (let* ((form (plist-get (plist-get params :mode) :form))
          (session (harness-acp--session
                    agent (plist-get (plist-get form :scope) :sessionId)))
-         (reply (lambda (answers)
-                  (harness-acp--send
-                   agent
-                   (list :jsonrpc "2.0" :id id
-                         :result (if answers
-                                     (list :action "accept" :content answers)
-                                   '(:action "cancel")))))))
+         (reply (or answer
+                    (lambda (answers)
+                      (harness-acp--send
+                       agent
+                       (list :jsonrpc "2.0" :id id
+                             :result (if answers
+                                         (list :action "accept" :content answers)
+                                       '(:action "cancel"))))))))
     (if (and session (plist-get (harness-acp-session-handlers session) :on-ask))
         (harness-acp--fire session :on-ask params reply)
       (funcall reply nil))))
+
+(defun harness-acp--permit (agent id params)
+  "Answer request ID of AGENT for leave to make the tool call in PARAMS.
+The session's `:permission' decides; without one the call is allowed.
+Asking puts the agent's own options to the person as a question."
+  (let* ((session (harness-acp--session agent (plist-get params :sessionId)))
+         (call (plist-get params :toolCall))
+         (options (append (plist-get params :options) nil))
+         (pick (lambda (&rest kinds)
+                 (seq-some (lambda (kind)
+                             (cl-find kind options :test #'equal
+                                      :key (lambda (o) (plist-get o :kind))))
+                           kinds)))
+         (reply (lambda (option)
+                  (harness-acp--send
+                   agent (list :jsonrpc "2.0" :id id
+                               :result (list :outcome
+                                             (if option
+                                                 (list :outcome "selected"
+                                                       :optionId (plist-get option :optionId))
+                                               '(:outcome "cancelled"))))))))
+    (pcase (and session
+                (harness-acp--fire session :permission
+                                   (list :kind (plist-get call :kind)
+                                         :title (harness-acp-clean (or (plist-get call :title) "")))))
+      ('deny (funcall reply (funcall pick "reject_once" "reject_always")))
+      ('ask (harness-acp--ask
+          agent nil
+          (list :mode (list :form
+                            (list :scope (list :sessionId (plist-get params :sessionId))
+                                  :requestedSchema
+                                  (list :properties
+                                        (list :choice
+                                              (list :description
+                                                    (format "Allow: %s?" (harness-acp-clean
+                                                                          (or (plist-get call :title) "a tool call")))
+                                                    :enum (vconcat (mapcar (lambda (o) (plist-get o :name))
+                                                                           options))))))))
+          (lambda (answers)
+            (funcall reply (cl-find (plist-get answers :choice) options :test #'equal
+                                    :key (lambda (o) (plist-get o :name)))))))
+      (_ (funcall reply (funcall pick "allow_once" "allow_always"))))))
 
 (defvar harness-acp-tool-session nil
   "Session that owns the tool currently being scheduled.")
@@ -537,7 +624,7 @@ when the tool answers, which may be later: nothing is waited for here."
 
 (defun harness-acp--update (session update)
   "Translate one `session/update' UPDATE into the handlers of SESSION."
-  (let ((text (lambda () (or (plist-get (plist-get update :content) :text) ""))))
+  (let ((text (lambda () (harness-acp-clean (or (plist-get (plist-get update :content) :text) "")))))
     (pcase (plist-get update :sessionUpdate)
       ("agent_message_chunk" (harness-acp--fire session :on-text (funcall text)))
       ("agent_thought_chunk" (harness-acp--fire session :on-thought (funcall text)))
@@ -638,10 +725,10 @@ for the initial model and reasoning options."
                                (when (and (stringp d) (file-directory-p (expand-file-name d)))
                                  (directory-file-name (expand-file-name d))))
                              (plist-get h :additional-directories))))
-         (mcp (if tools
-                  (vector (list :type "acp" :name (or (plist-get h :server-name) "emacs")
-                                :serverId (harness-acp-session-server session)))
-                []))
+         (mcp (vconcat (and tools
+                            (list (list :type "acp" :name (or (plist-get h :server-name) "emacs")
+                                        :serverId (harness-acp-session-server session))))
+                       (plist-get h :mcp-servers)))
          (params (list :cwd (harness-acp-session-directory session)
                        :mcpServers mcp)))
     (when resuming

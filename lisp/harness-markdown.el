@@ -125,6 +125,90 @@ Nil leaves such links as plain text.")
         (when (eq token harness-markdown--checking)
           (setq token cancel harness-markdown--checking cancel))))))
 
+(defun harness-markdown--width (beg end)
+  "Return the displayed width of BEG to END, hidden text left out."
+  (let ((width 0))
+    (while (< beg end)
+      (let ((next (min (next-single-char-property-change beg 'invisible nil end)
+                       (next-single-char-property-change beg 'display nil end)))
+            (shown (get-char-property beg 'display)))
+        (unless (invisible-p beg)
+          (setq width (+ width (string-width (if (stringp shown) shown
+                                               (buffer-substring-no-properties beg next))))))
+        (setq beg next)))
+    width))
+
+(defconst harness-markdown-table-row "[ \t]*|.*|[ \t]*$" "A line of a table.")
+
+(defun harness-markdown-table (pos &optional put)
+  "Align the table that has a row at POS, and draw its rules.
+Every row aligns the whole table again, so it reads right while it is
+still arriving.  Only how it displays changes: the text stays.  PUT,
+called with start, end and a display value, sets it; by default as a
+text property, and a file's reader passes one that makes overlays."
+  (save-excursion
+    (goto-char pos)
+    (beginning-of-line)
+    (while (and (not (bobp))
+                (save-excursion (forward-line -1) (looking-at harness-markdown-table-row)))
+      (forward-line -1))
+    (let ((put (or put (lambda (start end value) (put-text-property start end 'display value))))
+          rows widths)
+      (while (and (not (eobp)) (looking-at harness-markdown-table-row))
+        (let ((rule (looking-at "[ \t]*|[-:| \t]+|[ \t]*$"))
+              (pipes (save-excursion
+                       (let (found)
+                         (while (search-forward "|" (line-end-position) t)
+                           (push (1- (point)) found))
+                         (nreverse found)))))
+          (push (cons rule pipes) rows)
+          (unless rule
+            (cl-loop for (a b) on pipes for i from 0 while b
+                     for w = (harness-markdown--width (1+ a) b)
+                     do (if (< i (length widths))
+                            (setf (nth i widths) (max w (nth i widths)))
+                          (setq widths (append widths (list w))))))
+          (forward-line 1)))
+      (pcase-dolist (`(,rule . ,pipes) rows)
+        (cl-loop for (a b) on pipes for i from 0
+                 for pad = (if (= i 0) ""
+                             (make-string (max 0 (- (or (nth (1- i) widths) 0)
+                                                    (if rule 0 (harness-markdown--width
+                                                                (1+ (nth (1- i) pipes)) a))))
+                                          (if rule ?─ ?\s)))
+                 do (funcall
+                     put a (1+ a)
+                     (concat (propertize pad 'face 'harness-markdown-rule)
+                             (propertize (if rule (cond ((= i 0) "├") ((not b) "┤") (t "┼")) "│")
+                                         'face 'harness-markdown-rule)))
+                 (when (and rule b) (funcall put (1+ a) b "")))))))
+
+(defun harness-markdown-copy ()
+  "Copy the region, or what is at point: a link, a code block or a table cell."
+  (interactive)
+  (let* ((button (button-at (point)))
+         (text (cond ((use-region-p) nil)
+                     (button (or (button-get button 'url) (button-get button 'file)
+                                 (button-get button 'page)))
+                     ((get-text-property (point) 'harness-markdown-block)
+                      (buffer-substring-no-properties
+                       (if (and (> (point) (point-min))
+                                (get-text-property (1- (point)) 'harness-markdown-block))
+                           (previous-single-property-change (point) 'harness-markdown-block
+                                                            nil (point-min))
+                         (point))
+                       (next-single-property-change (point) 'harness-markdown-block
+                                                    nil (point-max))))
+                     ((save-excursion (beginning-of-line) (looking-at harness-markdown-table-row))
+                      (string-trim
+                       (buffer-substring-no-properties
+                        (save-excursion (skip-chars-backward "^|" (line-beginning-position)) (point))
+                        (save-excursion (skip-chars-forward "^|" (line-end-position)) (point))))))))
+    (if (not text)
+        (call-interactively #'kill-ring-save)
+      (kill-new text)
+      (message "◆ copied %s" (truncate-string-to-width (car (split-string text "\n")) 40 nil nil "…")))))
+
 (defun harness-markdown--inline (beg end directory)
   "Dress what stands within the line from BEG to END.
 Paths are looked up against DIRECTORY."
@@ -137,6 +221,15 @@ Paths are looked up against DIRECTORY."
      (put-text-property (match-beginning 2) (match-end 2) 'harness-markdown-code t)
      (add-face-text-property (match-beginning 2) (match-end 2)
                              'harness-markdown-code)))
+  (when (display-images-p)
+    (harness-markdown--each
+     beg end "!\\[[^]\n]*\\](\\([^)\n ]+\\))"
+     (lambda ()
+       (let ((file (expand-file-name (match-string-no-properties 1) directory)))
+         (when (and (not (file-remote-p file)) (file-readable-p file)
+                    (fboundp 'image-supported-file-p) (image-supported-file-p file))
+           (put-text-property (match-beginning 0) (match-end 0) 'display
+                              (create-image file nil nil :max-width 480 :max-height 320)))))))
   ;; Emphasis opens after a space or at the start and closes before one or
   ;; at the end: `2**10' and `**kwargs' are not emphasis.
   (harness-markdown--each
@@ -207,11 +300,13 @@ is not changed: marks are hidden, and faces and buttons are laid over."
      (fence
       (let ((ruled (concat prefix (propertize "│ " 'face 'harness-markdown-rule))))
         (add-text-properties beg (min (1+ end) (point-max))
-                             (list 'line-prefix ruled 'wrap-prefix ruled)))
+                             (list 'line-prefix ruled 'wrap-prefix ruled
+                                   'harness-markdown-block t)))
       (add-face-text-property beg end 'harness-markdown-block)
       t)
      (t
       (cond
+       ((looking-at harness-markdown-table-row))
        ((looking-at "\\(#+ +\\)\\(.*\\)$")
         (harness-markdown--hide (match-beginning 1) (match-end 1))
         (add-face-text-property (match-beginning 2) (match-end 2)
@@ -230,6 +325,7 @@ is not changed: marks are hidden, and faces and buttons are laid over."
                                        'face 'harness-markdown-rule))))
       (when (save-excursion (re-search-forward "[*/[`]" end t))
         (harness-markdown--inline beg end directory))
+      (when (looking-at harness-markdown-table-row) (harness-markdown-table beg))
       nil))))
 
 (provide 'harness-markdown)

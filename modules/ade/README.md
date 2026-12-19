@@ -55,6 +55,25 @@ With the example prefix, `C-c h T` submits a background task to the
 current project chat. It includes the active selection and preserves
 the existing draft. This command works without loading Workbench.
 
+## Board
+
+`O` in the sidebar, or `C-c h O`, opens the board in the main window:
+one card per live agent with its state, turn time, model, last check,
+latest activity and what it shows on its canvas. It updates as agents
+work. `n` and `p` move between agents, `RET` opens one, `y` answers it,
+`x` stops it, `d` shows its changes and `a` goes to the one waiting
+longest. `?` lists every action.
+
+`M` gives one task to several agents. Each gets a new branch
+`attempt/…` and a worktree beside the repository, in `REPO.attempts/`,
+and starts at once. The board shows the attempts side by side: state,
+lines added and removed and files touched since the start, and how
+their check ended. `t` on the best one commits what it changed and
+merges its branch into the repository, after you confirm. The other
+worktrees stay until you remove them with `W`. Attempts are kept for
+the session; after a restart their chats are restored, but not the
+comparison.
+
 ## Review center
 
 Use `C-c h v` with the optional navigation mode, or `V` in the sidebar.
@@ -207,14 +226,12 @@ Only use a trusted workspace file. It records project paths, stable chat
 IDs, session IDs, groups, managed worktree paths and the last open chats.
 The ACP agent retains its own conversation history.
 
-On startup the sidebar loads metadata only. Use `R` for one chat, `L` for a
-group, or `U` for the last workspace. Restoring opens new agent processes
-and asks for session replay. It never resubmits old prompts. You can opt
-into this explicitly in your configuration:
-
-```elisp
-(add-hook 'emacs-startup-hook #'harness-ade-restore-workspace)
-```
+The first time the sidebar opens in a session, ADE asks whether to
+reopen the chats that were open when Emacs last quit. Set
+`harness-ade-restore-on-start` to t to reopen them without asking, or to
+nil to leave them for `R` (one chat), `L` (a group) or `U` (the last
+workspace). Restoring opens new agent processes and asks for session
+replay. It never resubmits old prompts.
 
 Normal exit saves the open set. `M-x harness-ade-save-workspace` checkpoints
 it on demand. Restore can reopen the sidebar, marks, room, focused chat,
@@ -329,6 +346,17 @@ on its recorded branch. The worker checks for locked worktrees, tracked
 changes, untracked and ignored files. Close chats and visited files in
 that tree first. Git removal uses no force flag and retains the branch.
 A worktree separates working files, not process privileges.
+`harness-ade-worktree-arguments` adds arguments to `git worktree add`,
+such as `("--no-checkout")` for a sparse checkout set up afterwards.
+
+## Checking the work
+
+Set `harness-ade-check-command`, such as `"make test"`, and a turn that
+edited files is checked in its chat's directory when it ends. A pass is
+noted in the chat. A failure is noted too, and the end of its output is
+drafted as the next message, for you to send back to the agent. `M-x
+harness-ade-check` runs a check by hand. The sidebar shows how long each
+chat has worked on its turn and on which model.
 
 ## Verify
 

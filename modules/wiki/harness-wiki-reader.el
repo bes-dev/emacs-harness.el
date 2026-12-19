@@ -10,6 +10,7 @@
 ;;; Code:
 
 (require 'harness-wiki-edit)
+(require 'harness-markdown)
 
 (defvar markdown-hide-markup)
 (defvar markdown-hide-urls)
@@ -41,8 +42,9 @@
      'priority 50 'help-echo target)))
 
 (defun harness-wiki-reader--decorate (id)
-  "Render headings and references in ID outside literal blocks."
-  (save-excursion
+  "Render headings, references and tables in ID outside literal blocks."
+  (let (tables)
+   (save-excursion
     (harness-wiki-index--front)
     (when (> (point) (point-min))
       (harness-wiki-reader--mark (point-min) (point) 'invisible 'wiki-reader))
@@ -61,10 +63,21 @@
               (point) (line-end-position)
               'face (list :inherit (intern (format "outline-%d" (min 8 level)))
                           :weight 'bold :height (pcase level (1 1.35) (2 1.15) (_ 1.0))))))
+         (when (and (not level) (looking-at harness-markdown-table-row)
+                    (save-excursion (or (bobp) (progn (forward-line -1)
+                                                      (not (looking-at harness-markdown-table-row))))))
+           (push (point) tables))
          (while (re-search-forward harness-wiki-index-inline-re (line-end-position) t)
            (when-let* ((link (harness-wiki-index-link id))) (harness-wiki-reader--link link)))))
+      (dolist (start tables)
+        (font-lock-ensure start (save-excursion (goto-char start)
+                                                (while (looking-at harness-markdown-table-row)
+                                                  (forward-line 1))
+                                                (point)))
+        (harness-markdown-table start (lambda (from to value)
+                                        (harness-wiki-reader--mark from to 'display value))))
       (setq harness-wiki-reader--sections (nreverse harness-wiki-reader--sections)
-            harness-wiki-reader--links (nreverse harness-wiki-reader--links)))))
+            harness-wiki-reader--links (nreverse harness-wiki-reader--links))))))
 
 (defun harness-wiki-reader-fold ()
   "Toggle this section up to the next sibling or ancestor."

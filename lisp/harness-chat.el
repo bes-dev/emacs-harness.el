@@ -260,6 +260,8 @@
     (define-key map (kbd "C-c C-n") #'harness-chat-new)
     (define-key map (kbd "C-c C-s") #'harness-sessions)
     (define-key map (kbd "C-c C-m") #'harness-chat-model)
+    (define-key map (kbd "C-c C-t") #'harness-chat-trust)
+    (define-key map (kbd "M-w") #'harness-markdown-copy)
     (define-key map (kbd "C-c C-/") #'harness-chat-skill)
     (define-key map (kbd "C-c C-r") #'harness-chat-rewind)
     (define-key map (kbd "C-c C-b") #'harness-chat-branches)
@@ -306,6 +308,8 @@ conversation elmee keeps, and `harness-sessions' returns to it."
   (harness-review-register #'harness-chat--reviews)
   (add-hook 'after-change-functions #'harness-chat--input-changed nil t)
   (add-hook 'post-command-hook #'harness-chat--ack nil t)
+  (when (fboundp 'yank-media-handler)
+    (yank-media-handler "image/.*" #'harness-chat--yank-image))
   ;; A conversation is not a file: a request for line numbers everywhere is
   ;; the first one most people make, and it numbered what the agent said.
   (harness-ui-no-line-numbers)
@@ -636,6 +640,20 @@ stays as a line of its own, and \\[harness-chat-branches] returns to it."
                  (assoc (match-string 1 text) commands))
         (setq text (substring text (match-end 0))))
       (harness-chat--replace-input (concat "/" name " " text)))))
+
+(defun harness-chat-trust ()
+  "Allow what this chat would ask about, or ask again; refusals stay."
+  (interactive)
+  (setq harness-chat--trusted (not harness-chat--trusted))
+  (force-mode-line-update)
+  (message "◆ %s" (if harness-chat--trusted "trusted: calls go ahead unasked"
+                    "calls are asked about again")))
+
+(defun harness-chat--yank-image (type image)
+  "Attach IMAGE, data of MIME TYPE from the clipboard, to the next message."
+  (harness-chat-attach (current-buffer) (format "Image (%s)" type)
+                       (list :type "image" :mimeType (symbol-name type)
+                             :data (base64-encode-string image t))))
 
 (defun harness-chat-model ()
   "Switch the model of this conversation."

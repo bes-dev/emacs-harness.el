@@ -136,6 +136,7 @@
         (mapconcat #'car harness-chat--attached ", "))
       (and state subject)
       (and model (propertize model 'face 'shadow))
+      (and harness-chat--trusted "trusted · C-c C-t")
       (pcase harness-chat--usage
         (`(,(and used (pred numberp)) . ,(and size (pred numberp) (pred (< 0))))
          (format "%d%% of context" (/ (* 100 used) size))))))))

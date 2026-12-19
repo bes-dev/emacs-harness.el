@@ -165,6 +165,9 @@ CHANGED refreshes the module view when a request starts or ends."
                    default-directory
                    :server-name (harness-module-name harness-owner)
                    :replay 'skip
+                   :permission (let ((app (intern (harness-module-name harness-owner))))
+                                 (lambda (call) (harness-permission-decide app call)))
+                   :mcp-servers (harness-permission (intern (harness-module-name harness-owner)) :mcp)
                    :on-tool-update (guard #'harness--tool)
                    :on-notice (guard (lambda (_severity title) (harness--stage title)))
                    :on-compaction (guard (lambda (status)

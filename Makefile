@@ -1,6 +1,6 @@
 EMACS ?= emacs
 FILES = lisp/harness-task.el lisp/harness-archive.el lisp/harness-review.el lisp/harness-delivery.el lisp/harness-anchor.el lisp/harness-acp.el lisp/harness-follow.el lisp/harness-permissions.el lisp/harness-live.el \
-        lisp/harness-tools.el lisp/harness-ui.el lisp/harness-jobs.el lisp/harness-markdown.el lisp/harness-table.el lisp/harness-graph.el lisp/harness-inspect.el lisp/harness-events.el \
+        lisp/harness-tools.el lisp/harness-ui.el lisp/harness-jobs.el lisp/harness-markdown.el lisp/harness-canvas.el lisp/harness-table.el lisp/harness-graph.el lisp/harness-inspect.el lisp/harness-events.el \
         lisp/harness-chat-state.el lisp/harness-transcript.el lisp/harness-chat-session.el lisp/harness-chat.el \
         lisp/harness-sessions.el lisp/harness.el
 

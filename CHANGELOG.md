@@ -21,11 +21,42 @@
   asks before risky Lisp. Before, Coauthor allowed four tools, Wiki three,
   and risky Lisp was always asked about. `risky-code` left
   `harness-workbench-confirm`; `(workbench :confirm t)` replaces it.
+- An agent's requests for leave to make a tool call are answered by
+  `harness-permissions`: allowed unless a rule says otherwise. New keys:
+  `:deny` and `:ask` take rules by kind or by regexp on what the call
+  does, and `:mcp` gives the agent more MCP servers. `C-c C-t` trusts a
+  chat, so asking turns into allowing; denials stay.
+- The `show` tool puts progress, steps, tables, Markdown and diffs on a
+  canvas below the chat, updated in place, with buttons and comments
+  that go back to the agent as a review.
+- Markdown tables align as they arrive, local images show, and `M-w`
+  without a region copies the link, code block or table cell at point.
+  `C-y` attaches an image from the clipboard.
+- `harness-acp-incoming-functions` and `harness-acp-outgoing-functions`
+  let packages handle or change protocol messages, and
+  `harness-acp-log-mode` records them. Agent text loses control and
+  bidirectional override characters.
+- The line under a turn says how much of the context it holds.
 - `make lint` runs package-lint over all five packages.
 - The file that migrated chats from before the first release is gone.
 
+### ADE
+
+- The board (`O`) shows every live agent as a card with its state, turn
+  time, model, check and canvas. `M` gives one task to several agents in
+  their own worktrees, the board compares what each changed, and `t`
+  commits and merges the best one.
+- `harness-ade-check-command` checks a turn that edited files and drafts
+  a failure back for the agent.
+- Opening the sidebar first in a session offers to reopen the chats from
+  last time (`harness-ade-restore-on-start`).
+- The sidebar shows each chat's turn time and model;
+  `harness-ade-worktree-arguments` adds arguments to `git worktree add`.
+
 ### Wiki
 
+- The reader aligns Markdown tables, links in cells included, without
+  changing the file.
 - The chat agent works in the wiki folder with all its own tools instead of
   three read-only ones; `wiki_write` saves a page by ID without opening it.
 

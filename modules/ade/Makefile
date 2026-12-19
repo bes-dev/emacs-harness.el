@@ -1,6 +1,6 @@
 EMACS ?= emacs
 HARNESS_DIR ?= ../..
-FILES = harness-ade-files.el harness-ade-state.el harness-ade-outbox.el harness-ade-tasks.el harness-ade-spaces.el harness-ade-history.el harness-ade-worktrees.el harness-ade-room.el harness-ade-checkpoint.el harness-ade-review.el harness-ade.el
+FILES = harness-ade-files.el harness-ade-state.el harness-ade-outbox.el harness-ade-tasks.el harness-ade-spaces.el harness-ade-history.el harness-ade-worktrees.el harness-ade-room.el harness-ade-checkpoint.el harness-ade-check.el harness-ade-board.el harness-ade-review.el harness-ade.el
 BATCH = $(EMACS) -Q --batch -L "$(HARNESS_DIR)/lisp" -L .
 .PHONY: all compile checkdoc test clean
 all: compile checkdoc test

@@ -447,6 +447,26 @@
     (execute-kbd-macro (kbd "TAB M-n"))
     (should (looking-at "Child"))))
 
+(ert-deftest wiki-reader-aligns-tables-without-changing-the-file ()
+  (wiki-test
+    (harness-wiki-goto "index")
+    (erase-buffer)
+    (insert "# Top\n| Name | Page |\n|---|---|\n| a | [[guide]] |\n| longer | x |\n")
+    (set-buffer-modified-p nil)
+    (let ((original (buffer-string)))
+      (harness-wiki-reader-mode 1)
+      (goto-char (point-min))
+      (search-forward "| a")
+      (let ((pipes (cl-loop for pos from (line-beginning-position) below (line-end-position)
+                            when (eq (char-after pos) ?|) collect (get-char-property pos 'display))))
+        (should (equal "│" (substring-no-properties (car pipes))))
+        (should (equal "     │" (substring-no-properties (nth 1 pipes))))
+        (should (equal "│" (substring-no-properties (nth 2 pipes)))))
+      (harness-wiki-reader-mode -1)
+      (should-not (get-char-property (line-beginning-position) 'display))
+      (should (equal original (buffer-string)))
+      (should-not (buffer-modified-p)))))
+
 (ert-deftest wiki-section-move-subtrees-without-final-newline ()
   (wiki-test
     (harness-wiki-goto "index")

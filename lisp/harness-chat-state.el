@@ -122,6 +122,7 @@ has it — or nil when the turn is over.")
   "Editor location attached to the next message in this chat.")
 
 (defvar-local harness-chat--app nil "The application whose permissions apply to this chat.")
+(defvar-local harness-chat--trusted nil "Non-nil when calls this chat would ask about are allowed.")
 (defvar-local harness-chat--tools nil
   "Tools granted to this conversation when it was created.")
 

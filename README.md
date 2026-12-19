@@ -152,6 +152,9 @@ directory reference. Nothing is submitted until you send it.
 | C-c C-s / C-c C-n | Browse saved sessions / start fresh |
 | C-c C-m / C-c C-/ | Model / skill |
 | C-c C-r / C-c C-b | Rewind / branches, with elmee support |
+| C-c C-t | Trust this chat: calls `harness-permissions` would ask about go ahead |
+| M-w | Copy the region, or the link, code block or table cell at point |
+| C-y | An image on the clipboard is attached to the next message (Emacs 29+) |
 
 ### Chat input
 
@@ -159,6 +162,21 @@ Type below the protected conversation. History replay, streamed output
 and tool updates preserve the draft cursor. Use `C-c C-j` to read the
 last message and return. For longer drafts press `C-c C-e`. Copy the
 result back with `C-c C-c` or hide it with `C-c C-k`. Neither sends it.
+
+Answers render Markdown as they arrive: tables are aligned on every new
+row, and images with a local path are shown in graphical frames. The
+line under a turn says how long it took and how much of the context it
+holds.
+
+### The canvas
+
+What should not scroll away goes on the canvas, a buffer below the chat.
+The agent's `show` tool puts progress, steps, a table, Markdown or a diff
+there under an id, and shows the same id again to change it in place.
+Finished progress and steps leave after `harness-canvas-linger` seconds
+unless kept with `k`. Buttons on an item put a prompt in the chat. `c`
+leaves a comment on a line, and `C-c C-c` puts all comments in the chat
+as one review. `x` removes an item and `w` copies what is at point.
 
 ### Inspect before sending
 
@@ -422,6 +440,14 @@ to the submitted turn, even if the user later opens another chat.
 - With `:async t`, a tool receives a second argument, a reply callback.
   It may return a cancellation function. Ending a turn revokes unfinished
   tools before a replacement request can run.
+- `harness-acp-incoming-functions` see each message an agent sends
+  before Harness does; one that returns non-nil has handled it, so a
+  package can serve a protocol method of its own. Each function on
+  `harness-acp-outgoing-functions` may return a changed message to send
+  instead. `harness-acp-log-mode` uses both to record the traffic in
+  `*Harness ACP*`.
+- What an agent writes loses control and bidirectional override
+  characters (`harness-acp-clean`) before it is shown.
 - For high-rate text streams on POSIX, set
   `(setq harness-acp-worker t)` before starting an agent to use
   the optional Python 3 coalescer. The default Lisp scheduler works
@@ -429,7 +455,7 @@ to the submitted turn, even if the user later opens another chat.
 
 ## Access to the editor
 
-Full project chat offers all ten built-ins to the connected agent.
+Full project chat offers all eleven built-ins to the connected agent.
 Pass `:tools nil` for no editor access. Queued and one-shot requests
 have no editor tools by default. The agent's **native** tools are a
 separate setting. The module example restricts both layers.
@@ -443,6 +469,7 @@ separate setting. The module example restricts both layers.
 | replace_selection | Exact original required, change grouped and journaled for undo |
 | eval | Live editor Lisp, or pure computation in a separate Emacs with the optional isolated flag |
 | ask_user | A question with options, answered in the minibuffer. You can type an answer of your own. |
+| show | An item on the chat's canvas that changes in place |
 
 ### Permissions
 
@@ -460,7 +487,18 @@ narrows one application or, under `t`, all the others:
 | Key | Effect |
 |---|---|
 | `:tools LIST` | The agent is offered only these tools. Names are what elmee's `--tools` takes; editor tools are `mcp__emacs__NAME`. |
+| `:deny RULES` | Calls the rules match are refused. |
+| `:ask RULES` | Calls the rules match wait for your answer, unless the chat is trusted with `C-c C-t`. `t` asks before every call. |
 | `:confirm t` | Lisp from the agent that calls one of `harness-risky-functions` waits for your yes. Without it the calls are named in the echo area. |
+| `:mcp SERVERS` | More MCP servers for the agent, each a plist as ACP has it: `(:name "chiasmus" :command "npx" :args ["-y" "chiasmus"] :env [])`. |
+
+A rule is a symbol, which matches a call of that kind (`execute`, `edit`,
+`delete`, `move`, `fetch`) or an editor tool of that name (`eval`), or a
+string, a regexp matched against what the call says it does. `:deny`
+wins over `:ask`. When an agent asks leave for a call, as the adapters
+for Claude Code, Codex and Gemini do, Harness answers by these rules: it
+allows what nothing limits, refuses what is denied, and puts the agent's
+own options to you for what asks.
 
 Applications are `chat`, `ade`, `workbench`, `coauthor` and `wiki`; a
 module of your own is known by its name. A change applies to agents
@@ -496,6 +534,7 @@ The core lives in `lisp/`.
 | harness-ui.el | Display capabilities, adaptive panels, input and status |
 | harness-tools.el | Tool constructor and editor tools |
 | harness-permissions.el | What the agent of each application may do |
+| harness-canvas.el | Items an agent shows below its chat, updated in place |
 | harness-live.el / harness-follow.el | Deferred actions, screening, journal and visible changes |
 | harness-chat.el / harness-sessions.el | User commands, keymaps and saved conversation selection |
 | harness-chat-session.el | Session identity, turn delivery, recovery and cancellation |

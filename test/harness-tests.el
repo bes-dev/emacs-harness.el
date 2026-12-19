@@ -243,6 +243,59 @@ newest first, and `harness-tests--say' plays the agent's side."
       (should (= (plist-get (plist-get (car sent) :error) :code) -32601)))))
 
 
+(ert-deftest harness-acp-tool-calls-are-allowed-refused-or-asked ()
+  "Leave for a tool call follows the session's decision; nothing decided allows."
+  (harness-tests--with-agent agent sent
+    (let* ((decision 'allow)
+           (session (harness-acp-open
+                     agent "/tmp"
+                     :permission (lambda (_call) decision)
+                     :on-ask (lambda (params reply)
+                               (should (string-search
+                                        "rm x" (format "%S" params)))
+                               (funcall reply '(:choice "Reject")))))
+           (options [(:optionId "y" :name "Allow" :kind "allow_once")
+                     (:optionId "n" :name "Reject" :kind "reject_once")])
+           (permit (lambda (session-id)
+                     (harness-tests--say
+                      agent (list :jsonrpc "2.0" :id "p" :method "session/request_permission"
+                                  :params (list :sessionId session-id :options options
+                                                :toolCall '(:kind "execute" :title "rm x"))))
+                     (plist-get (plist-get (plist-get (car sent) :result) :outcome) :optionId))))
+      (push (cons "s" session) (harness-acp-agent-sessions agent))
+      (should (equal (funcall permit "s") "y"))
+      (setq decision 'deny)
+      (should (equal (funcall permit "s") "n"))
+      (setq decision 'ask)
+      (should (equal (funcall permit "s") "n"))
+      (should (equal (funcall permit "nobody") "y")))))
+
+(ert-deftest harness-permission-rules ()
+  "Kinds and titles match; denial wins; trust only skips asking."
+  (let ((harness-permissions '((chat :deny ("rm -rf") :ask (execute eval)))))
+    (should (eq (harness-permission-decide 'chat '(:kind "execute" :title "rm -rf /")) 'deny))
+    (should (eq (harness-permission-decide 'chat '(:kind "execute" :title "ls")) 'ask))
+    (should (eq (harness-permission-decide 'chat '(:kind "execute" :title "ls") t) 'allow))
+    (should (eq (harness-permission-decide 'chat '(:kind "eval" :title "eval")) 'ask))
+    (should (eq (harness-permission-decide 'chat '(:kind "read" :title "a")) 'allow))
+    (should (eq (harness-permission-decide 'wiki '(:kind "execute" :title "rm -rf /")) 'allow))))
+
+(ert-deftest harness-acp-hooks-clean-text-and-more-servers ()
+  "Packages can claim and rewrite messages; agent text loses control characters."
+  (should (equal (harness-acp-clean "a\u202eb\ec\td\n") "abc\td\n"))
+  (let* ((seen nil)
+         (harness-acp-incoming-functions
+          (list (lambda (_agent message) (push message seen) (equal (plist-get message :method) "x/own")))))
+    (harness-tests--with-agent agent sent
+      (harness-tests--say agent '(:jsonrpc "2.0" :id "o" :method "x/own"))
+      (should-not sent)
+      (should seen)))
+  (let ((session (harness-acp-open (harness-acp-agent) "/tmp"
+                                   :mcp-servers '((:name "extra" :command "x" :args [] :env [])))))
+    (should (equal (plist-get (aref (plist-get (harness-acp--build-open-params session) :mcpServers) 0)
+                              :name)
+                   "extra"))))
+
 (ert-deftest harness-acp-what-is-not-the-conversation-has-handlers-too ()
   "Notices, compactions and the agents a session started reach its handlers."
   (harness-tests--with-agent agent sent

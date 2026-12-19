@@ -31,6 +31,8 @@
 (require 'harness-ade-spaces)
 (require 'harness-ade-review)
 (require 'harness-ade-checkpoint)
+(require 'harness-ade-check)
+(require 'harness-ade-board)
 
 ;;;###autoload
 (defun harness-ade-restore-workspace ()
@@ -317,6 +319,16 @@ also request it unless this view is already being read."
             (concat (if harness-ade--snooze "z " "")
                     (harness-ade-display-name buf)))))
 
+(defun harness-ade--meta (buf)
+  "Return how long chat BUF has worked on its turn and on which model."
+  (with-current-buffer buf
+    (if (not (derived-mode-p 'harness-chat-mode)) ""
+      (let ((model (plist-get (harness-chat--option "model") :currentValue)))
+        (concat (if harness-chat--busy
+                    (format " · %ds" (floor (float-time (time-since harness-chat--busy))))
+                  "")
+                (if model (concat " · " model) ""))))))
+
 (defun harness-ade--row (kind buf &optional event number)
   "Render a KIND row for BUF with optional EVENT and shortcut NUMBER."
   (let ((start (point)) (item (list kind buf event)))
@@ -327,7 +339,8 @@ also request it unless this view is already being read."
     (unless (eq kind 'needs)
       (insert (propertize
                (concat "    " (if event (concat (nth 1 event) " · " (nth 2 event))
-                                (buffer-local-value 'harness-ade--summary buf)))
+                                (buffer-local-value 'harness-ade--summary buf))
+                       (harness-ade--meta buf))
                'face 'shadow) "\n"))
     (add-text-properties start (point) (list 'harness-item item))
     (push (cons start item) harness-ade--rows)))
@@ -679,7 +692,8 @@ also request it unless this view is already being read."
   "Return actions for the selected item."
   (let ((buf (cadr (harness-ade--item))))
     (append
-     '(("Review center" . harness-ade-review)
+     '(("Board of all agents" . harness-ade-board) ("Same task to several agents" . harness-ade-board-attempts)
+       ("Review center" . harness-ade-review)
        ("Workspaces" . harness-ade-spaces) ("Task board" . harness-ade-tasks)
        ("Message history" . harness-ade-history)
        ("Outbox" . harness-ade-outbox) ("Search all messages" . harness-ade-search)
@@ -757,7 +771,7 @@ also request it unless this view is already being read."
     map)
   "Keys for live conversations.")
 
-(dolist (pair '(("=" . harness-ade-compare) ("Z" . harness-ade-spaces) ("J" . harness-ade-tasks) ("h" . harness-ade-history) ("V" . harness-ade-review) ("i" . harness-ade-inspect)
+(dolist (pair '(("O" . harness-ade-board) ("M" . harness-ade-board-attempts) ("=" . harness-ade-compare) ("Z" . harness-ade-spaces) ("J" . harness-ade-tasks) ("h" . harness-ade-history) ("V" . harness-ade-review) ("i" . harness-ade-inspect)
                 ("!" . harness-ade-outbox) ("H" . harness-ade-handoff) ("F" . harness-ade-search) ("T" . harness-ade-room) ("TAB" . harness-ade-fold) ("P" . harness-ade-pin)
                 ("e" . harness-ade-rename) ("A" . harness-ade-archive)
                 ("v" . harness-ade-archive-view) ("z" . harness-ade-snooze)
@@ -771,7 +785,7 @@ also request it unless this view is already being read."
   "Browse live agent buffers.  Mark with m and toggle group feed with G.
 \\{harness-ade-sidebar-mode-map}"
   (setq-local harness-ui-sections
-              '(("Conversations" harness-ade-handoff harness-ade-search harness-ade-new harness-ade-open harness-ade-find harness-ade-next-attention
+              '(("Conversations" harness-ade-board harness-ade-board-attempts harness-ade-handoff harness-ade-search harness-ade-new harness-ade-open harness-ade-find harness-ade-next-attention
                  harness-ade-answer harness-ade-stop harness-ade-reply harness-ade-rename harness-ade-snooze)
                 ("Groups" harness-ade-room harness-ade-mark harness-ade-group harness-ade-project-feed
                  harness-ade-save-group harness-ade-load-group harness-ade-compose harness-ade-group-number
@@ -798,10 +812,34 @@ also request it unless this view is already being read."
   (hl-line-mode 1))
 
 ;;;###autoload
+(defcustom harness-ade-restore-on-start 'ask
+  "Whether opening ADE first reopens the chats saved when Emacs last quit.
+t reopens them, `ask' asks, nil leaves them for \\[harness-ade-restore-workspace]."
+  :type '(choice (const t) (const ask) (const nil)) :group 'harness-ade)
+
+(defvar harness-ade--offered nil "Non-nil once restoring was offered in this session.")
+
+(defun harness-ade--offer-restore ()
+  "Offer, once a session, to reopen the chats saved last time."
+  (unless harness-ade--offered
+    (setq harness-ade--offered t)
+    (let ((offer (lambda ()
+                   (harness-ade--ready)
+                   (when (and (plist-get (harness-ade--field :snapshot) :open)
+                              (not (cl-some #'buffer-live-p harness-ade--buffers))
+                              (or (eq harness-ade-restore-on-start t)
+                                  (y-or-n-p "◆ Reopen the chats from last time? ")))
+                     (harness-ade-restore-workspace)))))
+      (when harness-ade-restore-on-start
+        (if (consp harness-ade--loaded)
+            (push (lambda () (harness-live-when-free offer)) harness-ade--after-load)
+          (harness-live-when-free offer))))))
+
 (defun harness-ade ()
   "Show the keyboard sidebar, or return to the originating window."
   (interactive)
   (harness-ade--load)
+  (harness-ade--offer-restore)
   (if (derived-mode-p 'harness-ade-sidebar-mode)
       (quit-window)
     (let* ((view (get-buffer-create harness-ade--name))
@@ -853,6 +891,8 @@ On wide frames also inspect the current project's files."
   (customize-group 'harness-ade))
 
 (define-key harness-ade-map "T" #'harness-project-task)
+(define-key harness-ade-map "O" #'harness-ade-board)
+(define-key harness-ade-map "M" #'harness-ade-board-attempts)
 (define-key harness-ade-map "s" #'harness-ade-save-workspace)
 (define-key harness-ade-map "z" #'harness-ade-spaces)
 (define-key harness-ade-map "P" #'harness-ade-privacy)
@@ -878,11 +918,12 @@ On wide frames also inspect the current project's files."
    (harness-ade-next-attention . "Oldest waiting") (harness-ade-find . "Search activity")
    (harness-ade-number . "Visit conversation") (harness-ade-worktrees . "Worktrees")
    (harness-ade-restore-workspace . "Restore workspace")
+   (harness-ade-board . "Board of all agents") (harness-ade-board-attempts . "Same task to several")
    (harness-ade-cycle . "Next conversation") (harness-ade-cycle-back . "Previous conversation"))
  '(("Conversations" harness-project-task harness-ade-tasks harness-ade-history harness-ade harness-ade-search harness-ade-new harness-ade-find harness-ade-next-attention
      harness-ade-cycle harness-ade-cycle-back harness-ade-number)
    ("Groups" harness-ade-room harness-ade-group-number)
-   ("Workspace" harness-ade-save-workspace harness-ade-spaces harness-ade-privacy harness-ade-review harness-ade-inspect harness-ade-dashboard harness-ade-files harness-ade-changes
+   ("Workspace" harness-ade-board harness-ade-board-attempts harness-ade-save-workspace harness-ade-spaces harness-ade-privacy harness-ade-review harness-ade-inspect harness-ade-dashboard harness-ade-files harness-ade-changes
     harness-ade-worktrees harness-ade-restore-workspace)))
 
 (defvar harness-ade-navigation-mode-map
@@ -914,6 +955,9 @@ On wide frames also inspect the current project's files."
     (harness-ade-delivery-change-hook . harness-ade-checkpoint-schedule)
     (kill-emacs-hook . harness-ade--on-exit)
     (harness-activity-hook . harness-ade--event)
+    (harness-activity-hook . harness-ade-check-after-turn)
+    (harness-activity-hook . harness-ade-board--activity)
+    (harness-canvas-change-hook . harness-ade-board-notify)
     (harness-review-change-hook . harness-ade-review-notify)
     (harness-ade-state-change-hook . harness-ade--notify))
   "Global hooks owned by the ADE entry feature.")

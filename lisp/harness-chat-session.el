@@ -99,8 +99,13 @@ The buffer is emptied; a resumed conversation is played back into it."
              :resume resume
              ;; What the agent may ask of this Emacs, and do in it.
              :tools harness-chat--tools
+             :owner buffer
              :confirm-risky (let ((app harness-chat--app))
                               (lambda () (harness-permission app :confirm)))
+             :permission (in-chat (lambda (call)
+                                    (harness-permission-decide
+                                     harness-chat--app call harness-chat--trusted)))
+             :mcp-servers (harness-permission harness-chat--app :mcp)
              :on-text (in-chat #'harness-chat--on-text)
              :on-thought (in-chat #'harness-chat--on-thought)
              :on-user (in-chat #'harness-chat--on-user)
@@ -207,7 +212,11 @@ STOP is the agent's stop reason, or `failed' or `exited'."
       (harness-chat--stop-clock)
       (harness-chat--fresh-line)
       (when (> took 4)                  ; a quick answer needs no stopwatch
-        (harness-chat-note (format "· %ds\n" took))))
+        (harness-chat-note
+         (format "· %ds%s\n" took
+                 (pcase harness-chat--usage
+                   (`(,(and used (pred numberp)) . ,(pred numberp))
+                    (format " · %s tokens in context" (file-size-human-readable used 'si))))))))
     (pcase stop
       ("cancelled" (harness-chat-note "— stopped —\n"))
       ("max_turn_requests"

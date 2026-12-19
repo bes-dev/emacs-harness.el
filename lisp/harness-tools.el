@@ -299,7 +299,14 @@ unfinished asynchronous work, or nil."
                         (unless (funcall active) (error "Request no longer active"))
                         (when (and allowed (not (funcall allowed name)))
                           (error "Tool unavailable for this request"))
+                        (pcase (and session
+                                    (harness-acp--fire session :permission
+                                                       (list :kind name :title name)))
+                          ('deny (error "Refused by `harness-permissions'"))
+                          ('ask (unless (yes-or-no-p (format "Let the agent use %s? " name))
+                                  (error "Declined by the user"))))
                         (let ((harness-live--place place)
+                              (harness-acp-tool-session session)
                               (harness-confirm-risky-function
                                (or (and session (plist-get (harness-acp-session-handlers session)
                                                            :confirm-risky))
@@ -418,6 +425,16 @@ a `:description'.  Anything may be typed instead of an option."
                    (completing-read (concat asked " ") options))))
        questions "\n\n"))))
 
+(declare-function harness-canvas-show "harness-canvas" (owner spec))
+
+(defun harness-tools--show (args)
+  "Show ARGS on the canvas of the conversation that asked."
+  (require 'harness-canvas)
+  (let ((owner (and harness-acp-tool-session
+                    (plist-get (harness-acp-session-handlers harness-acp-tool-session) :owner))))
+    (unless (buffer-live-p owner) (error "No conversation to show it beside"))
+    (harness-canvas-show owner args)))
+
 (defconst harness-tools
   (list
    (harness-tool
@@ -489,7 +506,29 @@ type at each question the code asks in the minibuffer, in order. A question \
 left without an answer ends the call.")
             :what (:type "string" :description "What this does, in a few plain \
 words the user reads while it runs, such as \"run make check\"."))
-    '("code" "what") #'harness-tools--evaluate :acting t :async t))
+    '("code" "what") #'harness-tools--evaluate :acting t :async t)
+   (harness-tool
+    "show"
+    "Show the person something that stays below the conversation and changes \
+in place: progress, steps, a table, Markdown or a diff. Show it again with the \
+same id to update it; kind remove takes it away. Finished progress and steps \
+leave by themselves. Actions are buttons that put their prompt in the \
+conversation, or send it when send is true."
+    '(:id (:type "string")
+          :kind (:type "string" :enum ["progress" "steps" "table" "markdown" "diff" "remove"])
+          :title (:type "string")
+          :text (:type "string" :description "Markdown, a unified diff, or a note beside progress.")
+          :done (:type "integer") :total (:type "integer")
+          :steps (:type "array" :items (:type "object"
+                                         :properties (:text (:type "string")
+                                                      :status (:type "string" :enum ["pending" "in_progress" "completed" "failed"]))))
+          :columns (:type "array" :items (:type "string"))
+          :rows (:type "array" :items (:type "array" :items (:type "string")))
+          :actions (:type "array" :items (:type "object"
+                                           :properties (:label (:type "string")
+                                                        :prompt (:type "string")
+                                                        :send (:type "boolean")))))
+    '("id" "kind") #'harness-tools--show))
   "What an agent may ask of, and do in, this Emacs.")
 
 (defun harness-select-tools (&rest names)
