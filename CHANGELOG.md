@@ -42,6 +42,9 @@
 
 ### ADE
 
+- ADE no longer claims `C-c h`, a key Emacs reserves for users:
+  `harness-ade-navigation-mode` only shows the waiting count. Bind
+  `harness-ade-map` yourself; the guides use `C-c a`.
 - The board (`O`) shows every live agent as a card with its state, turn
   time, model, check and canvas. `M` gives one task to several agents in
   their own worktrees, the board compares what each changed, and `t`

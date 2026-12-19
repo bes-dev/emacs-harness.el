@@ -25,15 +25,15 @@ You manage two projects. In Billing, API has found a rounding bug and needs a sc
 
 These views can sit side by side. Readiness order depends on event delivery. At 80 columns the list appears below. The previous buffer may remain visible on the right.
 
-1. Press `a` to open the longest waiting conversation. For a deterministic route to API use `C-c h 1`.
+1. Press `a` to open the longest waiting conversation. For a deterministic route to API use `C-c a 1`.
 2. Press `C-c C-y`, type `parser` and press Return. The question leaves the minibuffer available until you invoke the command. Wait for “Scope: parser”.
 3. Press `C-c C-f`. A single reference opens line three of price.py. Multiple objects give you a choice. Ordinary buffer search still works.
-4. Switch to Tests with `C-c h 2`. Type `qnp123` without sending it. Press `C-c C-k` during the run. Verify that only Tests stopped and the draft survived.
-5. Open Docs with `C-c h 3`. Press `C-c C-j` and then `r`. You get a quoted draft. Only Return in the input field submits it.
-6. Open `C-c h b`. Mark two conversations with `m`, moving with `n/p`. Press `G` for their shared feed and `G` again for the list. In the feed `r` addresses a quote to the author of the selected entry. Check the other chat for accidental delivery.
-7. Search for “migration” with `C-c h k`. Compare with `C-s` inside one conversation. The former searches short records from live buffers. The latter searches all accessible characters in one buffer.
+4. Switch to Tests with `C-c a 2`. Type `qnp123` without sending it. Press `C-c C-k` during the run. Verify that only Tests stopped and the draft survived.
+5. Open Docs with `C-c a 3`. Press `C-c C-j` and then `r`. You get a quoted draft. Only Return in the input field submits it.
+6. Open `C-c a b`. Mark two conversations with `m`, moving with `n/p`. Press `G` for their shared feed and `G` again for the list. In the feed `r` addresses a quote to the author of the selected entry. Check the other chat for accidental delivery.
+7. Search for “migration” with `C-c a k`. Compare with `C-s` inside one conversation. The former searches short records from live buffers. The latter searches all accessible characters in one buffer.
 
-Load ADE from this checkout and run `M-x harness-ade-navigation-mode` for daily use. That mode claims `C-c h` only while active. If the prefix is busy, leave the mode off and bind `harness-ade-map` elsewhere. Chat and the Coauthor field also offer `C-c C-l` for the list.
+Load ADE from this checkout and bind `harness-ade-map` to a prefix of your own; these steps use `C-c a`. `M-x harness-ade-navigation-mode` adds the count of waiting conversations to the mode line. Chat and the Coauthor field also offer `C-c C-l` for the list.
 
 ## What was compared
 
@@ -41,7 +41,7 @@ Interactive keystroke tests, production code run on fixtures and published docum
 
 ### Herdr and attention switching
 
-[Herdr](https://herdr.dev/tui/docs/agents/) ties agent status to workspaces. In Emacs, keep a persistent project list and a temporary attention queue. [Prefix navigation](https://herdr.dev/tui/docs/keyboard/) preserves typing in the active application. ADE uses `C-c h b` for the list, `C-c h a` for the oldest wait, `C-c h k` for search and digits for direct access.
+[Herdr](https://herdr.dev/tui/docs/agents/) ties agent status to workspaces. In Emacs, keep a persistent project list and a temporary attention queue. [Prefix navigation](https://herdr.dev/tui/docs/keyboard/) preserves typing in the active application. ADE uses `C-c a b` for the list, `C-c a a` for the oldest wait, `C-c a k` for search and digits for direct access.
 
 `S` saves group membership. `L` loads it. `B` drafts a broadcast and `C-c C-c` confirms its recipients. Marked chats can span projects. `r` replies to one author. Replies never propagate automatically between agents.
 
@@ -87,7 +87,7 @@ Several child processes still share one editor display. The [Emacs threading mod
 ```elisp
 (require 'harness)
 (harness-use 'ade)
-(harness-ade-navigation-mode 1)
+(global-set-key (kbd "C-c a") harness-ade-map)
 ;; Optional on POSIX. Applies to agents started after this setting.
 (setq harness-acp-worker t)
 ```

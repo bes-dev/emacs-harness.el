@@ -4,19 +4,19 @@
 (require 'harness-ade)
 (require 'harness-chat)
 (setq harness-ade-state-file nil)
-(harness-ade-navigation-mode 1)
+(global-set-key (kbd "C-c a") harness-ade-map)
 (advice-add 'harness-chat-command :override
             (lambda () (list (getenv "LAB_PYTHON") (getenv "LAB_SCRIPT") "--peer" "Docs")))
 (defun harness-demo-start ()
   (let ((source (get-buffer-create "*Keyboard lab*")))
     (switch-to-buffer source)
     (insert "LOCAL LAB     4 fixtures · no model · disposable files\n\n"
-            "C-c h b    Open or focus the workspace\n"
-            "C-c h a    Visit the oldest waiting conversation\n"
+            "C-c a b    Open or focus the workspace\n"
+            "C-c a a    Visit the oldest waiting conversation\n"
             "C-c C-y    Answer the API question (try parser)\n"
             "C-c C-f    Visit a linked file\n"
-            "C-c h k    Search messages and projects\n"
-            "C-c h 1-4  Jump directly to a conversation\n"
+            "C-c a k    Search messages and projects\n"
+            "C-c a 1-4  Jump directly to a conversation\n"
             "m / G      Mark chats / see group feed in the sidebar\n"
             "r          Quote in the sender's chat. RET sends to the local fixture.\n"
             "C-x C-c    End this disposable Emacs session\n")
@@ -48,12 +48,12 @@
                                              (get-buffer "*Docs*")) 'done))
           (error "Fixtures not ready"))
         (when (derived-mode-p 'harness-ade-sidebar-mode) (execute-kbd-macro "q"))
-        (execute-kbd-macro (kbd "C-c h v"))
+        (execute-kbd-macro (kbd "C-c a v"))
         (cl-assert (string-search "Question" (buffer-string)))
         (cl-assert (string-search "Failure" (buffer-string)))
         (execute-kbd-macro (kbd "RET"))
         (cl-assert (equal (buffer-name) "*API*"))
-        (execute-kbd-macro (kbd "C-c h 1"))
+        (execute-kbd-macro (kbd "C-c a 1"))
         (cl-assert (derived-mode-p 'harness-chat-mode))
         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "parser"))
                   ((symbol-function 'harness-live-when-free) #'funcall))
@@ -65,16 +65,16 @@
         (execute-kbd-macro (kbd "C-c C-f"))
         (cl-assert (equal (buffer-name) "price.py"))
         (cl-assert (= (line-number-at-pos) 3))
-        (execute-kbd-macro (kbd "C-c h 2"))
+        (execute-kbd-macro (kbd "C-c a 2"))
         (execute-kbd-macro "qnp123")
         (execute-kbd-macro (kbd "C-c C-k"))
         (with-current-buffer "*Tests*"
           (with-timeout (3 (error "No cancellation"))
             (while harness-chat--busy (accept-process-output nil .01)))
           (cl-assert (equal (harness-chat-input-text) "qnp123")))
-        (execute-kbd-macro (kbd "C-c h 3 C-c C-j r"))
+        (execute-kbd-macro (kbd "C-c a 3 C-c C-j r"))
         (cl-assert (string-match-p "> The migration guide" (buffer-string)))
-        (execute-kbd-macro (kbd "C-c h t"))
+        (execute-kbd-macro (kbd "C-c a t"))
         (cl-assert (and (derived-mode-p 'harness-ade-room-mode) buffer-read-only))
         (cl-assert (string-search "migration guide" (buffer-string)))
         (execute-kbd-macro "w")

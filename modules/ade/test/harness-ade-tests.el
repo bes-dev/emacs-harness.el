@@ -88,19 +88,19 @@
 
 (ert-deftest ade-keys-opt-in-prefix-and-back ()
   (ade-keys-with-chats
-    (let ((enabled harness-ade-navigation-mode))
+    (let ((saved (lookup-key global-map (kbd "C-c a"))))
       (unwind-protect
           (progn
-            (harness-ade-navigation-mode 1)
-            (execute-kbd-macro (kbd "C-c h 2"))
+            (global-set-key (kbd "C-c a") harness-ade-map)
+            (execute-kbd-macro (kbd "C-c a 2"))
             (should (eq b (current-buffer)))
-            (execute-kbd-macro (kbd "C-c h ["))
+            (execute-kbd-macro (kbd "C-c a ["))
             (should (eq a (current-buffer)))
-            (execute-kbd-macro (kbd "C-c h b"))
+            (execute-kbd-macro (kbd "C-c a b"))
             (should (derived-mode-p 'harness-ade-sidebar-mode))
             (execute-kbd-macro "q")
             (should (eq a (current-buffer))))
-        (harness-ade-navigation-mode (if enabled 1 -1))))))
+        (global-set-key (kbd "C-c a") saved)))))
 
 (ert-deftest ade-keys-workspace-survives-rapid-fanout ()
   (ade-keys-with-chats

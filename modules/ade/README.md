@@ -12,15 +12,16 @@ Install [Emacs Harness](../../README.md#install), then evaluate
 ```elisp
 (require 'harness)
 (harness-use 'ade)
-(harness-ade-navigation-mode 1)    ; optional C-c h prefix
+(global-set-key (kbd "C-c a") harness-ade-map)
+(harness-ade-navigation-mode 1)    ; optional: waiting count in the mode line
 (harness-ade)
 ```
 
-The prefix is optional. For a different key, bind `harness-ade-map` yourself.
+ADE claims no global key: choose the prefix yourself. The examples use `C-c a`.
 Use `M-x harness-ade` for the sidebar. `C-c C-l` opens it in Harness chat
 and Coauthor when ADE is loaded. Without ADE that command switches buffers.
 
-| Key after C-c h | Action |
+| Key after C-c a | Action |
 |---|---|
 | O | Board of every agent |
 | M | Give one task to several agents |
@@ -54,13 +55,13 @@ In the sidebar, `n/p` move, `RET` visits, `a` jumps to attention,
 Live documents and reviews can also appear here without granting them
 any additional tools.
 
-With the example prefix, `C-c h T` submits a background task to the
+With the example prefix, `C-c a T` submits a background task to the
 current project chat. It includes the active selection and preserves
 the existing draft. This command works without loading Workbench.
 
 ## Board
 
-`O` in the sidebar, or `C-c h O`, opens the board in the main window:
+`O` in the sidebar, or `C-c a O`, opens the board in the main window:
 one card per live agent with its state, turn time, model, last check,
 latest activity and what it shows on its canvas. It updates as agents
 work. `n` and `p` move between agents, `RET` opens one, `y` answers it,
@@ -79,7 +80,7 @@ comparison.
 
 ## Review center
 
-Use `C-c h v` with the optional navigation mode, or `V` in the sidebar.
+Use `C-c a v`, or `V` in the sidebar.
 The lowercase sidebar key `v` still opens the archive. The queue includes
 pending questions, failed requests, ambiguous anchors, incomplete deliveries,
 Workbench extensions under review, proposed Coauthor edits and files reported by
@@ -97,11 +98,11 @@ Use `i` on a sidebar conversation to see the local context inspector.
 
 ## Working across projects
 
-The examples below use the optional `C-c h` prefix. A custom prefix
+The examples below use the optional `C-c a` prefix. A custom prefix
 such as `C-c a` works identically. Use `?` immediately after the prefix
 for the module menu or inside any list for contextual actions.
 
-Press `C-c h o` from the buffer you are working on. On a wide frame the
+Press `C-c a o` from the buffer you are working on. On a wide frame the
 sidebar opens on the left and the file inspector on the right, with focus
 in the main window. On narrower frames ADE prioritizes the current buffer.
 The sidebar moves below when a side column would crowd the document.
@@ -129,12 +130,12 @@ The archive hides a live row without killing its process. Outstanding
 attention still appears unless snoozed. Archived chats remain reachable
 through search. Managed chat labels, archive flags, pins and folds are
 saved with the local workspace. Snooze timers end with the buffer.
-Use `C-c h G` and a digit to select one of the first nine saved groups.
+Use `C-c a G` and a digit to select one of the first nine saved groups.
 Plain digits still visit individual conversations.
 
 ### Files and changes
 
-Use `C-c h f` or `C-c h d` directly from a project buffer. A batch worker
+Use `C-c a f` or `C-c a d` directly from a project buffer. A batch worker
 reads the Git root, tracked files and untracked paths. Outside Git the
 inspector lists the current directory's non-hidden entries.
 `TAB` switches views. Use `[` and `]` for pages of 500 paths. `/` searches the
@@ -245,7 +246,7 @@ geometry, attachments, tool calls and pending actions are excluded.
 
 ### Local storage and offline history
 
-Press `C-c h P` to customize ADE. Both text options default to nil.
+Press `C-c a P` to customize ADE. Both text options default to nil.
 To retain managed drafts and future messages in named groups, use
 
 ```elisp
@@ -254,14 +255,14 @@ To retain managed drafts and future messages in named groups, use
 ```
 
 Draft edits schedule a checkpoint after one second. A crash can lose
-recent changes that have not reached disk. `C-c h !` lists recovered
+recent changes that have not reached disk. `C-c a !` lists recovered
 group drafts. If the checkpoint shows a delivery attempt or a recipient
 session is missing or different, the draft opens as **Copy only**. Check
 the conversation before sending again, including after a crash where
 the latest checkpoint may predate the attempt.
 
 The live feed keeps 200 events. Press `h` in a room to read stored
-messages for its members or `C-c h h` for the whole archive. Use `/` for
+messages for its members or `C-c a h` for the whole archive. Use `/` for
 a literal search, `G` for current group membership, `a` for all chats,
 `]` for older pages, `[` for newer ones and Return for a full message.
 Reading the archive starts no agent. The group setting includes individual
@@ -277,7 +278,7 @@ agent manages its own history separately.
 
 ### Named workspaces
 
-Mark managed chats with `m` in the sidebar, press `Z` or `C-c h z`, then
+Mark managed chats with `m` in the sidebar, press `Z` or `C-c a z`, then
 `N` to create and select a workspace. Start with no marks for an empty
 workspace. New managed chats and tasks join the selected workspace.
 A chat can appear in several workspaces. A task belongs to one workspace
@@ -287,7 +288,7 @@ Use Return to switch, `m` to toggle a saved chat, `R` to rename and `D`
 to remove a workspace after confirmation. The **All** row shows all chats
 and tasks, including those from deleted workspaces. Switching clears
 broadcast marks. Existing sessions and deliveries continue in the
-background. Use `C-c h r` explicitly to reopen the selected workspace's
+background. Use `C-c a r` explicitly to reopen the selected workspace's
 saved chats.
 
 The sidebar, numbered shortcuts, cycling, attention, live search and task
@@ -295,16 +296,16 @@ board follow this selection. The review queue, outbox, history, saved
 groups, worktrees and draft storage are shared. Opening a task from global
 review can select its workspace. Workspaces share a local state file and provide no security isolation.
 
-Save each layout with `C-c h s`. This pins the focused managed chat,
+Save each layout with `C-c a s`. This pins the focused managed chat,
 sidebar, marks, room and project panel separately from draft
 checkpoints. Subsequent automatic saves leave a pinned layout intact.
-Use `r` on a workspace to switch and restore it, or `C-c h r` for the
+Use `r` on a workspace to switch and restore it, or `C-c a r` for the
 current one. Available space determines panel placement. Exact window
 sizes and arbitrary third-party windows are outside the saved layout.
 
 ### Task board
 
-Use `J` in the sidebar or `C-c h j` anywhere. Press `N` to capture a
+Use `J` in the sidebar or `C-c a j` anywhere. Press `N` to capture a
 local task. With Wiki loaded, `J` on an agenda item also stores a link to
 the page, line and original excerpt. Open it with `o`. No agent runs on
 capture, assignment, navigation or completion.
@@ -328,7 +329,7 @@ The Ready column counts completed prerequisites. While a task runs, an
 agent publishing ACP plans supplies the completed and total step counts.
 The board keeps plan text in the live conversation only.
 
-An answer enters **Review** in `C-c h v`. Inspect the chat before marking
+An answer enters **Review** in `C-c a v`. Inspect the chat before marking
 the task done. If a running task survives a restart its status becomes
 **Unknown**. Check the chat before reopening and submitting it again.
 The board never retries automatically. A task uses the assigned chat's

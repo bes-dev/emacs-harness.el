@@ -27,7 +27,7 @@ requests here, including changes to Workbench and Coauthor.
 
 | Module | What you can do | First action with the example bindings | Emacs |
 |---|---|---|---|
-| [ADE](modules/ade/README.md) | Organize agent chats, compare replies, inspect worktrees and review tasks | `C-c h b` opens the sidebar | 28.1+ |
+| [ADE](modules/ade/README.md) | Organize agent chats, compare replies, inspect worktrees and review tasks | `C-c a b` opens the sidebar | 28.1+ |
 | [Workbench](modules/workbench/README.md) | Turn repeated requests into Git-backed extensions, inspect effects, undo changes and see how much work still needs a model | `C-c g l` opens the Dashboard | 28.1+ |
 | [Coauthor](modules/coauthor/README.md) | Annotate prose, discuss a passage and review suggested edits | `M-x harness-coauthor-local-note` creates a local note | 30.1+ |
 | [Wiki](modules/wiki/README.md) | Browse Markdown folders, Obsidian vaults and repository docs, follow backlinks and edit in place | `C-c k O` opens the folder picker | 30.1+ |
@@ -77,7 +77,7 @@ conflicts with your configuration.
 
 ;; ADE
 (harness-use 'ade)
-(harness-ade-navigation-mode 1)    ; C-c h
+(global-set-key (kbd "C-c a") harness-ade-map)
 
 ;; Workbench
 (harness-use 'workbench)
@@ -120,7 +120,7 @@ to reopen a pending review or `C-c g j` to inspect the session journal. See [Wor
 quick commands, validation and recovery.
 
 Use `M-x harness-project-task` for project work outside the
-configuration. ADE exposes it on `C-c h T` with the example prefix.
+configuration. ADE exposes it on `C-c a T` with the example prefix.
 The task uses the project chat and leaves its unsent draft intact.
 
 ### Project chat
@@ -253,7 +253,7 @@ use `D` to draft a question about a page or selection.
 
 ### Workspaces and graph navigation
 
-Use `C-c h z` with ADE's optional prefix to organize chats and tasks into
+Use `C-c a z` with ADE's optional prefix to organize chats and tasks into
 [named workspaces](modules/ade/README.md#named-workspaces).
 Press `G` on a task or Wiki page row to explore its dependencies or links.
 Use `TAB` to focus a branch, `l` to go back and Return to visit a node.
@@ -261,10 +261,10 @@ The shared [graph API](docs/ui-cookbook.md#directed-graphs) works in a terminal.
 
 ### Workspace recovery and local tasks
 
-With [ADE](modules/ade/README.md#persistence) and its optional `C-c h` prefix,
-use `C-c h j` for tasks, `C-c h v` for review and `C-c h r` to restore.
-`C-c h P` opens storage settings. Draft checkpoints and message retention
-are opt-in. `C-c h h` reads archived messages offline. [Wiki](modules/wiki/README.md)
+With [ADE](modules/ade/README.md#persistence) and its optional `C-c a` prefix,
+use `C-c a j` for tasks, `C-c a v` for review and `C-c a r` to restore.
+`C-c a P` opens storage settings. Draft checkpoints and message retention
+are opt-in. `C-c a h` reads archived messages offline. [Wiki](modules/wiki/README.md)
 can capture an agenda row with `J`. Sending a task requires a separate
 confirmation. See the [module recipe](docs/ui-cookbook.md#durable-drafts-history-and-tasks)
 for the shared APIs.
@@ -288,10 +288,9 @@ A compact mode line such as `? more · RET open +4` means four hints did
 not fit. Open the menu for the available commands. Printable keys keep
 their ordinary meaning in text fields.
 
-The example prefixes are `C-c h` for ADE, `C-c g` for Workbench and `C-c k`
-for Wiki. Follow a prefix with `?` for a searchable menu. If you prefer
-`C-c a` for ADE, bind `harness-ade-map` there instead of enabling
-`harness-ade-navigation-mode`. With which-key enabled, pausing after a prefix
+The example prefixes are `C-c a` for ADE, `C-c g` for Workbench and `C-c k`
+for Wiki; no package binds them itself. Follow a prefix with `?` for a
+searchable menu. With which-key enabled, pausing after a prefix
 shows its bindings. Emacs 30.1+ includes `(which-key-mode 1)`.
 
 | In a list | Behavior |

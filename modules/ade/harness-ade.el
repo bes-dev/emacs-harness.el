@@ -926,19 +926,13 @@ On wide frames also inspect the current project's files."
    ("Workspace" harness-ade-board harness-ade-board-attempts harness-ade-save-workspace harness-ade-spaces harness-ade-privacy harness-ade-review harness-ade-inspect harness-ade-dashboard harness-ade-files harness-ade-changes
     harness-ade-worktrees harness-ade-restore-workspace)))
 
-(defvar harness-ade-navigation-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "C-c h") harness-ade-map)
-    map)
-  "Optional global workspace prefix.")
-
 ;;;###autoload
 (define-minor-mode harness-ade-navigation-mode
-  "Enable keyboard navigation and a global attention count.
+  "Show in the mode line how many conversations wait for you.
+Bind `harness-ade-map' to a prefix of your own for the keys:
 \\{harness-ade-map}"
   :global t :group 'harness
-  :lighter harness-ade--indicator
-  :keymap harness-ade-navigation-mode-map)
+  :lighter harness-ade--indicator)
 
 (defun harness-ade--event (state summary author position)
   "Observe STATE, SUMMARY, AUTHOR and POSITION published by Harness."
